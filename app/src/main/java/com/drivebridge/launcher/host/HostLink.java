@@ -38,6 +38,7 @@ public final class HostLink {
 
     public boolean canLaunch() { ProfileSession s = session; return s != null && s.canLaunchApps(); }
     public boolean canChrome() { ProfileSession s = session; return s != null && s.canUseProfileChrome(); }
+    public boolean canSplit() { ProfileSession s = session; return s != null && s.canReadSplitStatus(); }
     public boolean canMedia() { ProfileSession s = session; return s != null && s.canUseMedia(); }
     public boolean canNotifications() {
         ProfileSession s = session; return s != null && s.supports(ProfileContract.CAP_NOTIFICATIONS);
@@ -49,6 +50,16 @@ public final class HostLink {
 
     public void launch(ComponentName component, Consumer<Boolean> done) {
         call(s -> s.requestLaunch(component), false, done);
+    }
+
+    public void setSplitLayout(boolean enabled, int dividerPermille, int dockPx, Consumer<Boolean> done) {
+        call(s -> s.setSplitLayout(enabled, dividerPermille, dockPx), false, done);
+    }
+
+    public void splitStatus(Consumer<Bundle> done) { call(ProfileSession::getSplitStatus, null, done); }
+
+    public void launchInPane(int pane, ComponentName component, Consumer<Boolean> done) {
+        call(s -> component != null && s.requestLaunchInPane(pane, component.getPackageName(), component.getClassName()), false, done);
     }
 
     public void back(Consumer<Boolean> done) { call(s -> s.sendDashboardAction(ProfileContract.DASH_BACK), false, done); }

@@ -30,18 +30,18 @@
     <!-- Music -->
     <string name="music_title">Now playing</string>
     <string name="music_nothing">Nothing playing</string>
-    <string name="music_no_access">Allow music access when you select this profile in HeadSwap Desktop.</string>
+    <string name="music_no_access">Allow music access when you select this profile in DriveBridge.</string>
     <string name="music_previous">Previous track</string>
     <string name="music_play_pause">Play or pause</string>
     <string name="music_next">Next track</string>
 
     <!-- Status -->
-    <string name="status_standalone">Open this launcher from HeadSwap Desktop: Profile, then DriveBridge Launcher.</string>
-    <string name="status_connecting">Connecting to HeadSwap Desktop…</string>
-    <string name="status_unavailable">HeadSwap Desktop did not respond. Tap Home to retry.</string>
-    <string name="status_rejected">HeadSwap Desktop declined the request.</string>
+    <string name="status_standalone">Open this launcher from DriveBridge: Profile, then DriveBridge Launcher.</string>
+    <string name="status_connecting">Connecting to DriveBridge…</string>
+    <string name="status_unavailable">DriveBridge did not respond. Tap Home to retry.</string>
+    <string name="status_rejected">DriveBridge declined the request.</string>
     <string name="status_weather_permission">Open DriveBridge Launcher on the phone to allow location for weather.</string>
-    <string name="status_no_launch">This HeadSwap Desktop version does not allow opening apps.</string>
+    <string name="status_no_launch">This DriveBridge version does not allow opening apps.</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
@@ -57,11 +57,18 @@
     <string name="settings_phone_screen">Phone screen</string>
     <string name="settings_phone_toggle">Turn phone screen on or off</string>
     <string name="settings_about">About</string>
-    <string name="settings_about_text">DriveBridge Launcher %1$s. An independent desktop profile for HeadSwap Desktop. Free software under the GNU GPL v3.</string>
+    <string name="settings_about_text">DriveBridge Launcher %1$s. An independent desktop profile for DriveBridge. Free software under the GNU GPL v3.</string>
     <string name="settings_pick_navigation">Choose navigation app</string>
     <string name="settings_add_favorite">Add favorite</string>
     <string name="settings_move_up">Move up</string>
     <string name="settings_move_down">Move down</string>
     <string name="settings_remove">Remove</string>
-    <string name="phone_intro">This app adds a car desktop to HeadSwap Desktop. In HeadSwap Desktop open Profile and choose DriveBridge Launcher. The settings below are shared with the car screen.</string>
+    <string name="phone_intro">This app adds a car desktop to DriveBridge. In DriveBridge open Profile and choose DriveBridge Launcher. The settings below are shared with the car screen.</string>
+    <string name="dock_split">Single or two apps; hold to configure</string>
+    <string name="split_choose_navigation">Choose a navigation app or open an app first.</string>
+    <string name="split_no_apps">No different application is available.</string>
+    <string name="split_choose_second">Choose second application</string>
+    <string name="split_ratio">First / second window size</string>
+    <string name="split_rejected">Split request was declined. Try again.</string>
+    <string name="split_distinct_apps">Choose a different application for each window.</string>
 </resources>

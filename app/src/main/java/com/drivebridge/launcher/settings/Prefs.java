@@ -49,6 +49,27 @@ public final class Prefs {
         else prefs.edit().putString(NAVIGATION, value.flattenToString()).apply();
     }
 
+    public int splitRatio() {
+        return Math.max(250, Math.min(750, prefs.getInt("split_ratio", 500)));
+    }
+    public void setSplitRatio(int ratio) { prefs.edit().putInt("split_ratio", Math.max(250, Math.min(750, ratio))).apply(); }
+
+    public void saveObservedSplit(ComponentName first, ComponentName second, int ratio, long observedAt) {
+        prefs.edit().putString("resume_first", first.flattenToString()).putString("resume_second", second.flattenToString())
+                .putInt("resume_ratio", ratio).putLong("resume_observed_at", observedAt).apply();
+    }
+    public ComponentName resumeFirst() { return resumeComponent("resume_first"); }
+    public ComponentName resumeSecond() { return resumeComponent("resume_second"); }
+    private ComponentName resumeComponent(String key) {
+        String value = prefs.getString(key, null);
+        return value == null ? null : ComponentName.unflattenFromString(value);
+    }
+    public int resumeRatio() { return prefs.getInt("resume_ratio", 500); }
+    public long resumeObservedAt() { return prefs.getLong("resume_observed_at", 0L); }
+    public void clearSplitResume() {
+        prefs.edit().remove("resume_first").remove("resume_second").remove("resume_ratio").remove("resume_observed_at").apply();
+    }
+
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
     public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
 }
