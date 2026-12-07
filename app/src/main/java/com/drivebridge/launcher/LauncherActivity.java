@@ -84,7 +84,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private ComponentName current;
     private ComponentName second;
     private boolean splitRequested, splitPending, splitConfirmed;
-    private boolean appsLoaded, restoreEligible;
+    private boolean appsLoaded, restoreEligible, resetInterruptedSplit;
     private long verificationDeadline, lastResumeWrite;
     private final Runnable splitPoll = this::readSplitStatus;
     private int splitOperation;
@@ -106,9 +106,15 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             page = Page.values()[Math.max(0, Math.min(Page.values().length - 1, state.getInt("page")))];
             target = state.getBoolean("target");
             current = ComponentName.unflattenFromString(String.valueOf(state.getString("current")));
+            second = ComponentName.unflattenFromString(String.valueOf(state.getString("second")));
+            splitRequested = state.getBoolean("split_requested") && current != null && second != null;
+            resetInterruptedSplit = state.getBoolean("split_interrupted");
         }
         buildViews();
         connection = session = host.attach(ProfileSession.from(getIntent()));
+        if (!host.canSplit()) { splitRequested = false; second = null; resetInterruptedSplit = false; }
+        if (resetInterruptedSplit) { splitRequested = false; second = null; target = false; }
+        arrange();
         // A recreated Activity (rotation, density change) keeps the user's choice; only a fresh
         // session may open the navigation app on its own.
         restoreEligible = state == null;
@@ -121,6 +127,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         state.putInt("page", page.ordinal());
         state.putBoolean("target", target);
         if (current != null) state.putString("current", current.flattenToString());
+        if (second != null) state.putString("second", second.flattenToString());
+        state.putBoolean("split_requested", splitRequested && !splitPending);
+        state.putBoolean("split_interrupted", resetInterruptedSplit || splitPending);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -133,6 +142,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         splitRequested = false;
         splitPending = false;
         splitConfirmed = false;
+        resetInterruptedSplit = false;
         restoreEligible = true;
         splitOperation++;
         ready = false;
@@ -170,10 +180,17 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         started = false;
         ready = false;
         splitOperation++;
+        // The same Binder session can outlive a temporary Activity stop. Keep a completed
+        // pair as a candidate, but require fresh observations after returning.
+        if (splitPending) {
+            resetInterruptedSplit = true;
+            splitRequested = false;
+            second = null;
+            target = false;
+            prefs.clearSplitResume();
+        }
         splitPending = false;
-        splitRequested = false;
         splitConfirmed = false;
-        second = null;
         host.hideNotificationEntry();
         session = host.invalidate();
         main.removeCallbacksAndMessages(null);
@@ -194,6 +211,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         session = host.invalidate();
         final int run = session;
         appsLoaded = false;
+        if (splitRequested) verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
         arrange();
         background.execute(() -> {
             List<AppEntry> loaded = AppCatalog.load(this);
@@ -399,7 +417,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void refreshSplitControl() {
-        if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed, splitPending || (splitRequested && !splitConfirmed));
+        if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed,
+                resetInterruptedSplit || splitPending || (splitRequested && !splitConfirmed));
     }
 
     @Override public void toggleSplit() {
@@ -734,12 +753,26 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         host.setLayout(prefs.musicVisible(), prefs.musicOnRight(), target, dockPx, accepted -> {
             if (!started || run != session || revision != layoutRevision) return;
             ready = accepted;
+            if (accepted && resetInterruptedSplit && host.canSplit()) {
+                ready = false;
+                // Reconcile an interrupted request before permitting another launch.
+                host.setSplitLayout(false, prefs.splitRatio(), dockPx, cleared -> {
+                    if (!started || run != session || revision != layoutRevision) return;
+                    if (cleared) {
+                        resetInterruptedSplit = false;
+                        layoutChanged();
+                    } else if (++attempts < LAYOUT_ATTEMPTS) main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
+                    else showStatus(R.string.status_unavailable);
+                });
+                return;
+            }
             if (accepted) {
                 if (status.getText().toString().equals(getString(R.string.status_connecting))
                         || status.getText().toString().equals(getString(R.string.status_unavailable))) hideStatus();
                 side.showAccess(host.canMedia());
                 readMedia();
                 readNotifications();
+                if (splitRequested) scheduleSplitPoll(650);
                 maybeAutoLaunch();
             } else if (++attempts < LAYOUT_ATTEMPTS) {
                 main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
@@ -750,7 +783,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void maybeAutoLaunch() {
-        if (!appsLoaded || !ready || !resumed) return;
+        if (!appsLoaded || !ready || !resumed || splitRequested || splitPending || resetInterruptedSplit) return;
         if (tryRestoreSplit()) return;
         if (!autoLaunch.shouldFire(connection, ready, resumed)) return;
         ComponentName nav = prefs.navigationApp();
