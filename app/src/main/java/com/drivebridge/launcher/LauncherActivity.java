@@ -691,6 +691,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         lastObservation = 0L;
         if (!restoringSplit) prefs.clearSplitResume();
         splitPending = true;
+        // The split transaction owns layout until its observed stages complete.
+        // Invalidate a queued dashboard revision before issuing the first split request.
+        main.removeCallbacks(layoutRetry);
+        layoutRevision++;
+        workspaceTicket++;
         splitTrace(restoringSplit ? "restore-request" : "split-request");
         refreshSplitControl();
         final int run = session, operation = ++splitOperation;
@@ -806,6 +811,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         final int run = session, operation = ++splitOperation;
         splitPending = true;
+        main.removeCallbacks(layoutRetry);
+        layoutRevision++;
+        workspaceTicket++;
         refreshSplitControl();
         host.launchInPane(pane, app, accepted -> {
             if (!liveSplit(run, operation)) return;
@@ -823,6 +831,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 layoutChanged();
             } else {
                 showStatus(R.string.split_rejected);
+                layoutChanged();
                 scheduleSplitPoll(650);
             }
             refreshSplitControl();
@@ -956,6 +965,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     /** Any change to the music column, dock or target visibility must be reported again. */
     private void layoutChanged() {
+        if (splitPending) {
+            // Insets, viewport or widget changes must not cancel the active split ticket.
+            // Completion/reset republishes geometry using the latest measured viewport.
+            main.removeCallbacks(layoutRetry);
+            splitTrace("dashboard-layout-deferred-during-split");
+            return;
+        }
         ready = false;
         layoutRevision++;
         updateCatalogControl();
@@ -968,7 +984,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void publishLayout() {
-        if (!started) return;
+        if (!started || splitPending) return;
         Display display = getDisplay();
         if (!host.connected() || display == null || display.getDisplayId() == Display.DEFAULT_DISPLAY || !host.canChrome()) {
             side.showAccess(false);
@@ -978,7 +994,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         final int run = session, revision = layoutRevision;
         requestDashboardGeometry(accepted -> {
-            if (!started || run != session || revision != layoutRevision) return;
+            if (!started || splitPending || run != session || revision != layoutRevision) return;
             ready = accepted;
             updateCatalogControl();
             if(accepted) traceCatalogControls();
