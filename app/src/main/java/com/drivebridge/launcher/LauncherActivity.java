@@ -28,6 +28,7 @@ import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.DashboardGeometry;
 import com.drivebridge.launcher.core.Favorites;
+import com.drivebridge.launcher.core.SplitResumePolicy;
 import com.drivebridge.launcher.host.HostLink;
 import com.drivebridge.launcher.settings.Prefs;
 import com.drivebridge.launcher.settings.Weather;
@@ -82,7 +83,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private boolean started, resumed, ready, target;
     private ComponentName current;
     private ComponentName second;
-    private boolean splitRequested, splitPending;
+    private boolean splitRequested, splitPending, splitConfirmed;
+    private boolean appsLoaded, restoreEligible;
+    private long verificationDeadline, lastResumeWrite;
+    private final Runnable splitPoll = this::readSplitStatus;
     private int splitOperation;
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
@@ -107,6 +111,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         connection = session = host.attach(ProfileSession.from(getIntent()));
         // A recreated Activity (rotation, density change) keeps the user's choice; only a fresh
         // session may open the navigation app on its own.
+        restoreEligible = state == null;
         autoLaunch.arm(connection, state == null && prefs.autoMap(), prefs.navigationApp() != null);
         prefs.raw().registerOnSharedPreferenceChangeListener(this);
     }
@@ -127,6 +132,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         second = null;
         splitRequested = false;
         splitPending = false;
+        splitConfirmed = false;
+        restoreEligible = true;
         splitOperation++;
         ready = false;
         refreshSplitControl();
@@ -165,6 +172,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         splitOperation++;
         splitPending = false;
         splitRequested = false;
+        splitConfirmed = false;
         second = null;
         host.hideNotificationEntry();
         session = host.invalidate();
@@ -185,6 +193,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void startSession() {
         session = host.invalidate();
         final int run = session;
+        appsLoaded = false;
+        arrange();
         background.execute(() -> {
             List<AppEntry> loaded = AppCatalog.load(this);
             main.post(() -> { if (started && run == session) setApps(loaded); });
@@ -295,11 +305,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void setApps(List<AppEntry> loaded) {
         apps = loaded;
+        appsLoaded = true;
         Favorites favorites = prefs.favorites();
         if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
         drawer.setApps(loaded, app -> prefs.favorites().contains(app.key));
         refreshFavorites();
         settings.rebuild();
+        maybeAutoLaunch();
     }
 
     private void refreshFavorites() {
@@ -362,6 +374,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void map() {
+        restoreEligible = false;
         ComponentName nav = prefs.navigationApp();
         if (nav == null) { settings(); return; }
         AppEntry entry = AppCatalog.find(apps, nav.flattenToString());
@@ -379,13 +392,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void open(AppEntry app) {
+        restoreEligible = false;
         autoLaunch.cancel();
         if (splitRequested) launchSplitApp(ProfileContract.PANE_SECOND, app.component);
         else launch(app.component);
     }
 
     private void refreshSplitControl() {
-        if (dock != null) dock.setSplitState(host.canSplit(), splitRequested, splitPending);
+        if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed, splitPending || (splitRequested && !splitConfirmed));
     }
 
     @Override public void toggleSplit() {
@@ -442,6 +456,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void requestSplit(ComponentName first, ComponentName next) {
         if (!ready || splitPending || !host.canSplit() || dockPx <= 0) return;
         autoLaunch.cancel();
+        restoreEligible = false;
+        splitConfirmed = false;
+        lastResumeWrite = 0L;
+        prefs.clearSplitResume();
         splitPending = true;
         refreshSplitControl();
         final int run = session, operation = ++splitOperation;
@@ -461,6 +479,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                             if (!b) { splitFailed(); return; }
                             splitPending = false;
                             splitRequested = true;
+                            splitConfirmed = false;
+                            verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
                             current = first;
                             second = next;
                             target = true;
@@ -468,6 +488,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                             refreshSplitControl();
                             showPage(Page.HOME);
                             layoutChanged();
+                            scheduleSplitPoll(600);
                         });
                     }, 400);
                 });
@@ -476,6 +497,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void splitFailed() {
+        prefs.clearSplitResume();
+        splitConfirmed = false;
+        main.removeCallbacks(splitPoll);
         splitPending = false;
         splitRequested = false;
         second = null;
@@ -489,7 +513,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void cancelPendingSplit() {
-        if (!splitPending) return;
+        restoreEligible = false;
+        if (!splitPending && (!splitRequested || splitConfirmed)) return;
+        prefs.clearSplitResume();
+        splitConfirmed = false;
+        main.removeCallbacks(splitPoll);
         splitOperation++;
         splitPending = false;
         splitRequested = false;
@@ -508,6 +536,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             splitPending = false;
             if (accepted) {
                 splitRequested = false;
+                splitConfirmed = false;
+                prefs.clearSplitResume();
+                main.removeCallbacks(splitPoll);
                 second = null;
                 arrange();
                 layoutChanged();
@@ -531,6 +562,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             splitPending = false;
             if (accepted) {
                 if (pane == ProfileContract.PANE_FIRST) current = app; else second = app;
+                splitConfirmed = false;
+                prefs.clearSplitResume();
+                verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+                scheduleSplitPoll(600);
                 target = true;
                 hideStatus();
                 showPage(Page.HOME);
@@ -538,6 +573,68 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             } else showStatus(R.string.split_rejected);
             refreshSplitControl();
         });
+    }
+
+    private void scheduleSplitPoll(long delay) {
+        main.removeCallbacks(splitPoll);
+        if (started && host.canSplit()) main.postDelayed(splitPoll, delay);
+    }
+
+    private void readSplitStatus() {
+        if (!started || !host.canSplit()) return;
+        final int run = session, operation = splitOperation;
+        host.splitStatus(state -> {
+            if (!started || run != session || operation != splitOperation) return;
+            if (splitPending) { scheduleSplitPoll(1000); return; }
+            if (state != null && state.containsKey(ProfileContract.SPLIT_ENABLED)) {
+                boolean enabled = state.getBoolean(ProfileContract.SPLIT_ENABLED);
+                String first = state.getString(ProfileContract.SPLIT_FIRST);
+                String next = state.getString(ProfileContract.SPLIT_SECOND);
+                boolean observed = enabled && current != null && second != null &&
+                        current.flattenToString().equals(first) && second.flattenToString().equals(next) &&
+                        state.getInt(ProfileContract.SPLIT_RATIO) == prefs.splitRatio();
+                if (splitRequested && observed) {
+                    splitConfirmed = true;
+                    long now = System.currentTimeMillis();
+                    if (lastResumeWrite == 0L || now < lastResumeWrite || now - lastResumeWrite >= 15000L) {
+                        prefs.saveObservedSplit(current, second, prefs.splitRatio(), now);
+                        lastResumeWrite = now;
+                    }
+                } else if (splitRequested && splitConfirmed && !enabled) {
+                    splitFailed();
+                    return;
+                } else if (splitRequested && !observed) {
+                    if (splitConfirmed) {
+                        splitConfirmed = false;
+                        prefs.clearSplitResume();
+                        verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+                    }
+                }
+                refreshSplitControl();
+            }
+            if (splitRequested && !splitConfirmed && android.os.SystemClock.elapsedRealtime() >= verificationDeadline) {
+                splitFailed();
+                return;
+            }
+            if (splitRequested) scheduleSplitPoll(1500);
+        });
+    }
+
+    private boolean tryRestoreSplit() {
+        if (!restoreEligible || !appsLoaded || !ready || !resumed) return false;
+        restoreEligible = false;
+        if (!host.canSplit()) return false;
+        ComponentName a = prefs.resumeFirst(), b = prefs.resumeSecond();
+        if (a == null || b == null || !SplitResumePolicy.eligible(prefs.resumeObservedAt(), System.currentTimeMillis(),
+                prefs.resumeRatio(), a.getPackageName(), b.getPackageName()) ||
+                AppCatalog.find(apps, a.flattenToString()) == null || AppCatalog.find(apps, b.flattenToString()) == null) {
+            prefs.clearSplitResume();
+            return false;
+        }
+        autoLaunch.cancel();
+        prefs.setSplitRatio(prefs.resumeRatio());
+        requestSplit(a, b);
+        return true;
     }
 
     private void launch(ComponentName component) {
@@ -629,6 +726,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void maybeAutoLaunch() {
+        if (!appsLoaded || !ready || !resumed) return;
+        if (tryRestoreSplit()) return;
         if (!autoLaunch.shouldFire(connection, ready, resumed)) return;
         ComponentName nav = prefs.navigationApp();
         if (nav != null) launch(nav);
