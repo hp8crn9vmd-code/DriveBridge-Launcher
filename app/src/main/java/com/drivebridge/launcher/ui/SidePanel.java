@@ -53,7 +53,7 @@ public final class SidePanel extends LinearLayout {
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(VERTICAL);
-        card.setBackground(Ui.rounded(Ui.color(context, R.color.surface_high), Ui.dp(context, 18)));
+        card.setBackground(Ui.glass(context, 18));
         int cardPad = Ui.dp(context, 14);
         card.setPadding(cardPad, cardPad, cardPad, cardPad);
         addView(card, new LayoutParams(-1, -2));
@@ -112,7 +112,7 @@ public final class SidePanel extends LinearLayout {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         int inner = w - getPaddingLeft() - getPaddingRight() - 2 * Ui.dp(getContext(), 14);
-        int side = Math.max(0, Math.min(inner, h - Ui.dp(getContext(), 300)));
+        int side = Math.max(0, Math.min(Math.min(inner, Ui.dp(getContext(), 112)), h - Ui.dp(getContext(), 300)));
         LayoutParams params = (LayoutParams) artwork.getLayoutParams();
         if (params.height != side) {
             params.height = side;
@@ -149,8 +149,10 @@ public final class SidePanel extends LinearLayout {
             artist.setText("");
             hint.setText(R.string.music_nothing);
             artwork.setImageDrawable(null);
+            Ui.visible(artwork, false);
             playing = false;
         } else {
+            Ui.visible(artwork, true);
             title.setText(track.getTitle());
             artist.setText(track.getArtist());
             Bitmap art = track.getArtwork();

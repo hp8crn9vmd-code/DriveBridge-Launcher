@@ -325,7 +325,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
                 : DashboardGeometry.MUSIC_DENOMINATOR));
         if (music && prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
-        Ui.setActive(dock.music, music);
+        dock.setMusicActive(music);
         dock.showClock(!music);
     }
 
@@ -342,9 +342,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         status.bringToFront();
         Ui.setActive(dock.home, next == Page.HOME && !target);
         Ui.setActive(dock.apps, next == Page.APPS && !target);
-        Ui.setActive(dock.settings, next == Page.SETTINGS && !target);
-        ComponentName nav = prefs.navigationApp();
-        Ui.setActive(dock.map, target && nav != null && nav.equals(current));
+
         refreshSplitControl();
     }
 

@@ -5,6 +5,7 @@
 
     <!-- Dock -->
     <string name="dock_home">Home</string>
+    <string name="dock_more">More controls</string>
     <string name="dock_back">Back</string>
     <string name="dock_apps">Apps</string>
     <string name="dock_map">Map</string>
