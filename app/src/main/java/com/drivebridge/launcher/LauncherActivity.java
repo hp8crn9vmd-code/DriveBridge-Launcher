@@ -454,7 +454,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void requestSplit(ComponentName first, ComponentName next) {
-        if (!ready || splitPending || !host.canSplit() || dockPx <= 0) return;
+        if (!ready || splitPending || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
+                first.getPackageName().equals(next.getPackageName())) return;
         autoLaunch.cancel();
         restoreEligible = false;
         splitConfirmed = false;
@@ -466,34 +467,52 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         host.setSplitLayout(true, prefs.splitRatio(), dockPx, accepted -> {
             if (!liveSplit(run, operation)) return;
             if (!accepted) { splitFailed(); return; }
-            // The host accepts requests asynchronously. Leave the gate time between app requests.
-            main.postDelayed(() -> {
-                if (!liveSplit(run, operation)) return;
-                host.launchInPane(ProfileContract.PANE_FIRST, first, a -> {
-                    if (!liveSplit(run, operation)) return;
-                    if (!a) { splitFailed(); return; }
-                    main.postDelayed(() -> {
-                        if (!liveSplit(run, operation)) return;
-                        host.launchInPane(ProfileContract.PANE_SECOND, next, b -> {
-                            if (!liveSplit(run, operation)) return;
-                            if (!b) { splitFailed(); return; }
-                            splitPending = false;
-                            splitRequested = true;
-                            splitConfirmed = false;
-                            verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
-                            current = first;
-                            second = next;
-                            target = true;
-                            arrange();
-                            refreshSplitControl();
-                            showPage(Page.HOME);
-                            layoutChanged();
-                            scheduleSplitPoll(600);
-                        });
-                    }, 400);
-                });
-            }, 400);
+            awaitSplitStage(run, operation, first, next, 0, android.os.SystemClock.elapsedRealtime() + 20000L);
+
         });
+    }
+
+    /** Advance only after observing the preceding stage in the owned display session. */
+    private void awaitSplitStage(int run, int operation, ComponentName first, ComponentName next, int stage, long deadline) {
+        main.postDelayed(() -> {
+            if (!liveSplit(run, operation)) return;
+            if (android.os.SystemClock.elapsedRealtime() >= deadline) { splitFailed(); return; }
+            host.splitStatus(state -> {
+                if (!liveSplit(run, operation)) return;
+                boolean layout = state != null && state.getBoolean(ProfileContract.SPLIT_ENABLED) &&
+                        state.getBoolean(ProfileContract.SPLIT_VISIBLE) &&
+                        state.getInt(ProfileContract.SPLIT_RATIO) == prefs.splitRatio();
+                boolean firstPlaced = layout && first.flattenToString().equals(state.getString(ProfileContract.SPLIT_FIRST));
+                if ((stage == 0 && !layout) || (stage == 1 && !firstPlaced)) {
+                    awaitSplitStage(run, operation, first, next, stage, deadline);
+                    return;
+                }
+                if (stage == 0) {
+                    host.launchInPane(ProfileContract.PANE_FIRST, first, accepted -> {
+                        if (!liveSplit(run, operation)) return;
+                        if (!accepted) { splitFailed(); return; }
+                        awaitSplitStage(run, operation, first, next, 1, android.os.SystemClock.elapsedRealtime() + 20000L);
+                    });
+                } else {
+                    host.launchInPane(ProfileContract.PANE_SECOND, next, accepted -> {
+                        if (!liveSplit(run, operation)) return;
+                        if (!accepted) { splitFailed(); return; }
+                        splitPending = false;
+                        splitRequested = true;
+                        splitConfirmed = false;
+                        verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+                        current = first;
+                        second = next;
+                        target = true;
+                        arrange();
+                        refreshSplitControl();
+                        showPage(Page.HOME);
+                        layoutChanged();
+                        scheduleSplitPoll(600);
+                    });
+                }
+            });
+        }, 650);
     }
 
     private void splitFailed() {
@@ -563,6 +582,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (accepted) {
                 if (pane == ProfileContract.PANE_FIRST) current = app; else second = app;
                 splitConfirmed = false;
+                lastResumeWrite = 0L;
                 prefs.clearSplitResume();
                 verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
                 scheduleSplitPoll(600);
@@ -581,7 +601,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void readSplitStatus() {
-        if (!started || !host.canSplit()) return;
+        if (!started || !host.canSplit() || !splitRequested) return;
         final int run = session, operation = splitOperation;
         host.splitStatus(state -> {
             if (!started || run != session || operation != splitOperation) return;
@@ -611,6 +631,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     }
                 }
                 refreshSplitControl();
+            } else if (splitConfirmed && target) {
+                // Unknown is not proof of failure or success; do not refresh the saved timestamp.
+                scheduleSplitPoll(1500);
+                return;
             }
             if (splitRequested && !splitConfirmed && android.os.SystemClock.elapsedRealtime() >= verificationDeadline) {
                 splitFailed();
