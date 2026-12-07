@@ -39,6 +39,14 @@ public final class HostLink {
     public boolean canLaunch() { ProfileSession s = session; return s != null && s.canLaunchApps(); }
     public boolean canChrome() { ProfileSession s = session; return s != null && s.canUseProfileChrome(); }
     public boolean canSplit() { ProfileSession s = session; return s != null && s.canReadSplitStatus(); }
+    public boolean canEdgeWorkspace() { ProfileSession s = session; return s != null && s.canUseEdgeWorkspace(); }
+
+    public void requestWorkspace(int edge, int thickness, boolean visible, boolean split, int ratio, long revision, Consumer<Boolean> done) {
+        call(s -> s.requestWorkspace(edge, thickness, visible, split, ratio, revision), false, done);
+    }
+
+    public void workspaceStatus(Consumer<Bundle> done) { call(ProfileSession::getWorkspaceStatus, null, done); }
+
     public boolean canMedia() { ProfileSession s = session; return s != null && s.canUseMedia(); }
     public boolean canNotifications() {
         ProfileSession s = session; return s != null && s.supports(ProfileContract.CAP_NOTIFICATIONS);
