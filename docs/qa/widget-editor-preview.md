@@ -1,0 +1,3 @@
+# Workspace editor preview and reordering
+
+The draft preview uses the same WidgetLayout.cells policy and actual home content width in dp. Local Android drag/drop accepts only a token from the same editor instance. Dropping before or after a target reorders by widget identity, preserving visibility and width settings. A preview tile tap switches compact/wide; explicit accessible up/down and width buttons remain. Undo is bounded to 20 changes. Only Save writes preferences, while Cancel discards the draft. Unit tests cover all 32 source/target/direction combinations, malformed drops, persistence and invariants. Runtime gesture and visual tests remain necessary. This is grid-based ordering, not arbitrary free-form placement or continuous resizing.

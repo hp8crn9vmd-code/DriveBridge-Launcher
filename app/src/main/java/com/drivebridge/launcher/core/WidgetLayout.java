@@ -35,6 +35,20 @@ public final class WidgetLayout {
         }
         return new WidgetLayout(result);
     }
+    /** Move relative to a target identity, not a stale list index. */
+    public WidgetLayout drop(Kind source,Kind target,boolean after){
+        if(source==null||target==null||source==target)return this;
+        List<Widget> result=new ArrayList<>(widgets);
+        Widget moving=null;
+        for(Widget w:result)if(w.kind()==source){moving=w;break;}
+        if(moving==null)return this;
+        result.remove(moving);
+        for(int i=0;i<result.size();i++)if(result.get(i).kind()==target){
+            result.add(i+(after?1:0),moving);
+            return result.equals(widgets)?this:new WidgetLayout(result);
+        }
+        return this;
+    }
     public List<Cell> cells(int availableDp){
         int columns=availableDp>=640?2:1;
         int row=0,column=0;

@@ -47,7 +47,11 @@ public final class HomePage extends ScrollView {
         addView(content, new LayoutParams(-1, -2));
 
         TextView edit=Ui.pill(context,context.getString(R.string.widget_edit));
-        edit.setOnClickListener(v->WidgetEditor.open(context,layout,prefs::setWidgetLayout));
+        edit.setOnClickListener(v->{
+            int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
+            int dp=(int)(inner/getResources().getDisplayMetrics().density);
+            WidgetEditor.open(context,layout,dp,prefs::setWidgetLayout);
+        });
         content.addView(edit,new LinearLayout.LayoutParams(-2,-2));
         widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(widgets,new LinearLayout.LayoutParams(-1,-2));

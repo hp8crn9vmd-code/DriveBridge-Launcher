@@ -97,4 +97,9 @@
     <string name="widget_clock">Clock</string>
     <string name="widget_weather">Weather</string>
     <string name="widget_weather_unavailable">Weather unavailable. Enable weather in settings.</string>
+    <string name="widget_preview">Layout preview</string>
+    <string name="widget_preview_hint">Hold and drag to reorder. Tap a preview card to change its width.</string>
+    <string name="widget_preview_tile">%1$s. Hold to move; tap to change width.</string>
+    <string name="widget_drag">Hold to move</string>
+    <string name="widget_undo">Undo</string>
 </resources>
