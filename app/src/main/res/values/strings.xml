@@ -8,6 +8,7 @@
     <string name="dock_more">More controls</string>
     <string name="catalog_workspace">App beside catalog</string>
     <string name="catalog_ratio">Application width or height</string>
+    <string name="catalog_divider">Drag to resize application and catalog</string>
     <string name="catalog_ratio_value">App space: %1$.1f%%</string>
     <string name="catalog_unavailable">Open an app first and exit two-app mode.</string>
     <string name="catalog_fallback">Catalog layout not confirmed. Restoring normal view.</string>

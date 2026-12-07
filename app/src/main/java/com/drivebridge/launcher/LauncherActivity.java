@@ -29,6 +29,8 @@ import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
 import com.drivebridge.launcher.core.CatalogConfirmation;
+import com.drivebridge.launcher.core.CatalogDrag;
+import android.view.MotionEvent;
 import com.drivebridge.launcher.core.DashboardGeometry;
 import com.drivebridge.launcher.core.Favorites;
 import com.drivebridge.launcher.core.SplitResumePolicy;
@@ -80,6 +82,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private SettingsPanel settings;
     private DockBar dock;
     private TextView status;
+    private TextView divider;
+    private boolean dividerHorizontal, draggingDivider;
+    private int dragAxis, dragCatalogSize;
+    private float dragStart;
 
     private List<AppEntry> apps = new ArrayList<>();
     private Page page = Page.HOME;
@@ -282,6 +288,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         mainArea.addView(home, new FrameLayout.LayoutParams(-1, -1));
         mainArea.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
         mainArea.addView(settings, new FrameLayout.LayoutParams(-1, -1));
+        divider = Ui.text(this,"",18,true,R.color.text);
+        divider.setGravity(Gravity.CENTER);
+        divider.setContentDescription(getString(R.string.catalog_divider));
+        divider.setBackground(Ui.glass(this,10));
+        divider.setOnTouchListener(this::dragCatalog);
+        mainArea.addView(divider,new FrameLayout.LayoutParams(1,1));
+        Ui.visible(divider,false);
 
         status = Ui.text(this, "", 14, false, R.color.text);
         status.setMaxLines(3);
@@ -347,8 +360,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             workspace.addView(mainArea,params);
             dock.setMusicActive(false); dock.showClock(true);
             updateCatalogControl();
+            positionCatalogDivider();
             return;
         }
+        positionCatalogDivider();
         updateCatalogControl();
         boolean music = viewportMusic && !splitRequested;
         if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
@@ -382,6 +397,72 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         catalogRequested=true;
         showPage(Page.APPS);
         layoutChanged();
+    }
+
+    private void positionCatalogDivider() {
+        if (catalogApplied == null) {
+            Ui.visible(divider,false);
+            drawer.setLayoutParams(new FrameLayout.LayoutParams(-1,-1));
+            return;
+        }
+        dividerHorizontal = catalogApplied.left() > 0;
+        int size=Ui.dp(this,24);
+        var p= new FrameLayout.LayoutParams(-1,-1);
+        if(dividerHorizontal)p.leftMargin=size;else p.topMargin=size;
+        drawer.setLayoutParams(p);
+        divider.setText(dividerHorizontal ? "⋮" : "⋯");
+        divider.setLayoutParams(dividerHorizontal
+                ? new FrameLayout.LayoutParams(size,-1,Gravity.LEFT)
+                : new FrameLayout.LayoutParams(-1,size,Gravity.TOP));
+        Ui.visible(divider,page==Page.APPS);
+        divider.bringToFront();
+    }
+
+    private boolean dragCatalog(View v, MotionEvent event) {
+        float point=dividerHorizontal?event.getRawX():event.getRawY();
+        switch(event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if(!ready||!catalogRequested||catalogApplied==null)return false;
+                dragAxis=dividerHorizontal?workspace.getWidth():workspace.getHeight();
+                dragCatalogSize=dividerHorizontal?catalogApplied.width():catalogApplied.height();
+                dragStart=point;draggingDivider=true;
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if(!draggingDivider)return false;
+                int preview=CatalogDrag.ratio(dragAxis,dragCatalogSize,point-dragStart,true);
+                if(preview>=0) divider.setText(dividerHorizontal ? String.valueOf(preview/10) : preview/10+"%");
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_UP:
+                if(!draggingDivider)return false;
+                draggingDivider=false;
+                v.getParent().requestDisallowInterceptTouchEvent(false);
+                divider.setText(dividerHorizontal ? "⋮" : "⋯");
+                if(event.getActionMasked()==MotionEvent.ACTION_UP && ready && catalogRequested) {
+                    int next=CatalogDrag.ratio(dragAxis,dragCatalogSize,point-dragStart,true);
+                    if(next>=0 && Math.abs(point-dragStart)>=Ui.dp(this,4)){
+                        catalogRatio=next; layoutChanged();
+                    }
+                }
+                return true;
+            default:return draggingDivider;
+        }
+    }
+
+    private void traceCatalogControls() {
+        if(!BuildConfig.DEBUG || !ready || !started || !host.canCatalogWorkspace())return;
+        root.post(()->{
+            if(!started||!ready||root.getWidth()<=0||root.getHeight()<=0)return;
+            int[] xy=new int[2];dock.apps.getLocationOnScreen(xy);
+            android.util.Log.i("DriveBridgeCatalogQA","apps; x="+(xy[0]+dock.apps.getWidth()/2)+"; y="+(xy[1]+dock.apps.getHeight()/2)
+                    +"; w="+root.getWidth()+"; h="+root.getHeight());
+            if(catalogApplied!=null&&divider.isShown()){
+                divider.getLocationOnScreen(xy);
+                android.util.Log.i("DriveBridgeCatalogQA","divider; x="+(xy[0]+divider.getWidth()/2)+"; y="+(xy[1]+divider.getHeight()/2)
+                        +"; w="+root.getWidth()+"; h="+root.getHeight());
+            }
+        });
     }
 
     private void updateCatalogControl() {
@@ -424,6 +505,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         Ui.visible(home, next == Page.HOME);
         Ui.visible(drawer, next == Page.APPS);
         Ui.visible(settings, next == Page.SETTINGS);
+        Ui.visible(divider, next == Page.APPS && catalogApplied != null);
         status.bringToFront();
         Ui.setActive(dock.home, next == Page.HOME && !target);
         Ui.setActive(dock.apps, next == Page.APPS && !target);
@@ -898,6 +980,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (!started || run != session || revision != layoutRevision) return;
             ready = accepted;
             updateCatalogControl();
+            if(accepted) traceCatalogControls();
             if (accepted && resetInterruptedSplit && host.canSplit()) {
                 ready = false;
                 // A dashboard update and split reset share the host's layout reservation.
