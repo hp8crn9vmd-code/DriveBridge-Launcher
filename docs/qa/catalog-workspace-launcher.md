@@ -1,0 +1,3 @@
+# Catalog workspace UI
+
+When an app is open, the Apps control or More > App beside catalog requests the negotiated catalog mode. A ratio slider commits on release, not on every motion event. The visible catalog rectangle is derived only from a matching observed host revision, independently validated and conservatively converted to child pixels. The standard app drawer grid adapts to its actual width. The app remains on the same host pane; this does not yet prove task continuity on Android or continuous frame-by-frame drag. Direct divider dragging, orientation/reconnect evidence and actual touch are still required. The legacy bottom mode and separate split sequence remain available.

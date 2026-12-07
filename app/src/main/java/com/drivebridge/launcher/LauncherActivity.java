@@ -28,6 +28,7 @@ import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
+import com.drivebridge.launcher.core.CatalogConfirmation;
 import com.drivebridge.launcher.core.DashboardGeometry;
 import com.drivebridge.launcher.core.Favorites;
 import com.drivebridge.launcher.core.SplitResumePolicy;
@@ -100,6 +101,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
     private long workspaceTicket, lastWireRevision;
     private boolean placementUserRequested;
+    private boolean catalogRequested;
+    private int catalogRatio = 650;
+    private CatalogConfirmation.Applied catalogApplied;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -152,6 +156,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         appliedEdge = -1;
         appliedEdgePx = 0;
         placementUserRequested = false;
+        catalogRequested = false;
+        catalogApplied = null;
         target = false;
         current = null;
         second = null;
@@ -254,6 +260,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         root.setBackgroundColor(Ui.color(this, R.color.bg));
 
         workspace = new LinearLayout(this);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        workspace.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         root.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
 
         side = new SidePanel(this, command -> host.media(command, ok -> main.postDelayed(mediaPoll, 300)));
@@ -330,6 +338,18 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         updateWorkspacePolicy();
         dock.setEdgeAvailable(host.canEdgeWorkspace(), appliedEdge >= 0);
         workspace.removeAllViews();
+        workspace.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setCatalogAvailable(host.canCatalogWorkspace(), catalogApplied != null);
+        if (catalogApplied != null) {
+            var bounds=catalogApplied;
+            var params=new LinearLayout.LayoutParams(bounds.width(),bounds.height());
+            params.leftMargin=bounds.left(); params.topMargin=bounds.top();
+            workspace.addView(mainArea,params);
+            dock.setMusicActive(false); dock.showClock(true);
+            updateCatalogControl();
+            return;
+        }
+        updateCatalogControl();
         boolean music = viewportMusic && !splitRequested;
         if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
         workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
@@ -354,6 +374,24 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         root.addView(dock,index,vertical ? new LinearLayout.LayoutParams(dockPx,-1) : new LinearLayout.LayoutParams(-1,dockPx));
     }
 
+    @Override public void toggleCatalog() {
+        if (!started || !ready || !host.canCatalogWorkspace() || splitPending || resetInterruptedSplit) return;
+        if (catalogRequested) { catalogRequested=false; showPage(Page.HOME); layoutChanged(); return; }
+        if (!target || current==null || splitRequested) { showStatus(R.string.catalog_unavailable); return; }
+        if (desiredEdge<0) desiredEdge=ProfileContract.EDGE_BOTTOM;
+        catalogRequested=true;
+        showPage(Page.APPS);
+        layoutChanged();
+    }
+
+    private void updateCatalogControl() {
+        drawer.setCatalogResize(catalogApplied!=null,ready&&catalogRequested,catalogRatio,ratio -> {
+            if (!started||!ready||!catalogRequested) return;
+            catalogRatio=ratio;
+            layoutChanged();
+        });
+    }
+
     @Override public void chooseDockEdge() {
         if (!started || !ready || !host.canEdgeWorkspace() || splitPending || resetInterruptedSplit) return;
         String[] options = {getString(R.string.dock_placement_bottom),getString(R.string.dock_placement_top),
@@ -366,6 +404,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     if (!started || run != session || !ready || splitPending || resetInterruptedSplit) return;
                     autoLaunch.cancel();
                     restoreEligible = false;
+                    catalogRequested=false;
                     desiredEdge = choice == 4 ? -1 : choice;
                     placementUserRequested = true;
                     target = false;
@@ -434,6 +473,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     // ---------------------------------------------------------------- dock actions
 
     @Override public void home() {
+        catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
         target = false;
@@ -452,6 +492,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override @SuppressWarnings("deprecation") public void onBackPressed() { back(); }
 
     @Override public void apps() {
+        if (host.canCatalogWorkspace() && target && current!=null && !splitRequested && !splitPending && ready) {
+            if (!catalogRequested) toggleCatalog();
+            else { drawer.reset(); showPage(Page.APPS); }
+            return;
+        }
+        catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
         target = false;
@@ -461,6 +507,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void settings() {
+        catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
         target = false;
@@ -553,6 +600,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void requestSplit(ComponentName first, ComponentName next) {
         if (!ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
                 first.getPackageName().equals(next.getPackageName())) return;
+        catalogRequested=false;
         autoLaunch.cancel();
         restoreEligible = false;
         splitConfirmed = false;
@@ -827,6 +875,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void layoutChanged() {
         ready = false;
         layoutRevision++;
+        updateCatalogControl();
         workspaceTicket++;
         attempts = 0;
         main.removeCallbacks(layoutRetry);
@@ -848,6 +897,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         requestDashboardGeometry(accepted -> {
             if (!started || run != session || revision != layoutRevision) return;
             ready = accepted;
+            updateCatalogControl();
             if (accepted && resetInterruptedSplit && host.canSplit()) {
                 ready = false;
                 // A dashboard update and split reset share the host's layout reservation.
@@ -865,6 +915,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 maybeAutoLaunch();
             } else if (++attempts < LAYOUT_ATTEMPTS) {
                 main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
+            } else if (catalogRequested) {
+                catalogRequested=false;
+                showPage(Page.HOME);
+                showStatus(R.string.catalog_fallback);
+                layoutChanged();
             } else if (desiredEdge >= 0) {
                 android.util.Log.w("DriveBridgeWorkspace", "fallback; reason=request-rejected");
                 desiredEdge = -1;
@@ -878,6 +933,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void requestDashboardGeometry(java.util.function.Consumer<Boolean> done) {
+        if (catalogRequested && host.canCatalogWorkspace() && target && current!=null && !splitRequested) {
+            requestCatalogGeometry(done);
+            return;
+        }
         if (desiredEdge >= 0 && host.canEdgeWorkspace() && viewportWidth > 0 && viewportHeight > 0) {
             requestConfirmedWorkspace(splitRequested && !resetInterruptedSplit,target,done);
             return;
@@ -889,7 +948,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         final int run=session, rev=layoutRevision;
         host.setLayout(music,prefs.musicOnRight(),target,bottom,accepted -> {
             if (!started || run!=session || rev!=layoutRevision) return;
-            if (accepted && appliedEdge>=0) { appliedEdge=-1; appliedEdgePx=0; arrange(); }
+            if (accepted && (appliedEdge>=0 || catalogApplied!=null)) { appliedEdge=-1; appliedEdgePx=0; catalogApplied=null; arrange(); }
             if (accepted && placementUserRequested && desiredEdge<0) {
                 prefs.setDockEdge(-1);
                 placementUserRequested=false;
@@ -924,6 +983,56 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
+    private void requestCatalogGeometry(java.util.function.Consumer<Boolean> done) {
+        final int run=session,edge=desiredEdge,width=viewportWidth,height=viewportHeight,ratio=catalogRatio;
+        final long ticket=++workspaceTicket;
+        final long revision=lastWireRevision=Math.max(lastWireRevision+1,android.os.SystemClock.elapsedRealtimeNanos());
+        final int axis=edge==2||edge==3?width:height;
+        final int thickness=DashboardGeometry.clampDock(Ui.dp(this,DOCK_DP),axis,getResources().getDisplayMetrics().density);
+        if(thickness<=0||width<=0||height<=0){catalogRequested=false;done.accept(false);return;}
+        final long deadline=android.os.SystemClock.elapsedRealtime()+8000L;
+        host.requestCatalogWorkspace(edge,thickness,ratio,false,revision,accepted->{
+            if(!liveWorkspace(run,ticket))return;
+            if(!accepted){done.accept(false);return;}
+            awaitCatalog(run,ticket,revision,edge,thickness,width,height,ratio,deadline,done);
+        });
+    }
+
+    private void awaitCatalog(int run,long ticket,long revision,int edge,int thickness,int width,int height,
+            int ratio,long deadline,java.util.function.Consumer<Boolean> done) {
+        main.postDelayed(()->{
+            if(!liveWorkspace(run,ticket))return;
+            if(android.os.SystemClock.elapsedRealtime()>=deadline){
+                catalogRequested=false;
+                showPage(Page.HOME);
+                showStatus(R.string.catalog_fallback);
+                done.accept(false);
+                return;
+            }
+            host.workspaceStatus(state->{
+                if(!liveWorkspace(run,ticket))return;
+                CatalogConfirmation.Applied bounds=null;
+                if(state!=null&&state.getLong(ProfileContract.WORKSPACE_REVISION,-1)==revision
+                        &&state.getInt(ProfileContract.WORKSPACE_EDGE,-1)==edge
+                        &&state.getBoolean(ProfileContract.WORKSPACE_CATALOG)
+                        &&state.containsKey(ProfileContract.WORKSPACE_CATALOG_FIRST)
+                        &&!state.getBoolean(ProfileContract.WORKSPACE_CATALOG_FIRST)
+                        &&state.getBoolean(ProfileContract.WORKSPACE_VISIBLE)
+                        &&!state.getBoolean(ProfileContract.WORKSPACE_SPLIT)){
+                    bounds=CatalogConfirmation.measure(edge,thickness,width,height,ratio,false,
+                        state.getIntArray(ProfileContract.WORKSPACE_DOCK),state.getIntArray(ProfileContract.WORKSPACE_CONTENT),
+                        state.getIntArray(ProfileContract.WORKSPACE_FIRST),state.getIntArray(ProfileContract.WORKSPACE_CATALOG_BOUNDS));
+                }
+                if(bounds!=null&&width==viewportWidth&&height==viewportHeight){
+                    appliedEdge=edge;appliedEdgePx=thickness;catalogApplied=bounds;
+                    showPage(Page.APPS);arrange();
+                    android.util.Log.i("DriveBridgeWorkspace","catalog-confirmed; edge="+edge+"; ratio="+ratio+"; revision="+revision);
+                    done.accept(true);
+                }else awaitCatalog(run,ticket,revision,edge,thickness,width,height,ratio,deadline,done);
+            });
+        },650);
+    }
+
     private boolean liveWorkspace(int run,long ticket) {
         return started && run==session && ticket==workspaceTicket;
     }
@@ -945,8 +1054,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                             state.getIntArray(ProfileContract.WORKSPACE_FIRST),state.getIntArray(ProfileContract.WORKSPACE_SECOND));
                 }
                 if (confirmed>0 && width==viewportWidth && height==viewportHeight) {
-                    if (appliedEdge!=edge || appliedEdgePx!=confirmed) {
-                        appliedEdge=edge; appliedEdgePx=confirmed; arrange();
+                    if (appliedEdge!=edge || appliedEdgePx!=confirmed || catalogApplied!=null) {
+                        appliedEdge=edge; appliedEdgePx=confirmed; catalogApplied=null; arrange();
                     }
                     if (placementUserRequested) {
                         prefs.setDockEdge(edge); placementUserRequested=false;

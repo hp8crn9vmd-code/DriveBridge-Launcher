@@ -29,6 +29,7 @@ public final class DockBar extends LinearLayout {
         void toggleSplit();
         void configureSplit();
         void chooseDockEdge();
+        void toggleCatalog();
         void notifications();
         void settings();
         void open(AppEntry app);
@@ -39,7 +40,7 @@ public final class DockBar extends LinearLayout {
     private final LinearLayout favorites;
     private final HorizontalScrollView horizontalScroll;
     private final android.widget.ScrollView verticalScroll;
-    private boolean vertical, edgeAvailable, edgeMode;
+    private boolean vertical, edgeAvailable, edgeMode, catalogAvailable, catalogActive;
     private final TextView clock;
     private final IconCache icons;
     private final Actions actions;
@@ -92,6 +93,7 @@ public final class DockBar extends LinearLayout {
         menu.add(0, 2, 1, R.string.dock_map);
         if (!edgeMode) menu.add(0, 3, 2, R.string.dock_music).setCheckable(true).setChecked(musicActive);
         if (edgeAvailable) menu.add(0, 6, 5, R.string.dock_placement);
+        if (catalogAvailable) menu.add(0, 7, 6, R.string.catalog_workspace).setCheckable(true).setChecked(catalogActive);
         if (notificationsAvailable) {
             String label = getContext().getString(R.string.dock_notifications);
             menu.add(0, 4, 3, notificationCount > 0 ? label + " (" + Math.min(notificationCount, 999) + ")" : label);
@@ -105,6 +107,7 @@ public final class DockBar extends LinearLayout {
                 case 4: actions.notifications(); return true;
                 case 5: actions.settings(); return true;
                 case 6: actions.chooseDockEdge(); return true;
+                case 7: actions.toggleCatalog(); return true;
                 default: return false;
             }
         });
@@ -123,6 +126,10 @@ public final class DockBar extends LinearLayout {
     private LayoutParams cell() {
         int size = Ui.dp(getContext(), 48);
         return vertical ? new LayoutParams(LayoutParams.MATCH_PARENT,size) : new LayoutParams(size,LayoutParams.MATCH_PARENT);
+    }
+
+    public void setCatalogAvailable(boolean available, boolean active) {
+        catalogAvailable = available; catalogActive = active;
     }
 
     public void setEdgeAvailable(boolean available, boolean active) {

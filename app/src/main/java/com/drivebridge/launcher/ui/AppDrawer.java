@@ -30,6 +30,10 @@ import java.util.function.Predicate;
 /** Searchable grid of every app the host can open. Long-press adds or removes a favorite. */
 public final class AppDrawer extends LinearLayout {
     private final EditText search;
+    private final LinearLayout resizeControls;
+    private final android.widget.SeekBar ratioSlider;
+    private final TextView ratioLabel;
+    private java.util.function.IntConsumer resizeCommit = ignored -> {};
     private final GridView grid;
     private final TextView empty;
     private final IconCache icons;
@@ -56,6 +60,23 @@ public final class AppDrawer extends LinearLayout {
         glass.setImageResource(R.drawable.ic_search);
         glass.setImageTintList(ColorStateList.valueOf(Ui.color(context, R.color.text_muted)));
         bar.addView(glass, new LayoutParams(Ui.dp(context, 22), Ui.dp(context, 22)));
+        resizeControls = new LinearLayout(context);
+        resizeControls.setOrientation(VERTICAL);
+        ratioLabel = Ui.text(context,"",14,false,R.color.text);
+        ratioSlider = new android.widget.SeekBar(context);
+        ratioSlider.setMax(500);
+        ratioSlider.setContentDescription(context.getString(R.string.catalog_ratio));
+        resizeControls.addView(ratioLabel,new LayoutParams(-1,-2));
+        resizeControls.addView(ratioSlider,new LayoutParams(-1,Ui.dp(context,48)));
+        addView(resizeControls,new LayoutParams(-1,-2));
+        Ui.visible(resizeControls,false);
+        ratioSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            @Override public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){
+                ratioLabel.setText(context.getString(R.string.catalog_ratio_value,(progress+250)/10.0));
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b){}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b){resizeCommit.accept(b.getProgress()+250);}
+        });
         search = new EditText(context);
         search.setHint(R.string.apps_search_hint);
         search.setHintTextColor(Ui.color(context, R.color.text_muted));
@@ -110,6 +131,13 @@ public final class AppDrawer extends LinearLayout {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) { filter(); }
         });
+    }
+
+    public void setCatalogResize(boolean active, boolean enabled, int ratio, java.util.function.IntConsumer commit) {
+        resizeCommit=commit;
+        ratioSlider.setProgress(Math.max(0,Math.min(500,ratio-250)));
+        ratioSlider.setEnabled(enabled);
+        Ui.visible(resizeControls,active);
     }
 
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
