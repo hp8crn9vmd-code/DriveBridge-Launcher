@@ -145,6 +145,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         splitRequested = false;
         splitPending = false;
         splitConfirmed = false;
+        restoringSplit = false;
+        lastObservation = 0L;
         resetInterruptedSplit = false;
         restoreEligible = true;
         splitOperation++;
@@ -492,12 +494,23 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         splitTrace(restoringSplit ? "restore-request" : "split-request");
         refreshSplitControl();
         final int run = session, operation = ++splitOperation;
+        submitSplitLayout(run, operation, first, next, 0);
+    }
+
+    /** The host's layout reservation may still be busy after an accepted dashboard update.
+     * Retry only this idempotent layout operation, never an application launch. */
+    private void submitSplitLayout(int run, int operation, ComponentName first, ComponentName next, int attempt) {
+        if (!liveSplit(run, operation)) return;
         host.setSplitLayout(true, prefs.splitRatio(), dockPx, accepted -> {
             if (!liveSplit(run, operation)) return;
-            splitTrace("layout-request-accepted=" + accepted);
-            if (!accepted) { splitFailed(); return; }
+            splitTrace("layout-request-accepted=" + accepted + "; attempt=" + attempt);
+            if (!accepted) {
+                if (attempt < 3) {
+                    main.postDelayed(() -> submitSplitLayout(run, operation, first, next, attempt + 1), 650);
+                } else splitFailed();
+                return;
+            }
             awaitSplitStage(run, operation, first, next, 0, android.os.SystemClock.elapsedRealtime() + 20000L);
-
         });
     }
 
