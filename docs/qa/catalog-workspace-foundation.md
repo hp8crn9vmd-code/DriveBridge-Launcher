@@ -1,0 +1,3 @@
+# Catalog workspace foundation
+
+Reference requirement: one live app beside the launcher catalog, with adjustable proportion and the selected dock edge preserved. The pure geometry policy models both directions, catalog-first or app-first, continuous permille ratios and minimum pane sizes. It does not yet change the host compositor, expose controls, or prove live resize. The 672-case matrix is a unit-test specification until CI completes. Runtime implementation must introduce a separately negotiated mode, retain the current app task, reserve catalog bounds and verify real touch routing. Edge confirmation logs contain only non-sensitive geometry state and revision; runtime tests must reject fallback.

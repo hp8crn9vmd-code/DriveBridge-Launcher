@@ -866,6 +866,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             } else if (++attempts < LAYOUT_ATTEMPTS) {
                 main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
             } else if (desiredEdge >= 0) {
+                android.util.Log.w("DriveBridgeWorkspace", "fallback; reason=request-rejected");
                 desiredEdge = -1;
                 placementUserRequested = false;
                 showStatus(R.string.dock_placement_fallback);
@@ -951,6 +952,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                         prefs.setDockEdge(edge); placementUserRequested=false;
                         toast(getString(R.string.dock_placement_confirmed));
                     }
+                    android.util.Log.i("DriveBridgeWorkspace", "confirmed; edge=" + edge + "; split=" + enabled + "; visible=" + shown + "; revision=" + revision);
                     done.accept(true);
                 } else awaitWorkspace(run,ticket,revision,edge,thickness,width,height,enabled,shown,ratio,deadline,done);
             });
@@ -958,6 +960,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void failWorkspace(java.util.function.Consumer<Boolean> done) {
+        android.util.Log.w("DriveBridgeWorkspace", "fallback; reason=observation-timeout-or-invalid-geometry");
         desiredEdge=-1;
         placementUserRequested=false;
         showStatus(R.string.dock_placement_fallback);
