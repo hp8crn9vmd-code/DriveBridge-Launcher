@@ -780,23 +780,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             ready = accepted;
             if (accepted && resetInterruptedSplit && host.canSplit()) {
                 ready = false;
-                // Reconcile an interrupted request before permitting another launch.
-                host.setSplitLayout(false, prefs.splitRatio(), dockPx, cleared -> {
-                    if (!started || run != session || revision != layoutRevision) return;
-                    if (cleared) {
-                        main.postDelayed(() -> {
-                            if (!started || run != session || revision != layoutRevision) return;
-                            host.splitStatus(observed -> {
-                                if (!started || run != session || revision != layoutRevision) return;
-                                if (observed != null && observed.containsKey(ProfileContract.SPLIT_ENABLED)
-                                        && !observed.getBoolean(ProfileContract.SPLIT_ENABLED)) {
-                                    resetInterruptedSplit = false;
-                                    layoutChanged();
-                                } else retryReset();
-                            });
-                        }, LAYOUT_RETRY_MS);
-                    } else retryReset();
-                });
+                // A dashboard update and split reset share the host's layout reservation.
+                // Do not immediately submit a second request into the same busy slot.
+                main.postDelayed(() -> submitSplitReset(run, revision, 0), LAYOUT_RETRY_MS);
                 return;
             }
             if (accepted) {
@@ -815,9 +801,42 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
-    private void retryReset() {
-        if (++attempts < LAYOUT_ATTEMPTS) main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
-        else showStatus(R.string.status_unavailable);
+    private boolean liveReset(int run, int revision) {
+        return started && run == session && revision == layoutRevision && resetInterruptedSplit;
+    }
+
+    private void submitSplitReset(int run, int revision, int attempt) {
+        if (!liveReset(run, revision)) return;
+        host.setSplitLayout(false, prefs.splitRatio(), dockPx, accepted -> {
+            if (!liveReset(run, revision)) return;
+            splitTrace("reset-layout-accepted=" + accepted + "; attempt=" + attempt);
+            if (!accepted) {
+                retrySplitReset(run, revision, attempt);
+                return;
+            }
+            main.postDelayed(() -> {
+                if (!liveReset(run, revision)) return;
+                host.splitStatus(observed -> {
+                    if (!liveReset(run, revision)) return;
+                    if (observed != null && observed.containsKey(ProfileContract.SPLIT_ENABLED)
+                            && !observed.getBoolean(ProfileContract.SPLIT_ENABLED)) {
+                        splitTrace("reset-layout-observed");
+                        resetInterruptedSplit = false;
+                        layoutChanged();
+                    } else retrySplitReset(run, revision, attempt);
+                });
+            }, LAYOUT_RETRY_MS);
+        });
+    }
+
+    private void retrySplitReset(int run, int revision, int attempt) {
+        if (!liveReset(run, revision)) return;
+        if (attempt + 1 < LAYOUT_ATTEMPTS) {
+            main.postDelayed(() -> submitSplitReset(run, revision, attempt + 1), LAYOUT_RETRY_MS);
+        } else {
+            splitTrace("reset-layout-unconfirmed");
+            showStatus(R.string.status_unavailable);
+        }
     }
 
     private void maybeAutoLaunch() {
