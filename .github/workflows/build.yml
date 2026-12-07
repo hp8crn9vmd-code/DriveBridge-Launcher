@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, fix/launcher-split-api]
+    branches: [main, fix/launcher-split-api, fix/launcher-split-controls]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

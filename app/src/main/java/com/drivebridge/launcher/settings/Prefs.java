@@ -49,6 +49,11 @@ public final class Prefs {
         else prefs.edit().putString(NAVIGATION, value.flattenToString()).apply();
     }
 
+    public int splitRatio() {
+        return Math.max(250, Math.min(750, prefs.getInt("split_ratio", 500)));
+    }
+    public void setSplitRatio(int ratio) { prefs.edit().putInt("split_ratio", Math.max(250, Math.min(750, ratio))).apply(); }
+
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
     public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
 }

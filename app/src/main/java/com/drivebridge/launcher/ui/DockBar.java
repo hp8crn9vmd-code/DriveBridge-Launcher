@@ -25,12 +25,14 @@ public final class DockBar extends LinearLayout {
         void apps();
         void map();
         void toggleMusic();
+        void toggleSplit();
+        void configureSplit();
         void notifications();
         void settings();
         void open(AppEntry app);
     }
 
-    public final ImageButton home, back, apps, map, music, bell, settings;
+    public final ImageButton home, back, apps, map, music, bell, settings, split;
     private final LinearLayout favorites;
     private final TextView clock, badge;
     private final FrameLayout bellFrame;
@@ -66,6 +68,9 @@ public final class DockBar extends LinearLayout {
         addView(scroller, new LayoutParams(0, -1, 1));
         favoriteOpen = actions::open;
 
+        split = add(R.drawable.ic_split, R.string.dock_split, v -> actions.toggleSplit());
+        split.setOnLongClickListener(v -> { actions.configureSplit(); return true; });
+        Ui.visible(split, false);
         music = add(R.drawable.ic_music, R.string.dock_music, v -> actions.toggleMusic());
 
         bellFrame = new FrameLayout(context);
@@ -123,6 +128,12 @@ public final class DockBar extends LinearLayout {
             icons.into(button, entry.component);
             favorites.addView(button, square());
         }
+    }
+
+    public void setSplitState(boolean available, boolean requested, boolean pending) {
+        Ui.visible(split, available);
+        split.setEnabled(!pending);
+        Ui.setActive(split, requested);
     }
 
     public void setClock(CharSequence time) { clock.setText(time); }
