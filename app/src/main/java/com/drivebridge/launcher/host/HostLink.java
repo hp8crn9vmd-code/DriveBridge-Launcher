@@ -45,6 +45,16 @@ public final class HostLink {
         call(s -> s.requestWorkspace(edge, thickness, visible, split, ratio, revision), false, done);
     }
 
+    public boolean canCatalogWorkspace() {
+        ProfileSession s = session;
+        return s != null && s.canUseCatalogWorkspace();
+    }
+
+    public void requestCatalogWorkspace(int edge, int thickness, int ratio, boolean leading,
+                                        long revision, Consumer<Boolean> done) {
+        call(s -> s.requestCatalogWorkspace(edge, thickness, ratio, leading, revision), false, done);
+    }
+
     public void workspaceStatus(Consumer<Bundle> done) { call(ProfileSession::getWorkspaceStatus, null, done); }
 
     public boolean canMedia() { ProfileSession s = session; return s != null && s.canUseMedia(); }
