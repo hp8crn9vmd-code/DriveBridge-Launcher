@@ -41,6 +41,9 @@ public final class AppDrawer extends LinearLayout {
         super(context);
         this.icons = icons;
         setOrientation(VERTICAL);
+        // The drawer itself owns initial focus. The editor is entered only by a deliberate tap.
+        setFocusableInTouchMode(true);
+        setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
         setBackgroundColor(Ui.color(context, R.color.bg));
         int pad = Ui.dp(context, 16);
         setPadding(pad, pad, pad, 0);
@@ -59,6 +62,17 @@ public final class AppDrawer extends LinearLayout {
         search.setTextColor(Ui.color(context, R.color.text));
         search.setTextSize(17);
         search.setSingleLine();
+        search.setShowSoftInputOnFocus(false);
+        search.setOnClickListener(v -> {
+            search.requestFocus();
+            android.view.inputmethod.InputMethodManager ime = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (ime != null) ime.showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+        search.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            dismissSearchInput();
+            return true;
+        });
         search.setBackground(null);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -80,7 +94,10 @@ public final class AppDrawer extends LinearLayout {
         grid.setClipToPadding(false);
         grid.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 12));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
-        grid.setOnItemClickListener((parent, view, position, id) -> open.accept(adapter.getItem(position)));
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            dismissSearchInput();
+            open.accept(adapter.getItem(position));
+        });
         grid.setOnItemLongClickListener((parent, view, position, id) -> {
             toggleFavorite.accept(adapter.getItem(position));
             adapter.notifyDataSetChanged();
@@ -101,8 +118,19 @@ public final class AppDrawer extends LinearLayout {
         filter();
     }
 
-    /** Clears the query when the drawer is opened again. */
+    /** Only hide the keyboard belonging to this editor, never another app's IME. */
+    public void dismissSearchInput() {
+        if (!search.hasFocus()) return;
+        android.view.inputmethod.InputMethodManager ime = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+        if (ime != null && search.getWindowToken() != null) ime.hideSoftInputFromWindow(search.getWindowToken(), 0);
+        requestFocus();
+        search.clearFocus();
+    }
+
+    /** Clears the query when the drawer is opened again without opening the keyboard. */
     public void reset() {
+        dismissSearchInput();
+        requestFocus();
         if (search.length() > 0) search.setText("");
         grid.setSelection(0);
     }

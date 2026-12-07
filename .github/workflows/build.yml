@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, fix/launcher-split-api, fix/launcher-split-controls, fix/launcher-session-verification, fix/launcher-verified-sequencing, fix/launcher-lifecycle-recovery, fix/launcher-confirmed-reset, release-candidate/0.2.0]
+    branches: [main, fix/launcher-split-api, fix/launcher-split-controls, fix/launcher-session-verification, fix/launcher-verified-sequencing, fix/launcher-lifecycle-recovery, fix/launcher-confirmed-reset, release-candidate/0.2.0, feature/adaptive-workspace-v030]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

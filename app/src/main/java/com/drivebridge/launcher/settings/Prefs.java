@@ -3,7 +3,6 @@ package com.drivebridge.launcher.settings;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.text.format.DateFormat;
 
 import com.drivebridge.launcher.core.Favorites;
 
@@ -24,13 +23,13 @@ public final class Prefs {
 
     public SharedPreferences raw() { return prefs; }
 
-    public boolean musicVisible() { return prefs.getBoolean(MUSIC_VISIBLE, true); }
+    public boolean musicVisible() { return prefs.getBoolean(MUSIC_VISIBLE, false); }
     public void setMusicVisible(boolean value) { prefs.edit().putBoolean(MUSIC_VISIBLE, value).apply(); }
 
     public boolean musicOnRight() { return prefs.getBoolean(MUSIC_RIGHT, false); }
     public void setMusicOnRight(boolean value) { prefs.edit().putBoolean(MUSIC_RIGHT, value).apply(); }
 
-    public boolean clock24h() { return prefs.getBoolean(CLOCK_24H, DateFormat.is24HourFormat(context)); }
+    public boolean clock24h() { return prefs.getBoolean(CLOCK_24H, false); }
     public void setClock24h(boolean value) { prefs.edit().putBoolean(CLOCK_24H, value).apply(); }
 
     public boolean autoMap() { return prefs.getBoolean(AUTO_MAP, true); }

@@ -181,6 +181,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onPause() {
         resumed = false;
+        drawer.dismissSearchInput();
         super.onPause();
     }
 
@@ -333,6 +334,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void showPage(Page next) {
+        if (next != Page.APPS || target) drawer.dismissSearchInput();
         page = next;
         Ui.visible(home, next == Page.HOME);
         Ui.visible(drawer, next == Page.APPS);
@@ -380,7 +382,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         boolean h24 = prefs.clock24h();
         Date now = new Date();
         CharSequence time = DateFormat.format(h24 ? "HH:mm" : "h:mm", now);
-        CharSequence day = DateFormat.format(DateFormat.getBestDateTimePattern(getResources().getConfiguration().getLocales().get(0), "EEEEdMMMM"), now);
+        CharSequence day = new java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(now);
         side.setTime(time, day);
         dock.setClock(time);
     }

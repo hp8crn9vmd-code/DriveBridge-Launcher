@@ -30,7 +30,7 @@
             android:label="@string/profile_name"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="adjustNothing">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing">
             <intent-filter>
                 <action android:name="com.headswap.desk.action.DESKTOP_COMPONENT" />
                 <category android:name="android.intent.category.DEFAULT" />
