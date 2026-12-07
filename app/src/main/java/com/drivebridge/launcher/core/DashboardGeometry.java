@@ -31,7 +31,7 @@ public final class DashboardGeometry {
     /** The dock height the host will actually honour for this display. */
     public static int clampDock(int desiredPx, int height, float density) {
         int hostMax = Math.round(MAX_DOCK_DP * density);
-        return Math.max(0, Math.min(desiredPx, Math.min(hostMax, height / DOCK_HEIGHT_DIVISOR)));
+        return com.headswap.desk.component.api.WorkspaceBounds.clampDockThickness(height, desiredPx, hostMax);
     }
 
     /** Number of grid columns that fit the app area with cells at least minCellPx wide. */
