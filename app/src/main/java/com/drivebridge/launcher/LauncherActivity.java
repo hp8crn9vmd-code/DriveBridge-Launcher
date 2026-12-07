@@ -26,6 +26,7 @@ import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
+import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.DashboardGeometry;
 import com.drivebridge.launcher.core.Favorites;
 import com.drivebridge.launcher.core.SplitResumePolicy;
@@ -55,7 +56,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         SharedPreferences.OnSharedPreferenceChangeListener {
     private enum Page { HOME, APPS, SETTINGS }
 
-    private static final int DOCK_DP = 64;
+    private static final int DOCK_DP = AdaptiveWorkspace.DEFAULT_DOCK_DP;
     private static final long LAYOUT_RETRY_MS = 650, MEDIA_POLL_MS = 1500, NOTIFICATION_POLL_MS = 1000,
             WEATHER_REFRESH_MS = 30 * 60 * 1000L;
     private static final int LAYOUT_ATTEMPTS = 8;
@@ -93,6 +94,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void splitTrace(String event) { android.util.Log.i(SPLIT_LOG, event); }
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
+    private boolean viewportMusic;
+    private int viewportWidth, viewportHeight;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -276,15 +279,20 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         dockPx = Ui.dp(this, DOCK_DP);
         root.addView(dock, new LinearLayout.LayoutParams(-1, dockPx));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (b - t == ob - ot || b - t <= 0) return;
-            int height = DashboardGeometry.clampDock(Ui.dp(this, DOCK_DP), b - t, getResources().getDisplayMetrics().density);
-            if (height != dockPx) {
-                dockPx = height;
-                main.post(() -> {
-                    dock.setLayoutParams(new LinearLayout.LayoutParams(-1, dockPx));
+            int width = r - l, height = b - t;
+            if (width <= 0 || height <= 0 || (width == viewportWidth && height == viewportHeight)) return;
+            viewportWidth = width;
+            viewportHeight = height;
+            main.post(() -> {
+                if (isDestroyed()) return;
+                boolean previousMusic = viewportMusic;
+                int previousDock = dockPx;
+                updateWorkspacePolicy();
+                if (previousMusic != viewportMusic || previousDock != dockPx) {
+                    arrange();
                     layoutChanged();
-                });
-            }
+                }
+            });
         });
 
         setContentView(root);
@@ -293,10 +301,25 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         refreshFavorites();
     }
 
-    /** Music column first or last, sized 3:7 like the host's reserved rectangle. */
+    private void updateWorkspacePolicy() {
+        if (viewportWidth <= 0 || viewportHeight <= 0) {
+            viewportMusic = false;
+            return;
+        }
+        AdaptiveWorkspace.Plan plan = AdaptiveWorkspace.measure(viewportWidth, viewportHeight,
+                getResources().getDisplayMetrics().density, prefs.musicVisible());
+        viewportMusic = plan.music();
+        if (dockPx != plan.dockPx()) {
+            dockPx = plan.dockPx();
+            dock.setLayoutParams(new LinearLayout.LayoutParams(-1, dockPx));
+        }
+    }
+
+    /** Optional legacy side column is used only when the measured viewport can afford it. */
     private void arrange() {
+        updateWorkspacePolicy();
         workspace.removeAllViews();
-        boolean music = prefs.musicVisible() && !splitRequested;
+        boolean music = viewportMusic && !splitRequested;
         if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
         workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
                 : DashboardGeometry.MUSIC_DENOMINATOR));
@@ -775,7 +798,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         final int run = session, revision = layoutRevision;
-        host.setLayout(prefs.musicVisible(), prefs.musicOnRight(), target, dockPx, accepted -> {
+        host.setLayout(viewportMusic, prefs.musicOnRight(), target, dockPx, accepted -> {
             if (!started || run != session || revision != layoutRevision) return;
             ready = accepted;
             if (accepted && resetInterruptedSplit && host.canSplit()) {
@@ -851,7 +874,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void readMedia() {
         main.removeCallbacks(mediaPoll);
-        if (!started || !ready || splitRequested || !prefs.musicVisible() || !host.canMedia()) return;
+        if (!started || !ready || splitRequested || !viewportMusic || !host.canMedia()) return;
         final int run = session;
         host.nowPlaying(track -> {
             if (!started || run != session) return;
