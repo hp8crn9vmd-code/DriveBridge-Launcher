@@ -1,0 +1,75 @@
+package com.drivebridge.launcher.core;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+
+/** Versioned, bounded home-widget preferences. A draft never mutates the saved layout. */
+public final class WidgetLayout {
+    public enum Kind { CLOCK, NAVIGATION, FAVORITES, WEATHER }
+    public record Widget(Kind kind, boolean visible, boolean wide) {}
+    public record Cell(Kind kind,int row,int column,int span) {}
+    private final List<Widget> widgets;
+
+    private WidgetLayout(List<Widget> widgets) { this.widgets=List.copyOf(widgets); }
+    public static WidgetLayout defaults() {
+        return new WidgetLayout(List.of(new Widget(Kind.CLOCK,true,false),
+            new Widget(Kind.NAVIGATION,true,false),new Widget(Kind.FAVORITES,true,true),
+            new Widget(Kind.WEATHER,false,false)));
+    }
+    public List<Widget> widgets(){return widgets;}
+    public WidgetLayout change(Kind kind,boolean visible,boolean wide){
+        List<Widget> result=new ArrayList<>(widgets);
+        for(int i=0;i<result.size();i++)if(result.get(i).kind()==kind){
+            result.set(i,new Widget(kind,visible,wide));
+            break;
+        }
+        if(result.stream().noneMatch(Widget::visible)) return this;
+        return new WidgetLayout(result);
+    }
+    public WidgetLayout move(Kind kind,int delta){
+        List<Widget> result=new ArrayList<>(widgets);
+        for(int i=0;i<result.size();i++)if(result.get(i).kind()==kind){
+            int target=(int)Math.max(0,Math.min(result.size()-1,(long)i+delta));
+            result.add(target,result.remove(i));break;
+        }
+        return new WidgetLayout(result);
+    }
+    public List<Cell> cells(int availableDp){
+        int columns=availableDp>=640?2:1;
+        int row=0,column=0;
+        List<Cell> result=new ArrayList<>();
+        for(Widget w:widgets){
+            if(!w.visible())continue;
+            int span=w.wide()?columns:1;
+            if(column+span>columns){row++;column=0;}
+            result.add(new Cell(w.kind(),row,column,span));
+            column+=span;
+            if(column==columns){row++;column=0;}
+        }
+        return List.copyOf(result);
+    }
+    public String encode(){
+        StringBuilder b=new StringBuilder("v1");
+        for(Widget w:widgets)b.append(';').append(w.kind().name()).append(',').append(w.visible()?1:0).append(',').append(w.wide()?1:0);
+        return b.toString();
+    }
+    public static WidgetLayout decode(String raw){
+        if(raw==null||raw.length()>512)return defaults();
+        String[] parts=raw.split(";",-1);
+        if(parts.length!=Kind.values().length+1||!parts[0].equals("v1"))return defaults();
+        List<Widget> items=new ArrayList<>();
+        EnumSet<Kind> seen=EnumSet.noneOf(Kind.class);
+        try{
+            for(int i=1;i<parts.length;i++){
+                String[] fields=parts[i].split(",",-1);
+                if(fields.length!=3||!flag(fields[1])||!flag(fields[2]))return defaults();
+                Kind kind=Kind.valueOf(fields[0]);
+                if(!seen.add(kind))return defaults();
+                items.add(new Widget(kind,fields[1].equals("1"),fields[2].equals("1")));
+            }
+        }catch(IllegalArgumentException invalid){return defaults();}
+        return items.stream().anyMatch(Widget::visible)?new WidgetLayout(items):defaults();
+    }
+    private static boolean flag(String s){return s.equals("0")||s.equals("1");}
+}

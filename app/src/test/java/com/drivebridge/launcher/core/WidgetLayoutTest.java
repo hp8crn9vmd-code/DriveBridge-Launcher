@@ -1,0 +1,45 @@
+package com.drivebridge.launcher.core;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static com.drivebridge.launcher.core.WidgetLayout.Kind.*;
+public class WidgetLayoutTest{
+    @Test public void savedLayoutRoundTripsAndDraftIsIndependent(){
+        var saved=WidgetLayout.defaults();
+        var draft=saved.move(FAVORITES,-2).change(WEATHER,true,true);
+        assertEquals(CLOCK,saved.widgets().get(0).kind());
+        assertEquals(FAVORITES,draft.widgets().get(0).kind());
+        assertEquals(draft.widgets(),WidgetLayout.decode(draft.encode()).widgets());
+    }
+    @Test public void layoutPacksCompactAndWideCards(){
+        var p=WidgetLayout.defaults();
+        assertEquals(java.util.List.of(new WidgetLayout.Cell(CLOCK,0,0,1),
+            new WidgetLayout.Cell(NAVIGATION,0,1,1),new WidgetLayout.Cell(FAVORITES,1,0,2)),p.cells(800));
+        assertEquals(java.util.List.of(new WidgetLayout.Cell(CLOCK,0,0,1),
+            new WidgetLayout.Cell(NAVIGATION,1,0,1),new WidgetLayout.Cell(FAVORITES,2,0,1)),p.cells(400));
+    }
+    @Test public void corruptUnknownDuplicateAndEmptyLayoutsRecover(){
+        var d=WidgetLayout.defaults().widgets();
+        for(String raw:new String[]{null,"","v2","v1;CLOCK,1,0;CLOCK,1,0;FAVORITES,1,1;WEATHER,0,0",
+            "v1;CLOCK,0,0;NAVIGATION,0,0;FAVORITES,0,0;WEATHER,0,0","v1;CLOCK,2,0;NAVIGATION,1,0;FAVORITES,1,1;WEATHER,0,0"})
+            assertEquals(d,WidgetLayout.decode(raw).widgets());
+    }
+    @Test public void allVisibilityWidthAndScreenCombinationsDoNotOverlap(){
+        int count=0;
+        for(int visible=1;visible<16;visible++)for(int wide=0;wide<16;wide++)for(int dp:new int[]{240,480,639,640,800,1280}){
+            var model=WidgetLayout.defaults();
+            // Enable all first so the last-visible invariant cannot distort the intended combination.
+            for(var kind:WidgetLayout.Kind.values())model=model.change(kind,true,false);
+            for(var kind:WidgetLayout.Kind.values())model=model.change(kind,(visible&(1<<kind.ordinal()))!=0,(wide&(1<<kind.ordinal()))!=0);
+            var cells=model.cells(dp);
+            assertEquals(Integer.bitCount(visible),cells.size());
+            java.util.HashSet<String> occupied=new java.util.HashSet<>();
+            for(var cell:cells)for(int col=cell.column();col<cell.column()+cell.span();col++){
+                assertTrue(col>=0&&col<(dp>=640?2:1));
+                assertTrue(occupied.add(cell.row()+":"+col));
+            }
+            assertEquals(model.widgets(),WidgetLayout.decode(model.encode()).widgets());
+            count++;
+        }
+        assertEquals(1440,count);
+    }
+}

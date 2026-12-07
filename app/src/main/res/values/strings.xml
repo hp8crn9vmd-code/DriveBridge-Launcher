@@ -87,4 +87,14 @@
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>
+    <string name="widget_edit">Edit workspace</string>
+    <string name="widget_save">Save layout</string>
+    <string name="widget_reset">Reset</string>
+    <string name="widget_up">Up</string>
+    <string name="widget_down">Down</string>
+    <string name="widget_wide">Wide</string>
+    <string name="widget_compact">Compact</string>
+    <string name="widget_clock">Clock</string>
+    <string name="widget_weather">Weather</string>
+    <string name="widget_weather_unavailable">Weather unavailable. Enable weather in settings.</string>
 </resources>

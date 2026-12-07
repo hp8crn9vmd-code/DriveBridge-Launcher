@@ -549,6 +549,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         CharSequence time = DateFormat.format(h24 ? "HH:mm" : "h:mm", now);
         CharSequence day = new java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(now);
         side.setTime(time, day);
+        home.setTime(time, day);
         dock.setClock(time);
     }
 
@@ -1232,11 +1233,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void refreshWeather() {
         main.removeCallbacks(weatherRefresh);
-        if (!started || !prefs.weather()) { side.setWeather(null); return; }
+        if (!started || !prefs.weather()) { side.setWeather(null); home.setWeather(null); return; }
         final int run = session;
         background.execute(() -> {
             String line = Weather.fetch(this);
-            main.post(() -> { if (started && run == session) side.setWeather(line); });
+            main.post(() -> { if (started && run == session && prefs.weather()) {side.setWeather(line);home.setWeather(line);} });
         });
         main.postDelayed(weatherRefresh, WEATHER_REFRESH_MS);
     }
@@ -1250,6 +1251,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case "music_right":
                 arrange();
                 layoutChanged();
+                break;
+            case "home_widget_layout":
+                home.reloadLayout();
                 break;
             case "clock_24h":
                 updateClock();

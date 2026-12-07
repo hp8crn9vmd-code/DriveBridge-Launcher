@@ -78,6 +78,13 @@ public final class Prefs {
         prefs.edit().remove("resume_first").remove("resume_second").remove("resume_ratio").remove("resume_observed_at").apply();
     }
 
+    public com.drivebridge.launcher.core.WidgetLayout widgetLayout() {
+        return com.drivebridge.launcher.core.WidgetLayout.decode(prefs.getString("home_widget_layout",null));
+    }
+    public void setWidgetLayout(com.drivebridge.launcher.core.WidgetLayout layout) {
+        prefs.edit().putString("home_widget_layout",layout.encode()).apply();
+    }
+
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
     public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
 }

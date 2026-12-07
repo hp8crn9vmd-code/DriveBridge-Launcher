@@ -12,13 +12,19 @@ import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.DashboardGeometry;
+import com.drivebridge.launcher.core.WidgetLayout;
+import android.view.View;
+import android.view.ViewGroup;
 
 import java.util.List;
 import java.util.function.Consumer;
 
 /** The launcher's own page under the app window: navigation shortcut and favorite apps. */
 public final class HomePage extends ScrollView {
-    private final LinearLayout content, navigation;
+    private final LinearLayout content, navigation, widgets, favoritesCard, clockCard, weatherCard;
+    private final TextView clock, date, weather;
+    private final com.drivebridge.launcher.settings.Prefs prefs;
+    private WidgetLayout layout;
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
     private final GridLayout grid;
@@ -30,6 +36,8 @@ public final class HomePage extends ScrollView {
         super(context);
         this.icons = icons;
         this.open = open;
+        prefs=new com.drivebridge.launcher.settings.Prefs(context);
+        layout=prefs.widgetLayout();
         setFillViewport(true);
         setBackgroundColor(Ui.color(context, R.color.bg));
         content = new LinearLayout(context);
@@ -37,6 +45,12 @@ public final class HomePage extends ScrollView {
         int pad = Ui.dp(context, 20);
         content.setPadding(pad, pad, pad, pad);
         addView(content, new LayoutParams(-1, -2));
+
+        TextView edit=Ui.pill(context,context.getString(R.string.widget_edit));
+        edit.setOnClickListener(v->WidgetEditor.open(context,layout,prefs::setWidgetLayout));
+        content.addView(edit,new LinearLayout.LayoutParams(-2,-2));
+        widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
+        content.addView(widgets,new LinearLayout.LayoutParams(-1,-2));
 
         navigation = new LinearLayout(context);
         navigation.setGravity(Gravity.CENTER_VERTICAL);
@@ -58,17 +72,25 @@ public final class HomePage extends ScrollView {
         navigationLabel.setMaxLines(2);
         texts.addView(navigationLabel);
         navigation.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        content.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
+        clockCard=card(context);
+        clock=Ui.text(context,"",36,false,R.color.text);clock.setSingleLine();clockCard.addView(clock);
+        date=Ui.text(context,"",14,false,R.color.text_muted);clockCard.addView(date);
+        weatherCard=card(context);
+        weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
+        weather=Ui.text(context,context.getString(R.string.widget_weather_unavailable),16,false,R.color.text_muted);weatherCard.addView(weather);
+        favoritesCard=card(context);
 
         TextView favoritesTitle = Ui.text(context, context.getString(R.string.home_favorites), 12, true, R.color.text_muted);
         favoritesTitle.setLetterSpacing(0.08f);
         favoritesTitle.setPadding(Ui.dp(context, 4), Ui.dp(context, 24), 0, Ui.dp(context, 10));
-        content.addView(favoritesTitle);
+        favoritesCard.addView(favoritesTitle);
         favoritesEmpty = Ui.text(context, context.getString(R.string.home_favorites_empty), 15, false, R.color.text_muted);
         favoritesEmpty.setPadding(Ui.dp(context, 4), 0, 0, 0);
-        content.addView(favoritesEmpty);
+        favoritesCard.addView(favoritesEmpty);
         grid = new GridLayout(context);
-        content.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        favoritesCard.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+        favoritesCard.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)post(()->rebuildGrid(favoritesCard.getWidth()));});
+        renderWidgets();
     }
 
     public void setNavigation(AppEntry app) {
@@ -86,18 +108,50 @@ public final class HomePage extends ScrollView {
     public void setFavorites(List<AppEntry> apps) {
         shown = apps;
         Ui.visible(favoritesEmpty, apps.isEmpty());
-        rebuildGrid(getWidth());
+        rebuildGrid(favoritesCard.getWidth());
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != oldw) post(() -> rebuildGrid(w));
+        if (w != oldw) post(this::renderWidgets);
+    }
+
+    private LinearLayout card(Context context){
+        LinearLayout view=new LinearLayout(context);view.setOrientation(LinearLayout.VERTICAL);
+        view.setBackground(Ui.glass(context,18));int pad=Ui.dp(context,16);view.setPadding(pad,pad,pad,pad);
+        return view;
+    }
+    public void reloadLayout(){layout=prefs.widgetLayout();renderWidgets();}
+    public void setTime(CharSequence time,CharSequence day){clock.setText(time);date.setText(day);}
+    public void setWeather(String value){weather.setText(value==null||value.isEmpty()?getContext().getString(R.string.widget_weather_unavailable):value);}
+    private void renderWidgets(){
+        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard}){
+            if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
+        }
+        widgets.removeAllViews();
+        int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
+        int dp=(int)(inner/getResources().getDisplayMetrics().density);
+        int columns=dp>=640?2:1;
+        LinearLayout row=null;int lastRow=-1,used=0;
+        for(var cell:layout.cells(dp)){
+            if(cell.row()!=lastRow){
+                if(row!=null&&used<columns)row.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,columns-used));
+                row=new LinearLayout(getContext());
+                LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=Ui.dp(getContext(),8);
+                widgets.addView(row,rp);lastRow=cell.row();used=0;
+            }
+            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;};
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
+            row.addView(view,p);used+=cell.span();
+        }
+        if(row!=null&&used<columns)row.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,columns-used));
     }
 
     private void rebuildGrid(int width) {
         grid.removeAllViews();
         if (shown.isEmpty() || width <= 0) return;
-        int inner = width - content.getPaddingLeft() - content.getPaddingRight();
+        int inner = width - favoritesCard.getPaddingLeft() - favoritesCard.getPaddingRight();
+        if(inner<=0)return;
         int columns = DashboardGeometry.columns(inner, Ui.dp(getContext(), 112), 6);
         grid.setColumnCount(columns);
         int cell = inner / columns;
