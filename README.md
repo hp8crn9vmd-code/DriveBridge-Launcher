@@ -1,5 +1,7 @@
 # DriveBridge Launcher
 
+**Engineering:** [Master plan](https://github.com/hp8crn9vmd-code/DriveBridge/blob/main/docs/engineering/MASTER_PLAN.md) | [Roadmap](docs/engineering/ROADMAP.md) | [Live tracker](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/2) | [Governance](docs/engineering/GOVERNANCE.md)
+
 A car desktop for [HeadSwap Desktop](https://github.com/SadykovIV/headswap_desk) and its forks, including [DriveBridge](https://github.com/hp8crn9vmd-code/DriveBridge). It shows a live navigation app next to a music panel, a dock of favorite apps and a searchable app drawer on the head unit screen.
 
 DriveBridge Launcher is an independent profile built on the public **HeadSwap Desktop Profile API v1**. It is installed as a separate APK under its own package name and its own signing key. It does not modify, embed or depend on any other launcher.
