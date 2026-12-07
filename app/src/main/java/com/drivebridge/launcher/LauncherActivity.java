@@ -85,7 +85,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private ComponentName second;
     private boolean splitRequested, splitPending, splitConfirmed;
     private boolean appsLoaded, restoreEligible, resetInterruptedSplit;
-    private long verificationDeadline, lastResumeWrite;
+    private long verificationDeadline, lastResumeWrite, lastObservation;
     private final Runnable splitPoll = this::readSplitStatus;
     private int splitOperation;
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
@@ -211,7 +211,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         session = host.invalidate();
         final int run = session;
         appsLoaded = false;
-        if (splitRequested) verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+        if (splitRequested) {
+            lastObservation = 0L;
+            verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+        }
         arrange();
         background.execute(() -> {
             List<AppEntry> loaded = AppCatalog.load(this);
@@ -422,14 +425,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void toggleSplit() {
-        if (!host.canSplit() || splitPending) return;
+        if (!host.canSplit() || splitPending || resetInterruptedSplit) return;
         if (splitRequested) {
             stopSplit();
         } else configureSplit();
     }
 
     @Override public void configureSplit() {
-        if (!host.canSplit() || splitPending || !ready) {
+        if (!host.canSplit() || splitPending || resetInterruptedSplit || !ready) {
             showStatus(R.string.status_connecting);
             return;
         }
@@ -473,12 +476,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void requestSplit(ComponentName first, ComponentName next) {
-        if (!ready || splitPending || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
+        if (!ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
                 first.getPackageName().equals(next.getPackageName())) return;
         autoLaunch.cancel();
         restoreEligible = false;
         splitConfirmed = false;
         lastResumeWrite = 0L;
+        lastObservation = 0L;
         prefs.clearSplitResume();
         splitPending = true;
         refreshSplitControl();
@@ -535,58 +539,40 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void splitFailed() {
-        prefs.clearSplitResume();
-        splitConfirmed = false;
-        main.removeCallbacks(splitPoll);
-        splitPending = false;
-        splitRequested = false;
-        second = null;
+        current = null;
         target = false;
-        host.setSplitLayout(false, prefs.splitRatio(), dockPx, ignored -> { });
-        arrange();
-        refreshSplitControl();
+        resetSplit();
         showPage(Page.HOME);
-        layoutChanged();
         showStatus(R.string.split_rejected);
     }
 
     private void cancelPendingSplit() {
         restoreEligible = false;
-        if (!splitPending && (!splitRequested || splitConfirmed)) return;
-        prefs.clearSplitResume();
-        splitConfirmed = false;
-        main.removeCallbacks(splitPoll);
-        splitOperation++;
-        splitPending = false;
-        splitRequested = false;
-        second = null;
-        host.setSplitLayout(false, prefs.splitRatio(), dockPx, ignored -> { });
-        arrange();
-        refreshSplitControl();
+        if (splitPending || (splitRequested && !splitConfirmed)) resetSplit();
     }
 
     private void stopSplit() {
-        final int run = session, operation = ++splitOperation;
-        splitPending = true;
+        resetSplit();
+    }
+
+    /** Retain the first app on a deliberate exit; never assume an accepted reset is applied. */
+    private void resetSplit() {
+        splitOperation++;
+        prefs.clearSplitResume();
+        main.removeCallbacks(splitPoll);
+        splitPending = false;
+        splitRequested = false;
+        splitConfirmed = false;
+        second = null;
+        lastObservation = 0L;
+        resetInterruptedSplit = host.canSplit();
+        arrange();
         refreshSplitControl();
-        host.setSplitLayout(false, prefs.splitRatio(), dockPx, accepted -> {
-            if (!liveSplit(run, operation)) return;
-            splitPending = false;
-            if (accepted) {
-                splitRequested = false;
-                splitConfirmed = false;
-                prefs.clearSplitResume();
-                main.removeCallbacks(splitPoll);
-                second = null;
-                arrange();
-                layoutChanged();
-            } else showStatus(R.string.split_rejected);
-            refreshSplitControl();
-        });
+        layoutChanged();
     }
 
     private void launchSplitApp(int pane, ComponentName app) {
-        if (!ready || splitPending || !host.canSplit()) return;
+        if (!ready || splitPending || resetInterruptedSplit || !host.canSplit()) return;
         ComponentName other = pane == ProfileContract.PANE_FIRST ? second : current;
         if (other != null && other.getPackageName().equals(app.getPackageName())) {
             showStatus(R.string.split_distinct_apps);
@@ -609,7 +595,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 hideStatus();
                 showPage(Page.HOME);
                 layoutChanged();
-            } else showStatus(R.string.split_rejected);
+            } else {
+                showStatus(R.string.split_rejected);
+                scheduleSplitPoll(650);
+            }
             refreshSplitControl();
         });
     }
@@ -633,6 +622,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                         current.flattenToString().equals(first) && second.flattenToString().equals(next) &&
                         state.getInt(ProfileContract.SPLIT_RATIO) == prefs.splitRatio();
                 if (splitRequested && observed) {
+                    lastObservation = android.os.SystemClock.elapsedRealtime();
                     splitConfirmed = true;
                     long now = System.currentTimeMillis();
                     if (lastResumeWrite == 0L || now < lastResumeWrite || now - lastResumeWrite >= 15000L) {
@@ -645,15 +635,19 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 } else if (splitRequested && !observed) {
                     if (splitConfirmed) {
                         splitConfirmed = false;
+                        lastResumeWrite = 0L;
                         prefs.clearSplitResume();
                         verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
                     }
                 }
                 refreshSplitControl();
-            } else if (splitConfirmed && target) {
-                // Unknown is not proof of failure or success; do not refresh the saved timestamp.
-                scheduleSplitPoll(1500);
-                return;
+            } else if (splitConfirmed && android.os.SystemClock.elapsedRealtime() - lastObservation >= 10000L) {
+                // A stale observation cannot keep advertising a confirmed split.
+                splitConfirmed = false;
+                prefs.clearSplitResume();
+                lastResumeWrite = 0L;
+                verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+                refreshSplitControl();
             }
             if (splitRequested && !splitConfirmed && android.os.SystemClock.elapsedRealtime() >= verificationDeadline) {
                 splitFailed();
@@ -681,6 +675,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void launch(ComponentName component) {
+        if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
         if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
         if (!ready) { showStatus(R.string.status_connecting); layoutChanged(); return; }
@@ -759,10 +754,18 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 host.setSplitLayout(false, prefs.splitRatio(), dockPx, cleared -> {
                     if (!started || run != session || revision != layoutRevision) return;
                     if (cleared) {
-                        resetInterruptedSplit = false;
-                        layoutChanged();
-                    } else if (++attempts < LAYOUT_ATTEMPTS) main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
-                    else showStatus(R.string.status_unavailable);
+                        main.postDelayed(() -> {
+                            if (!started || run != session || revision != layoutRevision) return;
+                            host.splitStatus(observed -> {
+                                if (!started || run != session || revision != layoutRevision) return;
+                                if (observed != null && observed.containsKey(ProfileContract.SPLIT_ENABLED)
+                                        && !observed.getBoolean(ProfileContract.SPLIT_ENABLED)) {
+                                    resetInterruptedSplit = false;
+                                    layoutChanged();
+                                } else retryReset();
+                            });
+                        }, LAYOUT_RETRY_MS);
+                    } else retryReset();
                 });
                 return;
             }
@@ -780,6 +783,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 showStatus(R.string.status_unavailable);
             }
         });
+    }
+
+    private void retryReset() {
+        if (++attempts < LAYOUT_ATTEMPTS) main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
+        else showStatus(R.string.status_unavailable);
     }
 
     private void maybeAutoLaunch() {
