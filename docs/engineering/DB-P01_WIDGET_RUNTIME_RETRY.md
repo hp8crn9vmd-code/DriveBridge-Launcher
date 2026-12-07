@@ -1,0 +1,3 @@
+# Widget runtime harness retry
+
+Run 47897660367 built successfully but failed before the first widget assertion, while parsing the preference file. The captured UI hierarchy showed Android SystemUI's one-time "Viewing full screen" education overlay. The old harness treated some adb failures as missing preferences and attempted to parse an unframed error message. Retry distinguishes explicit absent-file sentinel, successful XML reads and transport/read errors; it dismisses only the known SystemUI education prompt before proceeding. Original actual-touch, geometry, save, undo, cancel, restart and reset checks remain unchanged. No production code changed, no successful gesture claimed.

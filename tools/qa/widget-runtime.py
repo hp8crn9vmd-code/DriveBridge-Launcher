@@ -64,10 +64,20 @@ def preview(name):
 
 
 def read_layout():
-    result=adb("exec-out", "run-as", PKG, "cat", "shared_prefs/launcher.xml", check=False)
-    if result.returncode or not result.stdout.strip():
+    # An absent file is normal before the first write. A failed run-as,
+    # unreadable file, or invalid XML is an error, never a successful absence.
+    command = "run-as " + PKG + " sh -c 'if [ -f shared_prefs/launcher.xml ]; then cat shared_prefs/launcher.xml; else printf DB_LAYOUT_ABSENT; fi'"
+    result=adb("shell", command, check=False)
+    if result.returncode:
+        raise AssertionError("Preference read failed: " + result.stderr.decode(errors="replace")[:300])
+    raw=result.stdout.strip()
+    if raw==b"DB_LAYOUT_ABSENT":
         return None
-    root=ET.fromstring(result.stdout)
+    try:
+        root=ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise AssertionError("Invalid preference data: " + repr(raw[:160])) from exc
+    assert root.tag=="map", "Unexpected preference root"
     node=root.find("./string[@name='home_widget_layout']")
     return node.text if node is not None else None
 
@@ -96,7 +106,28 @@ def mark(name):
 def open_launcher():
     response=shell("am","start","-W","-n",PKG+"/.LauncherActivity")
     assert "Status: ok" in response, response
-    find("Edit workspace")
+    # Clean emulators may present the one-time immersive-mode education.
+    # Dismiss only the exact Android SystemUI control, not arbitrary dialogs.
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        try:
+            nodes=list(tree().iter("node"))
+            hint=any(n.get("package")=="com.android.systemui" and n.get("text")=="Viewing full screen" for n in nodes)
+            if hint:
+                buttons=[n for n in nodes if n.get("package")=="com.android.systemui" and n.get("text")=="Got it"]
+                if len(buttons)==1:
+                    b=list(map(int,re.findall(r"\d+",buttons[0].get("bounds",""))))
+                    if len(b)==4:
+                        x,y=point(b)
+                        shell("input","tap",str(x),str(y))
+                        time.sleep(.5)
+                        continue
+            if any(n.get("package")==PKG and n.get("text")=="Edit workspace" and n.get("enabled")=="true" for n in nodes):
+                return
+        except (ET.ParseError,subprocess.SubprocessError):
+            pass
+        time.sleep(.5)
+    raise AssertionError("Launcher did not become interactive after system education")
 
 
 def open_editor():
