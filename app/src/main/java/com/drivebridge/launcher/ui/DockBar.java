@@ -28,6 +28,7 @@ public final class DockBar extends LinearLayout {
         void toggleMusic();
         void toggleSplit();
         void configureSplit();
+        void chooseDockEdge();
         void notifications();
         void settings();
         void open(AppEntry app);
@@ -36,6 +37,9 @@ public final class DockBar extends LinearLayout {
     public final ImageButton home, apps, split;
     private final ImageButton more;
     private final LinearLayout favorites;
+    private final HorizontalScrollView horizontalScroll;
+    private final android.widget.ScrollView verticalScroll;
+    private boolean vertical, edgeAvailable, edgeMode;
     private final TextView clock;
     private final IconCache icons;
     private final Actions actions;
@@ -56,7 +60,11 @@ public final class DockBar extends LinearLayout {
         home = add(R.drawable.ic_home, R.string.dock_home, v -> actions.home());
         apps = add(R.drawable.ic_apps, R.string.dock_apps, v -> actions.apps());
 
-        HorizontalScrollView scroller = new HorizontalScrollView(context);
+        HorizontalScrollView scroller = horizontalScroll = new HorizontalScrollView(context);
+        verticalScroll = new android.widget.ScrollView(context);
+        verticalScroll.setFillViewport(true);
+        verticalScroll.setVerticalScrollBarEnabled(false);
+        verticalScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
         scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -82,7 +90,8 @@ public final class DockBar extends LinearLayout {
         var menu = popup.getMenu();
         menu.add(0, 1, 0, R.string.dock_back);
         menu.add(0, 2, 1, R.string.dock_map);
-        menu.add(0, 3, 2, R.string.dock_music).setCheckable(true).setChecked(musicActive);
+        if (!edgeMode) menu.add(0, 3, 2, R.string.dock_music).setCheckable(true).setChecked(musicActive);
+        if (edgeAvailable) menu.add(0, 6, 5, R.string.dock_placement);
         if (notificationsAvailable) {
             String label = getContext().getString(R.string.dock_notifications);
             menu.add(0, 4, 3, notificationCount > 0 ? label + " (" + Math.min(notificationCount, 999) + ")" : label);
@@ -95,6 +104,7 @@ public final class DockBar extends LinearLayout {
                 case 3: actions.toggleMusic(); return true;
                 case 4: actions.notifications(); return true;
                 case 5: actions.settings(); return true;
+                case 6: actions.chooseDockEdge(); return true;
                 default: return false;
             }
         });
@@ -111,7 +121,36 @@ public final class DockBar extends LinearLayout {
     }
 
     private LayoutParams cell() {
-        return new LayoutParams(Ui.dp(getContext(), 48), LayoutParams.MATCH_PARENT);
+        int size = Ui.dp(getContext(), 48);
+        return vertical ? new LayoutParams(LayoutParams.MATCH_PARENT,size) : new LayoutParams(size,LayoutParams.MATCH_PARENT);
+    }
+
+    public void setEdgeAvailable(boolean available, boolean active) {
+        edgeAvailable = available; edgeMode = active;
+    }
+
+    public void setVertical(boolean value) {
+        if (vertical == value) return;
+        vertical = value;
+        removeAllViews();
+        horizontalScroll.removeAllViews();
+        verticalScroll.removeAllViews();
+        setOrientation(vertical ? VERTICAL : HORIZONTAL);
+        setPadding(vertical ? 0 : Ui.dp(getContext(),4), vertical ? Ui.dp(getContext(),4) : 0,
+                vertical ? 0 : Ui.dp(getContext(),4), vertical ? Ui.dp(getContext(),4) : 0);
+        favorites.setOrientation(vertical ? VERTICAL : HORIZONTAL);
+        for (int i=0;i<favorites.getChildCount();i++) favorites.getChildAt(i).setLayoutParams(cell());
+        addView(home,cell()); addView(apps,cell());
+        if (vertical) {
+            verticalScroll.addView(favorites,new FrameLayout.LayoutParams(-1,-2));
+            addView(verticalScroll,new LayoutParams(-1,0,1));
+        } else {
+            horizontalScroll.addView(favorites,new FrameLayout.LayoutParams(-2,-1));
+            addView(horizontalScroll,new LayoutParams(0,-1,1));
+        }
+        addView(split,cell()); addView(more,cell());
+        addView(clock,new LayoutParams(-2,-2));
+        updateClockVisibility();
     }
 
     public void setFavorites(List<AppEntry> entries) {
@@ -163,7 +202,7 @@ public final class DockBar extends LinearLayout {
 
     private void updateClockVisibility() {
         // Reserve room for all primary controls and at least one favorite in narrow layouts.
-        Ui.visible(clock, clockRequested && getWidth() >= Ui.dp(getContext(), 560));
+        Ui.visible(clock, clockRequested && !vertical && getWidth() >= Ui.dp(getContext(), 560));
     }
 
     public void showClock(boolean show) {

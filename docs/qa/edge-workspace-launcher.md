@@ -1,0 +1,5 @@
+# Launcher edge workspace integration
+
+On a negotiated host, More controls exposes Dock placement. The user can select bottom/top/left/right or the classic bottom layout. The request is versioned using a session-scoped monotonic wire revision and an activity-local callback ticket. The dock moves and the preference is saved only after the exact revision, visibility, split mode and measured bounds are independently validated. The legacy route is retained for old hosts and for rejected/expired geometry. Nonlegacy edge mode disables the legacy music column; future media widgets must use a negotiated content reservation.
+
+The same confirmed request path is used for starting and resetting split mode. The previous task-observation sequence remains intact. The host and launcher both compile separately, but a physical or emulator projection test is required for actual rendering, touch, reconnect, and edge transitions. The fallback is not a claim that the old host provides geometry observations.

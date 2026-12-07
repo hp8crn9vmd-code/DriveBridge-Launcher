@@ -6,6 +6,15 @@
     <!-- Dock -->
     <string name="dock_home">Home</string>
     <string name="dock_more">More controls</string>
+    <string name="dock_placement">Dock placement</string>
+    <string name="dock_placement_bottom">Bottom</string>
+    <string name="dock_placement_top">Top</string>
+    <string name="dock_placement_left">Left</string>
+    <string name="dock_placement_right">Right</string>
+    <string name="dock_placement_legacy">Classic bottom layout</string>
+    <string name="dock_placement_pending">Checking dock placement…</string>
+    <string name="dock_placement_confirmed">Dock placement confirmed</string>
+    <string name="dock_placement_fallback">Dock placement not confirmed. Returning to the classic bottom layout.</string>
     <string name="dock_back">Back</string>
     <string name="dock_apps">Apps</string>
     <string name="dock_map">Map</string>

@@ -23,6 +23,15 @@ public final class Prefs {
 
     public SharedPreferences raw() { return prefs; }
 
+    /** -1 preserves the legacy bottom layout; 0–3 are confirmed edge workspace preferences. */
+    public int dockEdge() {
+        int value = prefs.getInt("dock_edge", -1);
+        return value >= 0 && value <= 3 ? value : -1;
+    }
+    public void setDockEdge(int edge) {
+        if (edge >= -1 && edge <= 3) prefs.edit().putInt("dock_edge",edge).apply();
+    }
+
     public boolean musicVisible() { return prefs.getBoolean(MUSIC_VISIBLE, false); }
     public void setMusicVisible(boolean value) { prefs.edit().putBoolean(MUSIC_VISIBLE, value).apply(); }
 

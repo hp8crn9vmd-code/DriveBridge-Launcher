@@ -27,6 +27,7 @@ import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
+import com.drivebridge.launcher.core.WorkspaceConfirmation;
 import com.drivebridge.launcher.core.DashboardGeometry;
 import com.drivebridge.launcher.core.Favorites;
 import com.drivebridge.launcher.core.SplitResumePolicy;
@@ -96,6 +97,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
     private int viewportWidth, viewportHeight;
+    private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
+    private long workspaceTicket, lastWireRevision;
+    private boolean placementUserRequested;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -118,6 +122,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         buildViews();
         connection = session = host.attach(ProfileSession.from(getIntent()));
+        desiredEdge = host.canEdgeWorkspace() ? prefs.dockEdge() : -1;
         if (!host.canSplit()) { splitRequested = false; second = null; resetInterruptedSplit = false; }
         if (resetInterruptedSplit) { splitRequested = false; second = null; target = false; }
         arrange();
@@ -142,6 +147,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         super.onNewIntent(intent);
         setIntent(intent);
         connection = session = host.attach(ProfileSession.from(intent));
+        workspaceTicket++;
+        desiredEdge = host.canEdgeWorkspace() ? prefs.dockEdge() : -1;
+        appliedEdge = -1;
+        appliedEdgePx = 0;
+        placementUserRequested = false;
         target = false;
         current = null;
         second = null;
@@ -187,6 +197,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onStop() {
         started = false;
+        workspaceTicket++;
         ready = false;
         splitOperation++;
         // The same Binder session can outlive a temporary Activity stop. Keep a completed
@@ -289,7 +300,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 boolean previousMusic = viewportMusic;
                 int previousDock = dockPx;
                 updateWorkspacePolicy();
-                if (previousMusic != viewportMusic || previousDock != dockPx) {
+                if (previousMusic != viewportMusic || previousDock != dockPx || desiredEdge >= 0) {
                     arrange();
                     layoutChanged();
                 }
@@ -309,16 +320,15 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         AdaptiveWorkspace.Plan plan = AdaptiveWorkspace.measure(viewportWidth, viewportHeight,
                 getResources().getDisplayMetrics().density, prefs.musicVisible());
-        viewportMusic = plan.music();
-        if (dockPx != plan.dockPx()) {
-            dockPx = plan.dockPx();
-            dock.setLayoutParams(new LinearLayout.LayoutParams(-1, dockPx));
-        }
+        viewportMusic = appliedEdge < 0 && plan.music();
+        dockPx = appliedEdge >= 0 ? appliedEdgePx : plan.dockPx();
+        positionDock();
     }
 
     /** Optional legacy side column is used only when the measured viewport can afford it. */
     private void arrange() {
         updateWorkspacePolicy();
+        dock.setEdgeAvailable(host.canEdgeWorkspace(), appliedEdge >= 0);
         workspace.removeAllViews();
         boolean music = viewportMusic && !splitRequested;
         if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
@@ -327,6 +337,42 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (music && prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
         dock.setMusicActive(music);
         dock.showClock(!music);
+    }
+
+    private void positionDock() {
+        boolean vertical = appliedEdge == ProfileContract.EDGE_LEFT || appliedEdge == ProfileContract.EDGE_RIGHT;
+        boolean leading = appliedEdge == ProfileContract.EDGE_LEFT || appliedEdge == ProfileContract.EDGE_TOP;
+        int orientation = vertical ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL;
+        int index = leading ? 0 : 1;
+        LinearLayout.LayoutParams old = (LinearLayout.LayoutParams)dock.getLayoutParams();
+        if (root.getOrientation() == orientation && root.indexOfChild(dock) == index &&
+                old.width == (vertical ? dockPx : -1) && old.height == (vertical ? -1 : dockPx)) return;
+        root.removeView(dock);
+        root.setOrientation(orientation);
+        workspace.setLayoutParams(vertical ? new LinearLayout.LayoutParams(0,-1,1) : new LinearLayout.LayoutParams(-1,0,1));
+        dock.setVertical(vertical);
+        root.addView(dock,index,vertical ? new LinearLayout.LayoutParams(dockPx,-1) : new LinearLayout.LayoutParams(-1,dockPx));
+    }
+
+    @Override public void chooseDockEdge() {
+        if (!started || !ready || !host.canEdgeWorkspace() || splitPending || resetInterruptedSplit) return;
+        String[] options = {getString(R.string.dock_placement_bottom),getString(R.string.dock_placement_top),
+                getString(R.string.dock_placement_left),getString(R.string.dock_placement_right),
+                getString(R.string.dock_placement_legacy)};
+        final int run = session;
+        new AlertDialog.Builder(this).setTitle(R.string.dock_placement)
+                .setSingleChoiceItems(options,appliedEdge < 0 ? 4 : appliedEdge,(dialog,choice) -> {
+                    dialog.dismiss();
+                    if (!started || run != session || !ready || splitPending || resetInterruptedSplit) return;
+                    autoLaunch.cancel();
+                    restoreEligible = false;
+                    desiredEdge = choice == 4 ? -1 : choice;
+                    placementUserRequested = true;
+                    target = false;
+                    showPage(Page.HOME);
+                    showStatus(R.string.dock_placement_pending);
+                    layoutChanged();
+                }).setNegativeButton(android.R.string.cancel,null).show();
     }
 
     private static LinearLayout.LayoutParams column(int weight) {
@@ -524,7 +570,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
      * Retry only this idempotent layout operation, never an application launch. */
     private void submitSplitLayout(int run, int operation, ComponentName first, ComponentName next, int attempt) {
         if (!liveSplit(run, operation)) return;
-        host.setSplitLayout(true, prefs.splitRatio(), dockPx, accepted -> {
+        requestSplitGeometry(true, true, accepted -> {
             if (!liveSplit(run, operation)) return;
             splitTrace("layout-request-accepted=" + accepted + "; attempt=" + attempt);
             if (!accepted) {
@@ -781,6 +827,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void layoutChanged() {
         ready = false;
         layoutRevision++;
+        workspaceTicket++;
         attempts = 0;
         main.removeCallbacks(layoutRetry);
         main.removeCallbacks(mediaPoll);
@@ -798,7 +845,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         final int run = session, revision = layoutRevision;
-        host.setLayout(viewportMusic, prefs.musicOnRight(), target, dockPx, accepted -> {
+        requestDashboardGeometry(accepted -> {
             if (!started || run != session || revision != layoutRevision) return;
             ready = accepted;
             if (accepted && resetInterruptedSplit && host.canSplit()) {
@@ -818,10 +865,103 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 maybeAutoLaunch();
             } else if (++attempts < LAYOUT_ATTEMPTS) {
                 main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
+            } else if (desiredEdge >= 0) {
+                desiredEdge = -1;
+                placementUserRequested = false;
+                showStatus(R.string.dock_placement_fallback);
+                layoutChanged();
             } else {
                 showStatus(R.string.status_unavailable);
             }
         });
+    }
+
+    private void requestDashboardGeometry(java.util.function.Consumer<Boolean> done) {
+        if (desiredEdge >= 0 && host.canEdgeWorkspace() && viewportWidth > 0 && viewportHeight > 0) {
+            requestConfirmedWorkspace(splitRequested && !resetInterruptedSplit,target,done);
+            return;
+        }
+        // Return to legacy only after its request has been accepted. Keep prior local controls until then.
+        boolean music = viewportWidth > 0 && viewportHeight > 0 &&
+                AdaptiveWorkspace.measure(viewportWidth,viewportHeight,getResources().getDisplayMetrics().density,prefs.musicVisible()).music();
+        int bottom = legacyDockThickness();
+        final int run=session, rev=layoutRevision;
+        host.setLayout(music,prefs.musicOnRight(),target,bottom,accepted -> {
+            if (!started || run!=session || rev!=layoutRevision) return;
+            if (accepted && appliedEdge>=0) { appliedEdge=-1; appliedEdgePx=0; arrange(); }
+            if (accepted && placementUserRequested && desiredEdge<0) {
+                prefs.setDockEdge(-1);
+                placementUserRequested=false;
+                toast(getString(R.string.dock_placement_confirmed));
+            }
+            done.accept(accepted);
+        });
+    }
+
+    private int legacyDockThickness() {
+        if (viewportWidth<=0 || viewportHeight<=0) return Ui.dp(this,DOCK_DP);
+        return AdaptiveWorkspace.measure(viewportWidth,viewportHeight,getResources().getDisplayMetrics().density,false).dockPx();
+    }
+
+    private void requestSplitGeometry(boolean enabled, boolean shown, java.util.function.Consumer<Boolean> done) {
+        if (desiredEdge>=0 && host.canEdgeWorkspace()) requestConfirmedWorkspace(enabled,shown,done);
+        else host.setSplitLayout(enabled,prefs.splitRatio(),legacyDockThickness(),done);
+    }
+
+    private void requestConfirmedWorkspace(boolean enabled, boolean shown, java.util.function.Consumer<Boolean> done) {
+        final int run=session, edge=desiredEdge, width=viewportWidth, height=viewportHeight, ratio=prefs.splitRatio();
+        final long ticket=++workspaceTicket;
+        final long revision=lastWireRevision=Math.max(lastWireRevision+1,android.os.SystemClock.elapsedRealtimeNanos());
+        int axis=edge==ProfileContract.EDGE_LEFT || edge==ProfileContract.EDGE_RIGHT ? width : height;
+        final int thickness=DashboardGeometry.clampDock(Ui.dp(this,DOCK_DP),axis,getResources().getDisplayMetrics().density);
+        final long deadline=android.os.SystemClock.elapsedRealtime()+8000L;
+        if (thickness<=0 || width<=0 || height<=0) { failWorkspace(done); return; }
+        host.requestWorkspace(edge,thickness,shown,enabled,ratio,revision,accepted -> {
+            if (!liveWorkspace(run,ticket)) return;
+            if (!accepted) { done.accept(false); return; }
+            awaitWorkspace(run,ticket,revision,edge,thickness,width,height,enabled,shown,ratio,deadline,done);
+        });
+    }
+
+    private boolean liveWorkspace(int run,long ticket) {
+        return started && run==session && ticket==workspaceTicket;
+    }
+
+    private void awaitWorkspace(int run,long ticket,long revision,int edge,int thickness,int width,int height,
+            boolean enabled,boolean shown,int ratio,long deadline,java.util.function.Consumer<Boolean> done) {
+        main.postDelayed(() -> {
+            if (!liveWorkspace(run,ticket)) return;
+            if (android.os.SystemClock.elapsedRealtime()>=deadline) { failWorkspace(done); return; }
+            host.workspaceStatus(state -> {
+                if (!liveWorkspace(run,ticket)) return;
+                int confirmed=0;
+                if (state!=null && state.getLong(ProfileContract.WORKSPACE_REVISION,-1)==revision
+                        && state.getInt(ProfileContract.WORKSPACE_EDGE,-1)==edge
+                        && state.containsKey(ProfileContract.WORKSPACE_SPLIT) && state.getBoolean(ProfileContract.WORKSPACE_SPLIT)==enabled
+                        && state.containsKey(ProfileContract.WORKSPACE_VISIBLE) && state.getBoolean(ProfileContract.WORKSPACE_VISIBLE)==shown) {
+                    confirmed=WorkspaceConfirmation.confirmedThickness(edge,thickness,width,height,enabled,ratio,
+                            state.getIntArray(ProfileContract.WORKSPACE_DOCK),state.getIntArray(ProfileContract.WORKSPACE_CONTENT),
+                            state.getIntArray(ProfileContract.WORKSPACE_FIRST),state.getIntArray(ProfileContract.WORKSPACE_SECOND));
+                }
+                if (confirmed>0 && width==viewportWidth && height==viewportHeight) {
+                    if (appliedEdge!=edge || appliedEdgePx!=confirmed) {
+                        appliedEdge=edge; appliedEdgePx=confirmed; arrange();
+                    }
+                    if (placementUserRequested) {
+                        prefs.setDockEdge(edge); placementUserRequested=false;
+                        toast(getString(R.string.dock_placement_confirmed));
+                    }
+                    done.accept(true);
+                } else awaitWorkspace(run,ticket,revision,edge,thickness,width,height,enabled,shown,ratio,deadline,done);
+            });
+        },650);
+    }
+
+    private void failWorkspace(java.util.function.Consumer<Boolean> done) {
+        desiredEdge=-1;
+        placementUserRequested=false;
+        showStatus(R.string.dock_placement_fallback);
+        done.accept(false);
     }
 
     private boolean liveReset(int run, int revision) {
@@ -830,7 +970,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void submitSplitReset(int run, int revision, int attempt) {
         if (!liveReset(run, revision)) return;
-        host.setSplitLayout(false, prefs.splitRatio(), dockPx, accepted -> {
+        requestSplitGeometry(false, target, accepted -> {
             if (!liveReset(run, revision)) return;
             splitTrace("reset-layout-accepted=" + accepted + "; attempt=" + attempt);
             if (!accepted) {
