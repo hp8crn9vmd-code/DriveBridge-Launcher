@@ -1,0 +1,54 @@
+package com.drivebridge.launcher.settings;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.format.DateFormat;
+
+import com.drivebridge.launcher.core.Favorites;
+
+/** All user settings. Shared by the head-unit launcher and the phone settings screen. */
+public final class Prefs {
+    private static final String FILE = "launcher";
+    private static final String MUSIC_VISIBLE = "music_visible", MUSIC_RIGHT = "music_right",
+            CLOCK_24H = "clock_24h", AUTO_MAP = "auto_map", NAVIGATION = "navigation_app",
+            FAVORITES = "favorites", WEATHER = "weather";
+
+    private final SharedPreferences prefs;
+    private final Context context;
+
+    public Prefs(Context context) {
+        this.context = context.getApplicationContext();
+        this.prefs = this.context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    public SharedPreferences raw() { return prefs; }
+
+    public boolean musicVisible() { return prefs.getBoolean(MUSIC_VISIBLE, true); }
+    public void setMusicVisible(boolean value) { prefs.edit().putBoolean(MUSIC_VISIBLE, value).apply(); }
+
+    public boolean musicOnRight() { return prefs.getBoolean(MUSIC_RIGHT, false); }
+    public void setMusicOnRight(boolean value) { prefs.edit().putBoolean(MUSIC_RIGHT, value).apply(); }
+
+    public boolean clock24h() { return prefs.getBoolean(CLOCK_24H, DateFormat.is24HourFormat(context)); }
+    public void setClock24h(boolean value) { prefs.edit().putBoolean(CLOCK_24H, value).apply(); }
+
+    public boolean autoMap() { return prefs.getBoolean(AUTO_MAP, true); }
+    public void setAutoMap(boolean value) { prefs.edit().putBoolean(AUTO_MAP, value).apply(); }
+
+    public boolean weather() { return prefs.getBoolean(WEATHER, false); }
+    public void setWeather(boolean value) { prefs.edit().putBoolean(WEATHER, value).apply(); }
+
+    public ComponentName navigationApp() {
+        String value = prefs.getString(NAVIGATION, null);
+        return value == null ? null : ComponentName.unflattenFromString(value);
+    }
+
+    public void setNavigationApp(ComponentName value) {
+        if (value == null) prefs.edit().remove(NAVIGATION).apply();
+        else prefs.edit().putString(NAVIGATION, value.flattenToString()).apply();
+    }
+
+    public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
+    public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
+}

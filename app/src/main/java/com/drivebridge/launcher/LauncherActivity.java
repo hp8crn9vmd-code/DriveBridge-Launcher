@@ -1,0 +1,523 @@
+package com.drivebridge.launcher;
+
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.format.DateFormat;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.drivebridge.launcher.apps.AppCatalog;
+import com.drivebridge.launcher.apps.AppEntry;
+import com.drivebridge.launcher.apps.IconCache;
+import com.drivebridge.launcher.core.AutoLaunchGate;
+import com.drivebridge.launcher.core.DashboardGeometry;
+import com.drivebridge.launcher.core.Favorites;
+import com.drivebridge.launcher.host.HostLink;
+import com.drivebridge.launcher.settings.Prefs;
+import com.drivebridge.launcher.settings.Weather;
+import com.drivebridge.launcher.ui.AppDrawer;
+import com.drivebridge.launcher.ui.DockBar;
+import com.drivebridge.launcher.ui.HomePage;
+import com.drivebridge.launcher.ui.SettingsPanel;
+import com.drivebridge.launcher.ui.SidePanel;
+import com.drivebridge.launcher.ui.Ui;
+import com.headswap.desk.component.api.ProfileSession;
+
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The car-screen desktop. HeadSwap Desktop opens this Activity on the head-unit display and
+ * draws the live app window over the area this class leaves free (see DashboardGeometry).
+ * Everything else on screen belongs to this Activity.
+ */
+public final class LauncherActivity extends Activity implements DockBar.Actions,
+        SharedPreferences.OnSharedPreferenceChangeListener {
+    private enum Page { HOME, APPS, SETTINGS }
+
+    private static final int DOCK_DP = 64;
+    private static final long LAYOUT_RETRY_MS = 650, MEDIA_POLL_MS = 1500, NOTIFICATION_POLL_MS = 1000,
+            WEATHER_REFRESH_MS = 30 * 60 * 1000L;
+    private static final int LAYOUT_ATTEMPTS = 8;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private final HostLink host = new HostLink();
+    private final AutoLaunchGate autoLaunch = new AutoLaunchGate();
+    private final Runnable layoutRetry = this::publishLayout, mediaPoll = this::readMedia,
+            notificationPoll = this::readNotifications, weatherRefresh = this::refreshWeather;
+
+    private Prefs prefs;
+    private IconCache icons;
+    private LinearLayout root, workspace;
+    private FrameLayout mainArea;
+    private SidePanel side;
+    private HomePage home;
+    private AppDrawer drawer;
+    private SettingsPanel settings;
+    private DockBar dock;
+    private TextView status;
+
+    private List<AppEntry> apps = new ArrayList<>();
+    private Page page = Page.HOME;
+    private boolean started, resumed, ready, target;
+    private ComponentName current;
+    /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
+    private int connection, session, attempts, layoutRevision, dockPx;
+
+    private final BroadcastReceiver clockTick = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { updateClock(); }
+    };
+
+    // ---------------------------------------------------------------- lifecycle
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setDecorFitsSystemWindows(false);
+        prefs = new Prefs(this);
+        icons = new IconCache(this);
+        if (state != null) {
+            page = Page.values()[Math.max(0, Math.min(Page.values().length - 1, state.getInt("page")))];
+            target = state.getBoolean("target");
+            current = ComponentName.unflattenFromString(String.valueOf(state.getString("current")));
+        }
+        buildViews();
+        connection = session = host.attach(ProfileSession.from(getIntent()));
+        // A recreated Activity (rotation, density change) keeps the user's choice; only a fresh
+        // session may open the navigation app on its own.
+        autoLaunch.arm(connection, state == null && prefs.autoMap(), prefs.navigationApp() != null);
+        prefs.raw().registerOnSharedPreferenceChangeListener(this);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("page", page.ordinal());
+        state.putBoolean("target", target);
+        if (current != null) state.putString("current", current.flattenToString());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        connection = session = host.attach(ProfileSession.from(intent));
+        target = false;
+        current = null;
+        ready = false;
+        autoLaunch.arm(connection, prefs.autoMap(), prefs.navigationApp() != null);
+        if (started) startSession();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars != null) {
+            bars.hide(WindowInsets.Type.systemBars());
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
+        registerReceiver(clockTick, new IntentFilter(Intent.ACTION_TIME_TICK));
+        updateClock();
+        startSession();
+        refreshWeather();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        maybeAutoLaunch();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        started = false;
+        ready = false;
+        host.hideNotificationEntry();
+        session = host.invalidate();
+        main.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(clockTick); } catch (IllegalArgumentException notRegistered) { }
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        prefs.raw().unregisterOnSharedPreferenceChangeListener(this);
+        main.removeCallbacksAndMessages(null);
+        host.close();
+        icons.shutdown();
+        background.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void startSession() {
+        session = host.invalidate();
+        final int run = session;
+        background.execute(() -> {
+            List<AppEntry> loaded = AppCatalog.load(this);
+            main.post(() -> { if (started && run == session) setApps(loaded); });
+        });
+        showStatus(host.connected() ? R.string.status_connecting : R.string.status_standalone);
+        layoutChanged();
+    }
+
+    // ---------------------------------------------------------------- views
+
+    private void buildViews() {
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.color(this, R.color.bg));
+
+        workspace = new LinearLayout(this);
+        root.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        side = new SidePanel(this, command -> host.media(command, ok -> main.postDelayed(mediaPoll, 300)));
+        mainArea = new FrameLayout(this);
+        home = new HomePage(this, icons, this::map, this::open);
+        drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
+        settings = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
+            @Override public Runnable phoneScreen() {
+                return () -> host.phoneScreen(ok -> { if (!ok) showStatus(R.string.status_rejected); });
+            }
+            @Override public void weatherEnabled(java.util.function.Consumer<Boolean> granted) {
+                // Runtime permissions are requested on the phone, not on the car screen.
+                boolean allowed = Weather.hasPermission(LauncherActivity.this);
+                if (!allowed) showStatus(R.string.status_weather_permission);
+                granted.accept(allowed);
+            }
+        });
+        mainArea.addView(home, new FrameLayout.LayoutParams(-1, -1));
+        mainArea.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
+        mainArea.addView(settings, new FrameLayout.LayoutParams(-1, -1));
+
+        status = Ui.text(this, "", 14, false, R.color.text);
+        status.setMaxLines(3);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = Ui.dp(this, 14);
+        status.setPadding(pad, pad, pad, pad);
+        status.setBackground(Ui.rounded(Ui.color(this, R.color.surface_high), Ui.dp(this, 14)));
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        statusParams.setMargins(pad, pad, pad, pad);
+        mainArea.addView(status, statusParams);
+        status.setOnClickListener(v -> Ui.visible(status, false));
+        Ui.visible(status, false);
+
+        dock = new DockBar(this, icons, this);
+        dockPx = Ui.dp(this, DOCK_DP);
+        root.addView(dock, new LinearLayout.LayoutParams(-1, dockPx));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t == ob - ot || b - t <= 0) return;
+            int height = DashboardGeometry.clampDock(Ui.dp(this, DOCK_DP), b - t, getResources().getDisplayMetrics().density);
+            if (height != dockPx) {
+                dockPx = height;
+                main.post(() -> {
+                    dock.setLayoutParams(new LinearLayout.LayoutParams(-1, dockPx));
+                    layoutChanged();
+                });
+            }
+        });
+
+        setContentView(root);
+        arrange();
+        showPage(page);
+        refreshFavorites();
+    }
+
+    /** Music column first or last, sized 3:7 like the host's reserved rectangle. */
+    private void arrange() {
+        workspace.removeAllViews();
+        boolean music = prefs.musicVisible();
+        if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
+        workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
+                : DashboardGeometry.MUSIC_DENOMINATOR));
+        if (music && prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
+        Ui.setActive(dock.music, music);
+        dock.showClock(!music);
+    }
+
+    private static LinearLayout.LayoutParams column(int weight) {
+        return new LinearLayout.LayoutParams(0, -1, weight);
+    }
+
+    private void showPage(Page next) {
+        page = next;
+        Ui.visible(home, next == Page.HOME);
+        Ui.visible(drawer, next == Page.APPS);
+        Ui.visible(settings, next == Page.SETTINGS);
+        status.bringToFront();
+        Ui.setActive(dock.home, next == Page.HOME && !target);
+        Ui.setActive(dock.apps, next == Page.APPS && !target);
+        Ui.setActive(dock.settings, next == Page.SETTINGS && !target);
+        ComponentName nav = prefs.navigationApp();
+        Ui.setActive(dock.map, target && nav != null && nav.equals(current));
+    }
+
+    private void showStatus(int message) {
+        status.setText(message);
+        Ui.visible(status, true);
+    }
+
+    private void hideStatus() { Ui.visible(status, false); }
+
+    private void setApps(List<AppEntry> loaded) {
+        apps = loaded;
+        Favorites favorites = prefs.favorites();
+        if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
+        drawer.setApps(loaded, app -> prefs.favorites().contains(app.key));
+        refreshFavorites();
+        settings.rebuild();
+    }
+
+    private void refreshFavorites() {
+        List<AppEntry> list = new ArrayList<>();
+        for (String key : prefs.favorites().items()) {
+            AppEntry app = AppCatalog.find(apps, key);
+            if (app != null) list.add(app);
+        }
+        dock.setFavorites(list);
+        home.setFavorites(list);
+        ComponentName nav = prefs.navigationApp();
+        home.setNavigation(nav == null ? null : AppCatalog.find(apps, nav.flattenToString()));
+    }
+
+    private void updateClock() {
+        boolean h24 = prefs.clock24h();
+        Date now = new Date();
+        CharSequence time = DateFormat.format(h24 ? "HH:mm" : "h:mm", now);
+        CharSequence day = DateFormat.format(DateFormat.getBestDateTimePattern(getResources().getConfiguration().getLocales().get(0), "EEEEdMMMM"), now);
+        side.setTime(time, day);
+        dock.setClock(time);
+    }
+
+    // ---------------------------------------------------------------- dock actions
+
+    @Override public void home() {
+        autoLaunch.cancel();
+        target = false;
+        showPage(Page.HOME);
+        layoutChanged();
+    }
+
+    @Override public void back() {
+        if (target) {
+            host.back(ok -> { if (!ok) home(); });
+        } else if (page != Page.HOME) {
+            showPage(Page.HOME);
+        }
+    }
+
+    @Override @SuppressWarnings("deprecation") public void onBackPressed() { back(); }
+
+    @Override public void apps() {
+        autoLaunch.cancel();
+        target = false;
+        drawer.reset();
+        showPage(Page.APPS);
+        layoutChanged();
+    }
+
+    @Override public void settings() {
+        autoLaunch.cancel();
+        target = false;
+        settings.rebuild();
+        showPage(Page.SETTINGS);
+        layoutChanged();
+    }
+
+    @Override public void map() {
+        ComponentName nav = prefs.navigationApp();
+        if (nav == null) { settings(); return; }
+        AppEntry entry = AppCatalog.find(apps, nav.flattenToString());
+        open(entry != null ? entry : new AppEntry(nav, nav.getPackageName()));
+    }
+
+    @Override public void toggleMusic() {
+        prefs.setMusicVisible(!prefs.musicVisible());
+        if (page == Page.SETTINGS) settings.rebuild();
+    }
+
+    @Override public void notifications() {
+        host.openNotifications(ok -> { if (!ok) showStatus(R.string.status_rejected); });
+    }
+
+    @Override public void open(AppEntry app) {
+        autoLaunch.cancel();
+        launch(app.component);
+    }
+
+    private void launch(ComponentName component) {
+        if (!host.connected()) { showStatus(R.string.status_standalone); return; }
+        if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
+        if (!ready) { showStatus(R.string.status_connecting); layoutChanged(); return; }
+        if (component.equals(current)) {
+            // The host keeps the task while the launcher is shown: reveal it instead of relaunching.
+            target = true;
+            showPage(page);
+            layoutChanged();
+            return;
+        }
+        final int run = session;
+        host.launch(component, accepted -> {
+            if (run != session) return;
+            if (!accepted) { showStatus(R.string.status_rejected); return; }
+            // Accepted means queued; HeadSwap still validates and places the window.
+            current = component;
+            target = true;
+            hideStatus();
+            showPage(page);
+            layoutChanged();
+        });
+    }
+
+    private void toggleFavorite(AppEntry app) {
+        Favorites favorites = prefs.favorites();
+        if (favorites.contains(app.key)) {
+            favorites.remove(app.key);
+            toast(getString(R.string.apps_unpinned, app.label));
+        } else if (favorites.add(app.key)) {
+            toast(getString(R.string.apps_pinned, app.label));
+        } else {
+            toast(getString(R.string.apps_full));
+            return;
+        }
+        prefs.setFavorites(favorites);
+    }
+
+    private void toast(String text) {
+        status.setText(text);
+        Ui.visible(status, true);
+        main.removeCallbacks(hideStatusLater);
+        main.postDelayed(hideStatusLater, 2500);
+    }
+
+    private final Runnable hideStatusLater = this::hideStatus;
+
+    // ---------------------------------------------------------------- host layout
+
+    /** Any change to the music column, dock or target visibility must be reported again. */
+    private void layoutChanged() {
+        ready = false;
+        layoutRevision++;
+        attempts = 0;
+        main.removeCallbacks(layoutRetry);
+        main.removeCallbacks(mediaPoll);
+        main.removeCallbacks(notificationPoll);
+        if (started) main.post(layoutRetry);
+    }
+
+    private void publishLayout() {
+        if (!started) return;
+        Display display = getDisplay();
+        if (!host.connected() || display == null || display.getDisplayId() == Display.DEFAULT_DISPLAY || !host.canChrome()) {
+            side.showAccess(false);
+            dock.setNotifications(false, 0);
+            showStatus(R.string.status_standalone);
+            return;
+        }
+        final int run = session, revision = layoutRevision;
+        host.setLayout(prefs.musicVisible(), prefs.musicOnRight(), target, dockPx, accepted -> {
+            if (!started || run != session || revision != layoutRevision) return;
+            ready = accepted;
+            if (accepted) {
+                if (status.getText().toString().equals(getString(R.string.status_connecting))
+                        || status.getText().toString().equals(getString(R.string.status_unavailable))) hideStatus();
+                side.showAccess(host.canMedia());
+                readMedia();
+                readNotifications();
+                maybeAutoLaunch();
+            } else if (++attempts < LAYOUT_ATTEMPTS) {
+                main.postDelayed(layoutRetry, LAYOUT_RETRY_MS);
+            } else {
+                showStatus(R.string.status_unavailable);
+            }
+        });
+    }
+
+    private void maybeAutoLaunch() {
+        if (!autoLaunch.shouldFire(connection, ready, resumed)) return;
+        ComponentName nav = prefs.navigationApp();
+        if (nav != null) launch(nav);
+    }
+
+    // ---------------------------------------------------------------- polling
+
+    private void readMedia() {
+        main.removeCallbacks(mediaPoll);
+        if (!started || !ready || !prefs.musicVisible() || !host.canMedia()) return;
+        final int run = session;
+        host.nowPlaying(track -> {
+            if (!started || run != session) return;
+            side.showTrack(track);
+            main.postDelayed(mediaPoll, MEDIA_POLL_MS);
+        });
+    }
+
+    private void readNotifications() {
+        main.removeCallbacks(notificationPoll);
+        if (!started || !ready || !host.canNotifications()) { dock.setNotifications(false, 0); return; }
+        final int run = session;
+        host.notificationStatus(true, bundle -> {
+            if (!started || run != session) return;
+            boolean enabled = bundle != null && bundle.getBoolean("enabled");
+            dock.setNotifications(enabled, bundle == null ? 0 : bundle.getInt("count"));
+            main.postDelayed(notificationPoll, NOTIFICATION_POLL_MS);
+        });
+    }
+
+    private void refreshWeather() {
+        main.removeCallbacks(weatherRefresh);
+        if (!started || !prefs.weather()) { side.setWeather(null); return; }
+        final int run = session;
+        background.execute(() -> {
+            String line = Weather.fetch(this);
+            main.post(() -> { if (started && run == session) side.setWeather(line); });
+        });
+        main.postDelayed(weatherRefresh, WEATHER_REFRESH_MS);
+    }
+
+    // ---------------------------------------------------------------- settings changes
+
+    @Override public void onSharedPreferenceChanged(SharedPreferences shared, String key) {
+        if (key == null) return;
+        switch (key) {
+            case "music_visible":
+            case "music_right":
+                arrange();
+                layoutChanged();
+                break;
+            case "clock_24h":
+                updateClock();
+                break;
+            case "favorites":
+                refreshFavorites();
+                drawer.setApps(apps, app -> prefs.favorites().contains(app.key));
+                break;
+            case "navigation_app":
+                refreshFavorites();
+                break;
+            case "weather":
+                refreshWeather();
+                break;
+            default:
+                break;
+        }
+    }
+}

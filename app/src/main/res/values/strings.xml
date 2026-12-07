@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DriveBridge Launcher</string>
+    <string name="profile_name">DriveBridge Launcher</string>
+
+    <!-- Dock -->
+    <string name="dock_home">Home</string>
+    <string name="dock_back">Back</string>
+    <string name="dock_apps">Apps</string>
+    <string name="dock_map">Map</string>
+    <string name="dock_music">Music panel</string>
+    <string name="dock_notifications">Notifications</string>
+    <string name="dock_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="home_favorites">Favorites</string>
+    <string name="home_favorites_empty">Long-press any app in Apps to add it here.</string>
+    <string name="home_navigation">Navigation</string>
+    <string name="home_navigation_unset">Choose a navigation app in Settings.</string>
+    <string name="home_open_map">Open %1$s</string>
+
+    <!-- Apps -->
+    <string name="apps_title">Apps</string>
+    <string name="apps_search_hint">Search apps</string>
+    <string name="apps_empty">No apps match.</string>
+    <string name="apps_pinned">%1$s added to favorites</string>
+    <string name="apps_unpinned">%1$s removed from favorites</string>
+    <string name="apps_full">Favorites are full. Remove one first.</string>
+
+    <!-- Music -->
+    <string name="music_title">Now playing</string>
+    <string name="music_nothing">Nothing playing</string>
+    <string name="music_no_access">Allow music access when you select this profile in HeadSwap Desktop.</string>
+    <string name="music_previous">Previous track</string>
+    <string name="music_play_pause">Play or pause</string>
+    <string name="music_next">Next track</string>
+
+    <!-- Status -->
+    <string name="status_standalone">Open this launcher from HeadSwap Desktop: Profile, then DriveBridge Launcher.</string>
+    <string name="status_connecting">Connecting to HeadSwap Desktop…</string>
+    <string name="status_unavailable">HeadSwap Desktop did not respond. Tap Home to retry.</string>
+    <string name="status_rejected">HeadSwap Desktop declined the request.</string>
+    <string name="status_weather_permission">Open DriveBridge Launcher on the phone to allow location for weather.</string>
+    <string name="status_no_launch">This HeadSwap Desktop version does not allow opening apps.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_music_panel">Show music panel</string>
+    <string name="settings_music_right">Music panel on the right</string>
+    <string name="settings_clock_24h">24-hour clock</string>
+    <string name="settings_auto_map">Open navigation app on connect</string>
+    <string name="settings_weather">Show weather (uses approximate location)</string>
+    <string name="settings_navigation_app">Navigation app</string>
+    <string name="settings_none">None</string>
+    <string name="settings_favorites">Favorites</string>
+    <string name="settings_favorites_hint">Up to %1$d apps. Tap an app to remove it, or use the arrows to reorder.</string>
+    <string name="settings_phone_screen">Phone screen</string>
+    <string name="settings_phone_toggle">Turn phone screen on or off</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_text">DriveBridge Launcher %1$s. An independent desktop profile for HeadSwap Desktop. Free software under the GNU GPL v3.</string>
+    <string name="settings_pick_navigation">Choose navigation app</string>
+    <string name="settings_add_favorite">Add favorite</string>
+    <string name="settings_move_up">Move up</string>
+    <string name="settings_move_down">Move down</string>
+    <string name="settings_remove">Remove</string>
+    <string name="phone_intro">This app adds a car desktop to HeadSwap Desktop. In HeadSwap Desktop open Profile and choose DriveBridge Launcher. The settings below are shared with the car screen.</string>
+</resources>

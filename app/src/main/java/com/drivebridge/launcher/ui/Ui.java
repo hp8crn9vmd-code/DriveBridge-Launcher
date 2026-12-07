@@ -1,0 +1,82 @@
+package com.drivebridge.launcher.ui;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageButton;
+import android.widget.TextView;
+
+import com.drivebridge.launcher.R;
+
+/** Small view helpers. The UI is built in code so it can follow the head unit's live size. */
+public final class Ui {
+    private Ui() {}
+
+    public static int dp(Context context, float value) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
+                context.getResources().getDisplayMetrics()));
+    }
+
+    public static int color(Context context, int id) { return context.getColor(id); }
+
+    public static GradientDrawable rounded(int color, float radiusPx) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(radiusPx);
+        return shape;
+    }
+
+    /** Background with a touch ripple; mask matches the rounded shape. */
+    public static Drawable pressable(Context context, int fillColor, float radiusPx) {
+        return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.accent_dim)),
+                fillColor == 0 ? null : rounded(fillColor, radiusPx), rounded(0xffffffff, radiusPx));
+    }
+
+    public static TextView text(Context context, CharSequence value, float sp, boolean bold, int colorId) {
+        TextView view = new TextView(context);
+        view.setText(value);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        view.setTextColor(color(context, colorId));
+        view.setIncludeFontPadding(false);
+        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setEllipsize(TextUtils.TruncateAt.END);
+        return view;
+    }
+
+    public static ImageButton iconButton(Context context, int icon, int labelId) {
+        ImageButton button = new ImageButton(context);
+        button.setImageResource(icon);
+        button.setImageTintList(ColorStateList.valueOf(color(context, R.color.text)));
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        button.setBackground(pressable(context, 0, dp(context, 14)));
+        button.setContentDescription(context.getString(labelId));
+        button.setTooltipText(context.getString(labelId));
+        int pad = dp(context, 10);
+        button.setPadding(pad, pad, pad, pad);
+        return button;
+    }
+
+    public static void setActive(ImageButton button, boolean active) {
+        Context context = button.getContext();
+        button.setImageTintList(ColorStateList.valueOf(color(context, active ? R.color.accent : R.color.text)));
+        button.setSelected(active);
+    }
+
+    public static TextView pill(Context context, CharSequence value) {
+        TextView view = text(context, value, 15, true, R.color.text);
+        view.setGravity(Gravity.CENTER);
+        int h = dp(context, 18), v = dp(context, 12);
+        view.setPadding(h, v, h, v);
+        view.setBackground(pressable(context, color(context, R.color.surface_high), dp(context, 24)));
+        return view;
+    }
+
+    public static void visible(View view, boolean visible) { view.setVisibility(visible ? View.VISIBLE : View.GONE); }
+}

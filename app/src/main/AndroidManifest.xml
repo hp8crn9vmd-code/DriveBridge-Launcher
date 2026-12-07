@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Optional weather line: one request to api.open-meteo.com with a rounded, last-known location. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- The app drawer lists launchable apps only. QUERY_ALL_PACKAGES is not needed. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.DriveBridge">
+
+        <!-- Head unit entry. HeadSwap Desktop lists it under Profile and opens it on the
+             car display with a session envelope. It must tolerate a standalone launch. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:allowTaskReparenting="false"
+            android:documentLaunchMode="none"
+            android:exported="true"
+            android:label="@string/profile_name"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustNothing">
+            <intent-filter>
+                <action android:name="com.headswap.desk.action.DESKTOP_COMPONENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="com.headswap.desk.component.API_MAJOR" android:value="1" />
+            <meta-data android:name="com.headswap.desk.component.PROFILE" android:value="android-desktop" />
+            <meta-data android:name="com.headswap.desk.component.MODE_ID" android:value="drivebridge-launcher" />
+            <meta-data android:name="com.headswap.desk.component.DASHBOARD" android:value="true" />
+            <meta-data android:name="com.headswap.desk.component.PROFILE_CHROME" android:value="true" />
+            <meta-data android:name="com.headswap.desk.component.UPDATE_PAGE"
+                android:value="https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/releases" />
+        </activity>
+
+        <!-- Phone entry: settings only. The car desktop is opened by HeadSwap Desktop. -->
+        <activity
+            android:name=".PhoneSettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
