@@ -74,10 +74,25 @@ jobs:
           "$signer" verify --print-certs "$RUNNER_TEMP/stable-launcher.apk" > "$RUNNER_TEMP/stable-signature.txt"
           "$aapt" dump badging "$RUNNER_TEMP/stable-launcher.apk" > "$RUNNER_TEMP/stable-metadata.txt"
           grep -F "package: name='com.drivebridge.launcher' versionCode='2' versionName='0.2.0'" "$RUNNER_TEMP/stable-metadata.txt"
-          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/stable-signature.txt" > signed-assets/STABLE-SIGNERS.txt
-          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' signed-assets/APK-SIGNATURE.txt > signed-assets/CANDIDATE-SIGNERS.txt
-          test -s signed-assets/STABLE-SIGNERS.txt
-          cmp signed-assets/STABLE-SIGNERS.txt signed-assets/CANDIDATE-SIGNERS.txt
+          # Compare normalized public certificate digests, never signing secrets.
+          extract_signers() {
+            awk '/^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($NF)}' "$1" | sort -u
+          }
+          extract_signers "$RUNNER_TEMP/stable-signature.txt" > signed-assets/STABLE-SIGNERS.txt
+          extract_signers signed-assets/APK-SIGNATURE.txt > signed-assets/CANDIDATE-SIGNERS.txt
+          for side in STABLE CANDIDATE; do
+            report="signed-assets/$side-SIGNERS.txt"
+            if [[ ! -s "$report" ]] || grep -qEv '^[0-9a-f]{64}$' "$report"; then
+              echo "::error::$side signer certificate digest unavailable or malformed"
+              exit 1
+            fi
+            echo "$side public signer SHA-256:"
+            cat "$report"
+          done
+          if ! cmp -s signed-assets/STABLE-SIGNERS.txt signed-assets/CANDIDATE-SIGNERS.txt; then
+            echo "::error::Candidate signing certificate differs from the published stable APK; in-place upgrade not authorized."
+            exit 1
+          fi
           echo "Stable signer continuity and candidate versionCode 3 verified."
           ! grep -q '^application-debuggable' signed-assets/APK-METADATA.txt
           (cd signed-assets && sha256sum *.apk APK-*.txt *-SIGNERS.txt > SHA256SUMS.txt)
