@@ -1,0 +1,57 @@
+name: Native widget Android allocation and negative lifecycle
+on:
+  push:
+    branches: [audit/native-gemini-widget-runtime]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate test-only scope
+        run: |
+          git diff --quiet a602d5500f28b1efd74f1233692afa8e834c610e HEAD -- . ':(exclude)app/build.gradle.kts' ':(exclude)app/src/androidTest/java/com/drivebridge/launcher/widgets/NativeWidgetRuntimeProbe.java' ':(exclude)tools/qa/native-widget-runtime.sh' ':(exclude).github/workflows/native-widget-runtime.yml'
+          bash -n tools/qa/native-widget-runtime.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile host and test
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+          mkdir -p widget-evidence
+          sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk > widget-evidence/apk-sha256.txt
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root=ET.parse('app/build/test-results/testDebugUnitTest/TEST-com.drivebridge.launcher.widgets.NativeWidgetBindingPolicyTest.xml').getroot()
+          assert int(root.attrib['tests'])==3
+          assert all(int(root.attrib.get(k,0))==0 for k in ('failures','errors','skipped'))
+          PY
+      - name: Enable acceleration
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/native-widget-runtime.sh 36
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-widget-runtime-evidence
+          path: widget-evidence/
+          if-no-files-found: warn

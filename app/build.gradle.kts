@@ -19,6 +19,7 @@ android {
         applicationId = "com.drivebridge.launcher"
         minSdk = 33
         targetSdk = 37
+        testInstrumentationRunner = "com.drivebridge.launcher.widgets.NativeWidgetRuntimeProbe"
         versionCode = 2
         versionName = "0.2.0"
     }
