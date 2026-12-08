@@ -20,7 +20,10 @@ public final class GeminiWidgetHost {
     static final String PROVIDER = "pending_provider";
     static final String STAGE = "pending_stage";
     static final int NONE = AppWidgetManager.INVALID_APPWIDGET_ID;
-    static SharedPreferences state(Context c) { return c.getSharedPreferences("native_gemini_widget", Context.MODE_PRIVATE); }
+    public static SharedPreferences bindingPreferences(Context c) {
+        return c.getSharedPreferences("native_gemini_widget", Context.MODE_PRIVATE);
+    }
+    static SharedPreferences state(Context c) { return bindingPreferences(c); }
     static boolean supported(AppWidgetProviderInfo info) {
         return info != null && info.provider != null && NativeWidgetBindingPolicy.googlePackage(info.provider.getPackageName());
     }
@@ -33,6 +36,7 @@ public final class GeminiWidgetHost {
     private final LocalHost host;
     private final AppWidgetManager manager;
     private int displayed = NONE;
+    private String displayedProvider;
     private boolean listening;
     private AppWidgetHostView activeView;
     private int lastWidth, lastHeight;
@@ -50,13 +54,14 @@ public final class GeminiWidgetHost {
             String expected = state(activity).getString(ACTIVE_PROVIDER, null);
             if (!supported(info) || !NativeWidgetBindingPolicy.sameBinding(id, id,
                     info.provider.flattenToString(), expected)) { stop(); unavailable(); return; }
-            if (listening && displayed == id) return;
+            if (listening && displayed == id && expected.equals(displayedProvider)) return;
             stop();
             AppWidgetHostView view = host.createView(activity, id, info);
             view.setAppWidget(id, info);
             slot.addView(view, new FrameLayout.LayoutParams(-1, -1));
             slot.setVisibility(View.VISIBLE);
             displayed = id;
+            displayedProvider = expected;
             activeView = view;
             host.startListening();
             listening = true;
@@ -90,6 +95,7 @@ public final class GeminiWidgetHost {
         lastWidth = lastHeight = 0;
         slot.removeOnLayoutChangeListener(resize);
         displayed = NONE;
+        displayedProvider = null;
         host.releaseViews();
         slot.removeAllViews();
         slot.setVisibility(View.GONE);

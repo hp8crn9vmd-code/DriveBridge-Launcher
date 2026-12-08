@@ -79,6 +79,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private SidePanel side;
     private HomePage home;
     private com.drivebridge.launcher.widgets.GeminiWidgetHost geminiWidget;
+    private SharedPreferences geminiBinding;
+    private final SharedPreferences.OnSharedPreferenceChangeListener geminiBindingChanged =
+            (shared, key) -> main.post(this::refreshGeminiWidget);
     private AppDrawer drawer;
     private SettingsPanel settings;
     private DockBar dock;
@@ -185,6 +188,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        if (geminiBinding != null) geminiBinding.registerOnSharedPreferenceChangeListener(geminiBindingChanged);
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
             bars.hide(WindowInsets.Type.systemBars());
@@ -231,6 +235,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         session = host.invalidate();
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(clockTick); } catch (IllegalArgumentException notRegistered) { }
+        if (geminiBinding != null) geminiBinding.unregisterOnSharedPreferenceChangeListener(geminiBindingChanged);
         if (geminiWidget != null) geminiWidget.stop();
         super.onStop();
     }
@@ -287,6 +292,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open);
         geminiWidget = new com.drivebridge.launcher.widgets.GeminiWidgetHost(this, home.geminiSlot());
+        geminiBinding = com.drivebridge.launcher.widgets.GeminiWidgetHost.bindingPreferences(this);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         settings = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() {
