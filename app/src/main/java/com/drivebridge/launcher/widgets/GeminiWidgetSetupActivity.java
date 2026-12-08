@@ -24,6 +24,8 @@ public final class GeminiWidgetSetupActivity extends Activity {
     private Button openGemini, geminiSettings, googleSettings;
     private Button select, remove;
     private boolean waiting;
+    private final java.util.concurrent.ExecutorService catalogWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private int readinessGeneration;
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         host = new AppWidgetHost(this, GeminiWidgetHost.HOST_ID);
@@ -72,6 +74,11 @@ public final class GeminiWidgetSetupActivity extends Activity {
         super.onResume();
         refresh();
     }
+    @Override protected void onDestroy() {
+        readinessGeneration++;
+        catalogWorker.shutdownNow();
+        super.onDestroy();
+    }
     private void openAppSettings(String pkg) {
         try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.fromParts("package", pkg, null))); }
@@ -94,21 +101,34 @@ public final class GeminiWidgetSetupActivity extends Activity {
         Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
         boolean launchable = launch != null;
         android.content.ComponentName preferred = launchable ? launch.getComponent() : null;
-        java.util.List<com.drivebridge.launcher.apps.AppEntry> catalog =
-                com.drivebridge.launcher.apps.AppCatalog.load(this);
-        String approvedKey = com.drivebridge.launcher.apps.AppCatalog.selectPackageKey(
-                com.drivebridge.launcher.apps.AppCatalog.keys(catalog), "com.google.android.apps.bard",
-                preferred == null ? null : preferred.flattenToString());
-        long approvedCount = catalog.stream().filter(entry ->
-                "com.google.android.apps.bard".equals(entry.component.getPackageName())).count();
-        readiness.setText("Gemini package: " + (installed("com.google.android.apps.bard") ? "installed" : "not installed or not visible") +
+        final int generation = ++readinessGeneration;
+        final String base = "Gemini package: " + (installed("com.google.android.apps.bard") ? "installed" : "not installed or not visible") +
                 "\nGemini phone entry: " + (launchable ? "available" : "unavailable") +
-                "\nDriveBridge approved entries: " + approvedCount +
-                "\nDriveBridge Home shortcut: " + (approvedKey != null ? approvedKey :
-                    approvedCount > 1 ? "ambiguous; choose in the app drawer" : "unavailable") +
                 "\nGemini microphone permission: " + microphoneState("com.google.android.apps.bard") +
                 "\nGoogle app microphone permission: " + microphoneState("com.google.android.googlequicksearchbox") +
-                "\nThese are Android package checks only. Live, audio routing and screen-off operation require a real session.");
+                "\nThese are Android package checks only. Live, audio routing and screen-off operation require a real session.";
+        readiness.setText(base + "\nDriveBridge catalog: checking");
+        catalogWorker.execute(() -> {
+            String report;
+            try {
+                java.util.List<com.drivebridge.launcher.apps.AppEntry> catalog =
+                        com.drivebridge.launcher.apps.AppCatalog.load(this);
+                String approvedKey = com.drivebridge.launcher.apps.AppCatalog.selectPackageKey(
+                        com.drivebridge.launcher.apps.AppCatalog.keys(catalog), "com.google.android.apps.bard",
+                        preferred == null ? null : preferred.flattenToString());
+                long approvedCount = catalog.stream().filter(entry ->
+                        "com.google.android.apps.bard".equals(entry.component.getPackageName())).count();
+                report = "\nDriveBridge approved entries: " + approvedCount +
+                        "\nDriveBridge Home shortcut: " + (approvedKey != null ? approvedKey :
+                            approvedCount > 1 ? "ambiguous; choose in the app drawer" : "unavailable");
+            } catch (RuntimeException error) {
+                report = "\nDriveBridge catalog: check failed";
+            }
+            final String result = report;
+            runOnUiThread(() -> {
+                if (!isDestroyed() && generation == readinessGeneration) readiness.setText(base + result);
+            });
+        });
         openGemini.setEnabled(launchable && !waiting);
         geminiSettings.setEnabled(installed("com.google.android.apps.bard") && !waiting);
         googleSettings.setEnabled(installed("com.google.android.googlequicksearchbox") && !waiting);
