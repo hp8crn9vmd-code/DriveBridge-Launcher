@@ -145,7 +145,16 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             });
             if (failure.get() != null) throw new IllegalStateException("Secondary host setup failed", failure.get());
             FrameLayout slot = slotRef.get();
-            int[] baseline = sampleFrame(reader, 5000);
+            int[] baseline = null;
+            long baselineDeadline = android.os.SystemClock.elapsedRealtime() + 5000;
+            while (android.os.SystemClock.elapsedRealtime() < baselineDeadline) {
+                int[] candidate = sampleFrame(reader, 300);
+                if (candidate == null) continue;
+                int solid = 0;
+                for (int pixel : candidate) if (pixel == 0x111d2b) solid++;
+                if (solid >= candidate.length * 9 / 10) { baseline = candidate; break; }
+            }
+            require(baseline != null, "No clean secondary display baseline");
             runOnMainSync(() -> {
                 GeminiWidgetHost host = new GeminiWidgetHost(current, slot);
                 renderer.set(host);
