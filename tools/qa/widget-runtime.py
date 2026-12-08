@@ -24,17 +24,51 @@ def shell(*args):
 
 
 def tree():
+    shell("rm", "-f", "/sdcard/db-widget-ui.xml")
     shell("uiautomator", "dump", "/sdcard/db-widget-ui.xml")
     xml = adb("exec-out", "cat", "/sdcard/db-widget-ui.xml").stdout
     return ET.fromstring(xml)
 
 
-def find(label, *, desc=False, wait=15):
+def immersive_button(nodes):
+    # Match the observed API 36 SystemUI resource IDs, never arbitrary dialogs.
+    system = "com.android.systemui"
+    title = [n for n in nodes if n.get("package") == system
+             and n.get("resource-id") == system + ":id/immersive_cling_title"]
+    if not title:
+        return None
+    buttons = [n for n in nodes if n.get("package") == system
+               and n.get("resource-id") == system + ":id/ok"
+               and n.get("clickable") == "true" and n.get("enabled") == "true"]
+    if len(title) != 1 or len(buttons) != 1:
+        raise AssertionError("Immersive education has ambiguous controls")
+    coords = list(map(int, re.findall(r"\d+", buttons[0].get("bounds", ""))))
+    if len(coords) != 4 or coords[2] <= coords[0] or coords[3] <= coords[1]:
+        raise AssertionError("Immersive education button is not visible")
+    return coords
+
+
+def dismiss_education(nodes):
+    bounds = immersive_button(nodes)
+    if bounds is None:
+        return False
+    x, y = point(bounds)
+    print("Dismiss exact SystemUI immersive education", flush=True)
+    shell("input", "tap", str(x), str(y))
+    time.sleep(.75)
+    return True
+
+
+def find(label, *, desc=False, wait=25):
     key = "content-desc" if desc else "text"
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         try:
-            nodes = [n for n in tree().iter("node") if n.get(key, "").casefold() == label.casefold()
+            visible = list(tree().iter("node"))
+            if dismiss_education(visible):
+                continue
+            nodes = [n for n in visible if n.get("package") == PKG
+                     and n.get(key, "").casefold() == label.casefold()
                      and n.get("enabled") == "true"]
             if nodes:
                 if len(nodes) != 1:
@@ -106,28 +140,9 @@ def mark(name):
 def open_launcher():
     response=shell("am","start","-W","-n",PKG+"/.LauncherActivity")
     assert "Status: ok" in response, response
-    # Clean emulators may present the one-time immersive-mode education.
-    # Dismiss only the exact Android SystemUI control, not arbitrary dialogs.
-    deadline=time.monotonic()+20
-    while time.monotonic()<deadline:
-        try:
-            nodes=list(tree().iter("node"))
-            hint=any(n.get("package")=="com.android.systemui" and n.get("text")=="Viewing full screen" for n in nodes)
-            if hint:
-                buttons=[n for n in nodes if n.get("package")=="com.android.systemui" and n.get("text")=="Got it"]
-                if len(buttons)==1:
-                    b=list(map(int,re.findall(r"\d+",buttons[0].get("bounds",""))))
-                    if len(b)==4:
-                        x,y=point(b)
-                        shell("input","tap",str(x),str(y))
-                        time.sleep(.5)
-                        continue
-            if any(n.get("package")==PKG and n.get("text")=="Edit workspace" and n.get("enabled")=="true" for n in nodes):
-                return
-        except (ET.ParseError,subprocess.SubprocessError):
-            pass
-        time.sleep(.5)
-    raise AssertionError("Launcher did not become interactive after system education")
+    # The education overlay can appear after the first successful launcher lookup,
+    # so every subsequent selector also handles that exact SystemUI overlay.
+    find("Edit workspace", wait=35)
 
 
 def open_editor():
