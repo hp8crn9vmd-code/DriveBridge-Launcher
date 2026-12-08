@@ -164,6 +164,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             resetInterruptedSplit = state.getBoolean("split_interrupted");
         }
         buildViews();
+        host.setEndpointLostListener(() -> {
+            if (!started || host.connected()) return;
+            refreshGeminiWidget();
+        });
         connection = session = host.attach(ProfileSession.from(getIntent()));
         desiredEdge = host.canEdgeWorkspace() ? prefs.dockEdge() : -1;
         if (!host.canSplit()) { splitRequested = false; second = null; resetInterruptedSplit = false; }
