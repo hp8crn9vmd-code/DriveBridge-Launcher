@@ -26,4 +26,7 @@ for cycle in 1 2 3; do
   grep -Fxq "INSTRUMENTATION_RESULT: cycle_${cycle}_wakeRetained=true" "$report"
   grep -Eq "^INSTRUMENTATION_RESULT: cycle_${cycle}_changedSamples=([1-9][0-9]+)$" "$report"
 done
+# Click routing is a separate observation, never inferred from rendering success.
+grep -Eq '^INSTRUMENTATION_RESULT: searchTouchOutcome=(UNAVAILABLE_UNAMBIGUOUS_SEARCH_TARGET|TOUCH_NOT_CONFIRMED|SECONDARY_ACTIVITY_OBSERVED|PRIMARY_ACTIVITY_OBSERVED|TOUCH_RECEIVED_DESTINATION_UNCONFIRMED|OBSERVATION_ERROR)[[:space:]]*
+ "$report"
 ! grep -Eq '^INSTRUMENTATION_(RESULT: (error|shortMsg)=|FAILED|ABORTED)' "$report"
