@@ -21,7 +21,7 @@ public final class GeminiWidgetSetupActivity extends Activity {
     private AppWidgetManager manager;
     private SharedPreferences state;
     private TextView status, readiness;
-    private Button openGemini, geminiSettings;
+    private Button openGemini, geminiSettings, googleSettings;
     private Button select, remove;
     private boolean waiting;
     @Override protected void onCreate(Bundle saved) {
@@ -46,12 +46,13 @@ public final class GeminiWidgetSetupActivity extends Activity {
             if (intent != null) try { startActivity(intent); }
             catch (RuntimeException error) { readiness.setText("Gemini launch unavailable."); }
         });
-        geminiSettings.setOnClickListener(v -> {
-            try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.parse("package:com.google.android.apps.bard"))); }
-            catch (RuntimeException error) { readiness.setText("Gemini system settings unavailable."); }
-        });
-        root.addView(readiness); root.addView(openGemini); root.addView(geminiSettings);
+        geminiSettings.setOnClickListener(v -> openAppSettings("com.google.android.apps.bard"));
+        googleSettings = new Button(this); googleSettings.setText("Google app permissions and notifications");
+        googleSettings.setOnClickListener(v -> openAppSettings("com.google.android.googlequicksearchbox"));
+        root.addView(readiness); root.addView(openGemini); root.addView(geminiSettings); root.addView(googleSettings);
+        TextView liveHelp = new TextView(this);
+        liveHelp.setText("For Live: enable Google notifications and Gemini on lock screen in Gemini's own settings. Start Live while the phone is unlocked. An existing Live chat may continue after locking; a held or ended chat requires unlocking. Test phone panel OFF separately from secure lock. DriveBridge does not change these settings.");
+        root.addView(liveHelp);
         root.addView(status); root.addView(select); root.addView(remove);
         select.setOnClickListener(v -> choose());
         remove.setOnClickListener(v -> {
@@ -59,7 +60,9 @@ public final class GeminiWidgetSetupActivity extends Activity {
             if (state.edit().remove(GeminiWidgetHost.ACTIVE).remove(GeminiWidgetHost.ACTIVE_PROVIDER).commit()) delete(old);
             refresh();
         });
-        setContentView(root);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
         refresh();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -68,6 +71,15 @@ public final class GeminiWidgetSetupActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refresh();
+    }
+    private void openAppSettings(String pkg) {
+        try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", pkg, null))); }
+        catch (RuntimeException error) { readiness.setText("App system settings unavailable: " + pkg); }
+    }
+    private boolean installed(String pkg) {
+        try { getPackageManager().getApplicationInfo(pkg, 0); return true; }
+        catch (android.content.pm.PackageManager.NameNotFoundException missing) { return false; }
     }
     private String microphoneState(String pkg) {
         try {
@@ -86,12 +98,13 @@ public final class GeminiWidgetSetupActivity extends Activity {
                 "\nGoogle app microphone permission: " + microphoneState("com.google.android.googlequicksearchbox") +
                 "\nThese are Android package checks only. Live, audio routing and screen-off operation require a real session.");
         openGemini.setEnabled(launchable && !waiting);
-        geminiSettings.setEnabled(launchable && !waiting);
+        geminiSettings.setEnabled(installed("com.google.android.apps.bard") && !waiting);
+        googleSettings.setEnabled(installed("com.google.android.googlequicksearchbox") && !waiting);
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE));
         int id = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
         status.setText(GeminiWidgetHost.supported(info) && NativeWidgetBindingPolicy.sameBinding(id, id,
                 info.provider.flattenToString(), state.getString(GeminiWidgetHost.ACTIVE_PROVIDER, null))
-            ? "Bound Google widget: " + info.loadLabel(getPackageManager()) + ". Reopen DriveBridge Home to display it."
+            ? "Bound Google widget: " + info.loadLabel(getPackageManager()) + " | " + info.provider.flattenToString() + ". Display requires a connected DriveBridge Home."
             : "No Google widget bound. Install Gemini and choose its actual widget below. Google may require phone setup.");
         select.setEnabled(!waiting); remove.setEnabled(!waiting && state.contains(GeminiWidgetHost.ACTIVE));
     }
@@ -100,8 +113,8 @@ public final class GeminiWidgetSetupActivity extends Activity {
         for (AppWidgetProviderInfo info : manager.getInstalledProviders())
             if (GeminiWidgetHost.supported(info)) providers.add(info);
         if (providers.isEmpty()) { status.setText("No compatible Google widget provider found on this phone."); return; }
-        String[] labels = providers.stream().map(i -> i.loadLabel(getPackageManager()) + " — " + i.provider.getPackageName()).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("Select Gemini from Google's installed widgets")
+        String[] labels = providers.stream().map(i -> i.loadLabel(getPackageManager()) + " — " + i.provider.flattenToString()).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Select an installed Google widget (verify Gemini identity)")
             .setItems(labels, (d, index) -> begin(providers.get(index)))
             .setNegativeButton(android.R.string.cancel, null).show();
     }
