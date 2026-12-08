@@ -20,7 +20,8 @@ public final class GeminiWidgetSetupActivity extends Activity {
     private AppWidgetHost host;
     private AppWidgetManager manager;
     private SharedPreferences state;
-    private TextView status;
+    private TextView status, readiness;
+    private Button openGemini, geminiSettings;
     private Button select, remove;
     private boolean waiting;
     @Override protected void onCreate(Bundle saved) {
@@ -37,6 +38,20 @@ public final class GeminiWidgetSetupActivity extends Activity {
         status = new TextView(this);
         select = new Button(this); select.setText("Choose native Google widget");
         remove = new Button(this); remove.setText("Remove widget");
+        readiness = new TextView(this);
+        openGemini = new Button(this); openGemini.setText("Open installed Gemini for initial setup");
+        geminiSettings = new Button(this); geminiSettings.setText("Gemini app permissions");
+        openGemini.setOnClickListener(v -> {
+            Intent intent = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
+            if (intent != null) try { startActivity(intent); }
+            catch (RuntimeException error) { readiness.setText("Gemini launch unavailable."); }
+        });
+        geminiSettings.setOnClickListener(v -> {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:com.google.android.apps.bard"))); }
+            catch (RuntimeException error) { readiness.setText("Gemini system settings unavailable."); }
+        });
+        root.addView(readiness); root.addView(openGemini); root.addView(geminiSettings);
         root.addView(status); root.addView(select); root.addView(remove);
         select.setOnClickListener(v -> choose());
         remove.setOnClickListener(v -> {
@@ -50,7 +65,28 @@ public final class GeminiWidgetSetupActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putBoolean("waiting", waiting); super.onSaveInstanceState(out);
     }
+    @Override protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+    private String microphoneState(String pkg) {
+        try {
+            getPackageManager().getApplicationInfo(pkg, 0);
+            return getPackageManager().checkPermission(android.Manifest.permission.RECORD_AUDIO, pkg)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED ? "granted" : "not granted";
+        } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            return "not installed or not visible";
+        }
+    }
     private void refresh() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
+        boolean launchable = launch != null;
+        readiness.setText("Gemini app entry: " + (launchable ? "available" : "unavailable") +
+                "\nGemini microphone permission: " + microphoneState("com.google.android.apps.bard") +
+                "\nGoogle app microphone permission: " + microphoneState("com.google.android.googlequicksearchbox") +
+                "\nThese are Android package checks only. Live, audio routing and screen-off operation require a real session.");
+        openGemini.setEnabled(launchable && !waiting);
+        geminiSettings.setEnabled(launchable && !waiting);
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE));
         int id = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
         status.setText(GeminiWidgetHost.supported(info) && NativeWidgetBindingPolicy.sameBinding(id, id,
