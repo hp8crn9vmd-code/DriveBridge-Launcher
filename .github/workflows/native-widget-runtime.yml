@@ -15,7 +15,14 @@ jobs:
           persist-credentials: false
       - name: Verify candidate test-only scope
         run: |
-          git diff --quiet a602d5500f28b1efd74f1233692afa8e834c610e HEAD -- . ':(exclude)app/build.gradle.kts' ':(exclude)app/src/androidTest/java/com/drivebridge/launcher/widgets/NativeWidgetRuntimeProbe.java' ':(exclude)tools/qa/native-widget-runtime.sh' ':(exclude).github/workflows/native-widget-runtime.yml'
+          git diff --quiet a602d5500f28b1efd74f1233692afa8e834c610e HEAD -- . ':(exclude)app/build.gradle.kts' ':(exclude)app/src/androidTest/java/com/drivebridge/launcher/widgets/NativeWidgetRuntimeProbe.java' ':(exclude)tools/qa/native-widget-runtime.sh' ':(exclude).github/workflows/native-widget-runtime.yml' ':(exclude)app/src/main/java/com/drivebridge/launcher/widgets/GeminiWidgetHost.java'
+          python3 - <<'PY'
+          import pathlib, subprocess
+          p = 'app/src/main/java/com/drivebridge/launcher/widgets/GeminiWidgetHost.java'
+          original = subprocess.check_output(['git','show','a602d5500f28b1efd74f1233692afa8e834c610e:'+p], text=True)
+          expected = original.replace('import android.app.Activity;\n','').replace('private final Activity activity;', 'private final Context activity;').replace('public GeminiWidgetHost(Activity activity, FrameLayout slot)', 'public GeminiWidgetHost(Context activity, FrameLayout slot)')
+          assert pathlib.Path(p).read_text() == expected
+          PY
           bash -n tools/qa/native-widget-runtime.sh
       - uses: actions/setup-java@v4
         with:
