@@ -22,6 +22,7 @@ public final class HomePage extends ScrollView {
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
     private final GridLayout grid;
+    private final android.widget.FrameLayout geminiSlot;
     private final IconCache icons;
     private final Consumer<AppEntry> open;
     private List<AppEntry> shown = List.of();
@@ -60,6 +61,12 @@ public final class HomePage extends ScrollView {
         navigation.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
 
+        geminiSlot = new android.widget.FrameLayout(context);
+        geminiSlot.setVisibility(GONE);
+        LinearLayout.LayoutParams widgetParams = new LinearLayout.LayoutParams(-1, Ui.dp(context, 112));
+        widgetParams.topMargin = Ui.dp(context, 12);
+        content.addView(geminiSlot, widgetParams);
+
         TextView favoritesTitle = Ui.text(context, context.getString(R.string.home_favorites), 12, true, R.color.text_muted);
         favoritesTitle.setLetterSpacing(0.08f);
         favoritesTitle.setPadding(Ui.dp(context, 4), Ui.dp(context, 24), 0, Ui.dp(context, 10));
@@ -70,6 +77,8 @@ public final class HomePage extends ScrollView {
         grid = new GridLayout(context);
         content.addView(grid, new LinearLayout.LayoutParams(-1, -2));
     }
+
+    public android.widget.FrameLayout geminiSlot() { return geminiSlot; }
 
     public void setNavigation(AppEntry app) {
         if (app == null) {

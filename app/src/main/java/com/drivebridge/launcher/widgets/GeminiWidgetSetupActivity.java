@@ -1,0 +1,127 @@
+package com.drivebridge.launcher.widgets;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Phone-side consent and configuration. Never request widget binding from a locked car display. */
+public final class GeminiWidgetSetupActivity extends Activity {
+    private static final int BIND = 731, CONFIGURE = 732;
+    private AppWidgetHost host;
+    private AppWidgetManager manager;
+    private SharedPreferences state;
+    private TextView status;
+    private Button select, remove;
+    private boolean waiting;
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        host = new AppWidgetHost(this, GeminiWidgetHost.HOST_ID);
+        manager = AppWidgetManager.getInstance(this);
+        state = GeminiWidgetHost.state(this);
+        // Recover a pending permission/configuration result after Activity recreation.
+        waiting = saved != null && saved.getBoolean("waiting");
+        if (!waiting) cancelPending();
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(24, 24, 24, 24);
+        status = new TextView(this);
+        select = new Button(this); select.setText("Choose native Google widget");
+        remove = new Button(this); remove.setText("Remove widget");
+        root.addView(status); root.addView(select); root.addView(remove);
+        select.setOnClickListener(v -> choose());
+        remove.setOnClickListener(v -> {
+            int old = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
+            if (state.edit().remove(GeminiWidgetHost.ACTIVE).commit()) delete(old);
+            refresh();
+        });
+        setContentView(root);
+        refresh();
+    }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putBoolean("waiting", waiting); super.onSaveInstanceState(out);
+    }
+    private void refresh() {
+        AppWidgetProviderInfo info = manager.getAppWidgetInfo(state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE));
+        status.setText(GeminiWidgetHost.supported(info)
+            ? "Bound Google widget: " + info.loadLabel(getPackageManager()) + ". Reopen DriveBridge Home to display it."
+            : "No Google widget bound. Install Gemini and choose its actual widget below. Google may require phone setup.");
+        select.setEnabled(!waiting); remove.setEnabled(!waiting && state.contains(GeminiWidgetHost.ACTIVE));
+    }
+    private void choose() {
+        List<AppWidgetProviderInfo> providers = new ArrayList<>();
+        for (AppWidgetProviderInfo info : manager.getInstalledProviders())
+            if (GeminiWidgetHost.supported(info)) providers.add(info);
+        if (providers.isEmpty()) { status.setText("No compatible Google widget provider found on this phone."); return; }
+        String[] labels = providers.stream().map(i -> i.loadLabel(getPackageManager()) + " — " + i.provider.getPackageName()).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Select Gemini from Google's installed widgets")
+            .setItems(labels, (d, index) -> begin(providers.get(index)))
+            .setNegativeButton(android.R.string.cancel, null).show();
+    }
+    private void begin(AppWidgetProviderInfo info) {
+        if (waiting || !GeminiWidgetHost.supported(info)) return;
+        int id = host.allocateAppWidgetId();
+        if (!state.edit().putInt(GeminiWidgetHost.PENDING, id).putString(GeminiWidgetHost.PROVIDER, info.provider.flattenToString())
+                .putInt(GeminiWidgetHost.STAGE, BIND).commit()) { delete(id); return; }
+        waiting = true; refresh();
+        try {
+            if (manager.bindAppWidgetIdIfAllowed(id, info.provider)) configure(id);
+            else startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), BIND);
+        } catch (RuntimeException error) { cancelPending(); refresh(); status.setText("Widget binding unavailable."); }
+    }
+    private boolean valid(int id) {
+        AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
+        ComponentName expected = ComponentName.unflattenFromString(state.getString(GeminiWidgetHost.PROVIDER, ""));
+        return GeminiWidgetHost.supported(info) && info.provider.equals(expected);
+    }
+    private void configure(int id) {
+        if (!valid(id)) { cancelPending(); refresh(); return; }
+        AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
+        if (info.configure == null) { commit(id); return; }
+        if (!state.edit().putInt(GeminiWidgetHost.STAGE, CONFIGURE).commit()) { cancelPending(); refresh(); return; }
+        try { host.startAppWidgetConfigureActivityForResult(this, id, 0, CONFIGURE, null); }
+        catch (RuntimeException error) { cancelPending(); refresh(); status.setText("Provider configuration unavailable."); }
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != BIND && request != CONFIGURE) return;
+        int id = state.getInt(GeminiWidgetHost.PENDING, GeminiWidgetHost.NONE);
+        if (!waiting || state.getInt(GeminiWidgetHost.STAGE, 0) != request || id == GeminiWidgetHost.NONE) return;
+        if (result != RESULT_OK || (data != null && data.hasExtra(AppWidgetManager.EXTRA_APPWIDGET_ID)
+                && data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, GeminiWidgetHost.NONE) != id) || !valid(id)) {
+            cancelPending(); refresh(); return;
+        }
+        if (request == BIND) configure(id); else commit(id);
+    }
+    private void commit(int id) {
+        if (!valid(id)) { cancelPending(); refresh(); return; }
+        int old = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
+        if (state.edit().putInt(GeminiWidgetHost.ACTIVE, id).remove(GeminiWidgetHost.PENDING)
+                .remove(GeminiWidgetHost.PROVIDER).remove(GeminiWidgetHost.STAGE).commit()) {
+            if (old != id) delete(old);
+            waiting = false;
+        } else cancelPending();
+        refresh();
+    }
+    private void cancelPending() {
+        int id = state.getInt(GeminiWidgetHost.PENDING, GeminiWidgetHost.NONE);
+        if (id != state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE)) delete(id);
+        state.edit().remove(GeminiWidgetHost.PENDING).remove(GeminiWidgetHost.PROVIDER).remove(GeminiWidgetHost.STAGE).commit();
+        waiting = false;
+    }
+    private void delete(int id) {
+        if (id != GeminiWidgetHost.NONE) try { host.deleteAppWidgetId(id); } catch (RuntimeException ignored) { }
+    }
+}

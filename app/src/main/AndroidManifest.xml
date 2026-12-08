@@ -7,6 +7,8 @@
 
     <!-- The app drawer lists launchable apps only. QUERY_ALL_PACKAGES is not needed. -->
     <queries>
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.google.android.googlequicksearchbox" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -43,6 +45,8 @@
             <meta-data android:name="com.headswap.desk.component.UPDATE_PAGE"
                 android:value="https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/releases" />
         </activity>
+
+        <activity android:name=".widgets.GeminiWidgetSetupActivity" android:exported="false" />
 
         <!-- Phone entry: settings only. The car desktop is opened by HeadSwap Desktop. -->
         <activity

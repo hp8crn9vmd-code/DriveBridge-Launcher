@@ -1,0 +1,83 @@
+package com.drivebridge.launcher.widgets;
+
+import android.app.Activity;
+import android.appwidget.AppWidgetHost;
+import android.appwidget.AppWidgetHostView;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import java.util.Set;
+
+/** Renders only the actual user-bound Google RemoteViews; never reimplements Gemini. */
+public final class GeminiWidgetHost {
+    static final int HOST_ID = 7319;
+    static final String ACTIVE = "active_widget";
+    static final String PENDING = "pending_widget";
+    static final String PROVIDER = "pending_provider";
+    static final String STAGE = "pending_stage";
+    static final int NONE = AppWidgetManager.INVALID_APPWIDGET_ID;
+    private static final Set<String> GOOGLE_PACKAGES = Set.of(
+            "com.google.android.apps.bard", "com.google.android.googlequicksearchbox");
+    static SharedPreferences state(Context c) { return c.getSharedPreferences("native_gemini_widget", Context.MODE_PRIVATE); }
+    static boolean supported(AppWidgetProviderInfo info) {
+        return info != null && info.provider != null && GOOGLE_PACKAGES.contains(info.provider.getPackageName());
+    }
+    private final Activity activity;
+    private final FrameLayout slot;
+    private final AppWidgetHost host;
+    private final AppWidgetManager manager;
+    private int displayed = NONE;
+    private boolean listening;
+    public GeminiWidgetHost(Activity activity, FrameLayout slot) {
+        this.activity = activity; this.slot = slot;
+        host = new AppWidgetHost(activity, HOST_ID);
+        manager = AppWidgetManager.getInstance(activity);
+    }
+    public void show() {
+        int id = state(activity).getInt(ACTIVE, NONE);
+        if (id == NONE) { stop(); return; }
+        try {
+            AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
+            if (!supported(info)) { stop(); unavailable(); return; }
+            if (listening && displayed == id) return;
+            stop();
+            AppWidgetHostView view = host.createView(activity, id, info);
+            view.setAppWidget(id, info);
+            slot.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            slot.setVisibility(View.VISIBLE);
+            displayed = id;
+            host.startListening();
+            listening = true;
+            slot.post(() -> {
+                if (!listening || displayed != id) return;
+                float density = activity.getResources().getDisplayMetrics().density;
+                int width = Math.round(slot.getWidth() / density);
+                int height = Math.round(slot.getHeight() / density);
+                if (width > 0 && height > 0) {
+                    try { view.updateAppWidgetSize(null, width, height, width, height); }
+                    catch (RuntimeException ignored) { /* Preserve provider view on unsupported size update. */ }
+                }
+            });
+        } catch (RuntimeException error) { stop(); unavailable(); }
+    }
+    private void unavailable() {
+        TextView message = new TextView(activity);
+        message.setText("Native widget unavailable. Review widget setup on the phone.");
+        slot.addView(message);
+        slot.setVisibility(View.VISIBLE);
+    }
+    public void stop() {
+        if (listening) {
+            try { host.stopListening(); } catch (RuntimeException ignored) { }
+        }
+        listening = false;
+        displayed = NONE;
+        host.clearViews();
+        slot.removeAllViews();
+        slot.setVisibility(View.GONE);
+    }
+}

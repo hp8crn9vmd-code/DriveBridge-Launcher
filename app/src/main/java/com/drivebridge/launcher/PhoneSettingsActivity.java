@@ -48,6 +48,11 @@ public final class PhoneSettingsActivity extends Activity {
         int pad = Ui.dp(this, 20);
         intro.setPadding(pad, pad, pad, 0);
         root.addView(intro);
+        android.widget.Button widget = new android.widget.Button(this);
+        widget.setText("Native Gemini widget");
+        widget.setOnClickListener(v -> startActivity(new android.content.Intent(this,
+                com.drivebridge.launcher.widgets.GeminiWidgetSetupActivity.class)));
+        root.addView(widget);
 
         panel = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() { return null; }

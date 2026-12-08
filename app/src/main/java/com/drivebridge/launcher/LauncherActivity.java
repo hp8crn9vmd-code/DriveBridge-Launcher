@@ -78,6 +78,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private FrameLayout mainArea;
     private SidePanel side;
     private HomePage home;
+    private com.drivebridge.launcher.widgets.GeminiWidgetHost geminiWidget;
     private AppDrawer drawer;
     private SettingsPanel settings;
     private DockBar dock;
@@ -178,7 +179,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         ready = false;
         refreshSplitControl();
         autoLaunch.arm(connection, prefs.autoMap(), prefs.navigationApp() != null);
-        if (started) startSession();
+        if (started) { startSession(); refreshGeminiWidget(); }
     }
 
     @Override protected void onStart() {
@@ -192,12 +193,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         registerReceiver(clockTick, new IntentFilter(Intent.ACTION_TIME_TICK));
         updateClock();
         startSession();
+        refreshGeminiWidget();
         refreshWeather();
     }
 
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        refreshGeminiWidget();
         maybeAutoLaunch();
     }
 
@@ -228,6 +231,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         session = host.invalidate();
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(clockTick); } catch (IllegalArgumentException notRegistered) { }
+        if (geminiWidget != null) geminiWidget.stop();
         super.onStop();
     }
 
@@ -238,6 +242,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         icons.shutdown();
         background.shutdownNow();
         super.onDestroy();
+    }
+
+    private void refreshGeminiWidget() {
+        if (geminiWidget == null) return;
+        Display display = getDisplay();
+        if (started && host.connected() && display != null && display.getDisplayId() != Display.DEFAULT_DISPLAY)
+            geminiWidget.show();
+        else geminiWidget.stop();
     }
 
     private void startSession() {
@@ -273,6 +285,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         side = new SidePanel(this, command -> host.media(command, ok -> main.postDelayed(mediaPoll, 300)));
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open);
+        geminiWidget = new com.drivebridge.launcher.widgets.GeminiWidgetHost(this, home.geminiSlot());
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         settings = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() {
