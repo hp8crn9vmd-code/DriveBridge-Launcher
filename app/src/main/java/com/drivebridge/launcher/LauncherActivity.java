@@ -256,6 +256,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         session = host.invalidate();
         final int run = session;
         appsLoaded = false;
+        home.setGeminiApp(null);
         if (splitRequested) {
             lastObservation = 0L;
             verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
@@ -536,6 +537,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void setApps(List<AppEntry> loaded) {
         apps = loaded;
         appsLoaded = true;
+        // Use the same approved catalog and host launch path as every other app.
+        // Do not substitute a Google Search activity or an undocumented Live intent.
+        Intent gemini = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
+        ComponentName geminiComponent = gemini == null ? null : gemini.getComponent();
+        home.setGeminiApp(geminiComponent == null ? null : AppCatalog.find(loaded, geminiComponent.flattenToString()));
         Favorites favorites = prefs.favorites();
         if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
         drawer.setApps(loaded, app -> prefs.favorites().contains(app.key));

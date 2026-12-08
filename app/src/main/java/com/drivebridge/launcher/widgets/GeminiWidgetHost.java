@@ -36,6 +36,9 @@ public final class GeminiWidgetHost {
     private final AppWidgetManager manager;
     private int displayed = NONE;
     private boolean listening;
+    private AppWidgetHostView activeView;
+    private int lastWidth, lastHeight;
+    private final View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> updateSize();
     public GeminiWidgetHost(Activity activity, FrameLayout slot) {
         this.activity = activity; this.slot = slot;
         host = new LocalHost(activity);
@@ -54,19 +57,23 @@ public final class GeminiWidgetHost {
             slot.addView(view, new FrameLayout.LayoutParams(-1, -1));
             slot.setVisibility(View.VISIBLE);
             displayed = id;
+            activeView = view;
             host.startListening();
             listening = true;
-            slot.post(() -> {
-                if (!listening || displayed != id) return;
-                float density = activity.getResources().getDisplayMetrics().density;
-                int width = Math.round(slot.getWidth() / density);
-                int height = Math.round(slot.getHeight() / density);
-                if (width > 0 && height > 0) {
-                    try { view.updateAppWidgetSize(null, width, height, width, height); }
-                    catch (RuntimeException ignored) { /* Preserve provider view on unsupported size update. */ }
-                }
-            });
+            slot.addOnLayoutChangeListener(resize);
+            slot.post(this::updateSize);
         } catch (RuntimeException error) { stop(); unavailable(); }
+    }
+    private void updateSize() {
+        AppWidgetHostView view = activeView;
+        if (!listening || view == null) return;
+        float density = activity.getResources().getDisplayMetrics().density;
+        int width = Math.round(slot.getWidth() / density);
+        int height = Math.round(slot.getHeight() / density);
+        if (width <= 0 || height <= 0 || (width == lastWidth && height == lastHeight)) return;
+        lastWidth = width; lastHeight = height;
+        try { view.updateAppWidgetSize(null, width, height, width, height); }
+        catch (RuntimeException ignored) { /* Keep the provider view, do not invent an alternative. */ }
     }
     private void unavailable() {
         TextView message = new TextView(activity);
@@ -79,6 +86,9 @@ public final class GeminiWidgetHost {
             try { host.stopListening(); } catch (RuntimeException ignored) { }
         }
         listening = false;
+        activeView = null;
+        lastWidth = lastHeight = 0;
+        slot.removeOnLayoutChangeListener(resize);
         displayed = NONE;
         host.releaseViews();
         slot.removeAllViews();

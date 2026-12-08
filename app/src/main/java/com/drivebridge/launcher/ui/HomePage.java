@@ -22,7 +22,7 @@ public final class HomePage extends ScrollView {
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
     private final GridLayout grid;
-    private final android.widget.FrameLayout geminiSlot;
+    private final android.widget.FrameLayout geminiSlot, geminiAppSlot;
     private final IconCache icons;
     private final Consumer<AppEntry> open;
     private List<AppEntry> shown = List.of();
@@ -61,6 +61,12 @@ public final class HomePage extends ScrollView {
         navigation.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
 
+        geminiAppSlot = new android.widget.FrameLayout(context);
+        geminiAppSlot.setVisibility(GONE);
+        LinearLayout.LayoutParams appParams = new LinearLayout.LayoutParams(-1, -2);
+        appParams.topMargin = Ui.dp(context, 12);
+        content.addView(geminiAppSlot, appParams);
+
         geminiSlot = new android.widget.FrameLayout(context);
         geminiSlot.setVisibility(GONE);
         LinearLayout.LayoutParams widgetParams = new LinearLayout.LayoutParams(-1, Ui.dp(context, 112));
@@ -79,6 +85,16 @@ public final class HomePage extends ScrollView {
     }
 
     public android.widget.FrameLayout geminiSlot() { return geminiSlot; }
+
+    /** Separate real app entry; this is not a replacement for the provider's native widget. */
+    public void setGeminiApp(AppEntry app) {
+        geminiAppSlot.removeAllViews();
+        geminiAppSlot.setVisibility(app == null ? GONE : VISIBLE);
+        if (app == null) return;
+        AppTile tile = new AppTile(getContext(), icons, app, 48);
+        tile.setOnClickListener(v -> open.accept(app));
+        geminiAppSlot.addView(tile, new android.widget.FrameLayout.LayoutParams(-2, -2));
+    }
 
     public void setNavigation(AppEntry app) {
         if (app == null) {
