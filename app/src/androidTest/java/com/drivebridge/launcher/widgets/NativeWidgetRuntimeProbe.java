@@ -332,6 +332,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
                 result.putInt("providerVisibleControlCount", inventory.size());
                 for (int i = 0; i < Math.min(24, inventory.size()); i++)
                     result.putString("providerControl_" + i, inventory.get(i));
+                result.putString("searchTargetResource", "googleapp_search_widget_ghost_text_search");
                 result.putInt("searchActionCandidates", matches.size());
                 if (matches.size() == 1) target.set(matches.get(0));
             });
@@ -383,10 +384,13 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
     }
     private static void collectSearchTargets(View view, String pkg, java.util.List<android.graphics.Rect> matches) {
         if (!view.isShown() || !view.isEnabled()) return;
-        CharSequence desc = view.getContentDescription();
-        if (view.isClickable() && desc != null && "Search".contentEquals(desc) && view.getId() != View.NO_ID) {
+        // Exact resource observed on the real Google Search provider in run 48109760479.
+        // Do not guess coordinates, click unrelated controls or invoke private intents.
+        if (view.isClickable() && view.getId() != View.NO_ID) {
             try {
-                if (pkg.equals(view.getResources().getResourcePackageName(view.getId()))) {
+                if (pkg.equals(view.getResources().getResourcePackageName(view.getId())) &&
+                        "googleapp_search_widget_ghost_text_search".equals(
+                                view.getResources().getResourceEntryName(view.getId()))) {
                     int[] xy = new int[2];
                     android.graphics.Rect visible = new android.graphics.Rect();
                     view.getLocationOnScreen(xy);
