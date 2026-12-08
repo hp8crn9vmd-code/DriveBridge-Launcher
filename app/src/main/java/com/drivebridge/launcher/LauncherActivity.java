@@ -98,6 +98,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private ComponentName second;
     private boolean splitRequested, splitPending, splitConfirmed;
     private boolean appsLoaded, restoreEligible, resetInterruptedSplit;
+    private int catalogGeneration;
+    private boolean packageReceiverRegistered;
+    private final Runnable packageRefresh = this::refreshAppCatalog;
     private long verificationDeadline, lastResumeWrite, lastObservation;
     private final Runnable splitPoll = this::readSplitStatus;
     private int splitOperation;
@@ -118,6 +121,32 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
     };
+
+    private final BroadcastReceiver geminiPackages = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!started || intent == null || intent.getData() == null) return;
+            String pkg = intent.getData().getSchemeSpecificPart();
+            if (!"com.google.android.apps.bard".equals(pkg) &&
+                    !"com.google.android.googlequicksearchbox".equals(pkg)) return;
+            if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction()) &&
+                    intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+            main.removeCallbacks(packageRefresh);
+            main.postDelayed(packageRefresh, 300L);
+        }
+    };
+
+    private void registerGeminiPackageChanges() {
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        filter.addDataScheme("package");
+        filter.addDataSchemeSpecificPart("com.google.android.apps.bard", android.os.PatternMatcher.PATTERN_LITERAL);
+        filter.addDataSchemeSpecificPart("com.google.android.googlequicksearchbox", android.os.PatternMatcher.PATTERN_LITERAL);
+        registerReceiver(geminiPackages, filter, Context.RECEIVER_NOT_EXPORTED);
+        packageReceiverRegistered = true;
+    }
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -188,6 +217,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        registerGeminiPackageChanges();
         if (geminiBinding != null) geminiBinding.registerOnSharedPreferenceChangeListener(geminiBindingChanged);
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
@@ -216,6 +246,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onStop() {
         started = false;
+        catalogGeneration++;
+        main.removeCallbacks(packageRefresh);
+        if (packageReceiverRegistered) {
+            unregisterReceiver(geminiPackages);
+            packageReceiverRegistered = false;
+        }
         workspaceTicket++;
         ready = false;
         splitOperation++;
@@ -259,7 +295,6 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void startSession() {
         session = host.invalidate();
-        final int run = session;
         appsLoaded = false;
         home.setGeminiApp(null);
         if (splitRequested) {
@@ -267,13 +302,31 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
         }
         arrange();
-        background.execute(() -> {
-            List<AppEntry> loaded = AppCatalog.load(this);
-            main.post(() -> { if (started && run == session) setApps(loaded); });
-        });
+        refreshAppCatalog();
         refreshSplitControl();
         showStatus(host.connected() ? R.string.status_connecting : R.string.status_standalone);
         layoutChanged();
+    }
+
+    /** Refresh the approved catalog without invalidating the active host session. */
+    private void refreshAppCatalog() {
+        if (!started) return;
+        final int run = session;
+        final int generation = ++catalogGeneration;
+        background.execute(() -> {
+            final List<AppEntry> loaded;
+            try { loaded = AppCatalog.load(this); }
+            catch (RuntimeException unavailable) {
+                android.util.Log.w("DriveBridgeCatalog", "Catalog refresh unavailable");
+                return;
+            }
+            main.post(() -> {
+                if (started && run == session && generation == catalogGeneration) {
+                    setApps(loaded);
+                    refreshGeminiWidget();
+                }
+            });
+        });
     }
 
     // ---------------------------------------------------------------- views
