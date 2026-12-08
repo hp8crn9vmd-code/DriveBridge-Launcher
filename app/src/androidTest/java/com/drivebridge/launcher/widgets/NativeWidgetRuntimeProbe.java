@@ -194,7 +194,35 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putBoolean("boundSecondaryHostView", true);
             result.putString("secondaryHostType", "PRESENTATION");
             result.putInt("secondaryDisplayId", displayId);
-            verifyPanelOff(dm, targetDisplay, slot, id, provider, reader, baseline, result);
+            int completedCycles = 0;
+            long totalOffMs = 0;
+            for (int cycle = 1; cycle <= 3; cycle++) {
+                verifyPanelOff(dm, targetDisplay, slot, id, provider, reader, baseline, result);
+                totalOffMs += result.getLong("panelOffObservationMs");
+                android.view.Display phone = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                long wakeDeadline = android.os.SystemClock.elapsedRealtime() + 8000;
+                while (phone.getState() != android.view.Display.STATE_ON &&
+                        android.os.SystemClock.elapsedRealtime() < wakeDeadline) android.os.SystemClock.sleep(100);
+                require(phone.getState() == android.view.Display.STATE_ON &&
+                        targetDisplay.getState() == android.view.Display.STATE_ON, "Both displays must be ON after wake");
+                java.util.concurrent.atomic.AtomicBoolean sameHost = new java.util.concurrent.atomic.AtomicBoolean();
+                runOnMainSync(() -> {
+                    if (slot.getChildCount() != 1 || !(slot.getChildAt(0) instanceof android.appwidget.AppWidgetHostView)) return;
+                    android.appwidget.AppWidgetHostView view = (android.appwidget.AppWidgetHostView) slot.getChildAt(0);
+                    sameHost.set(view.isAttachedToWindow() && view.isShown() && view.getAppWidgetId() == id &&
+                            view.getDisplay() != null && view.getDisplay().getDisplayId() == displayId &&
+                            view.getAppWidgetInfo() != null && provider.equals(view.getAppWidgetInfo().provider) &&
+                            hasProviderResource(view, provider.getPackageName()));
+                });
+                require(sameHost.get(), "Bound host identity lost after wake");
+                result.putInt("cycle_" + cycle + "_changedSamples", result.getInt("panelOffChangedSamples"));
+                result.putLong("cycle_" + cycle + "_offMs", result.getLong("panelOffObservationMs"));
+                result.putBoolean("cycle_" + cycle + "_wakeRetained", true);
+                result.putInt("completedSleepWakeCycles", ++completedCycles);
+            }
+            result.putLong("totalPanelOffObservationMs", totalOffMs);
+            require(completedCycles == 3, "Sleep/wake cycle count mismatch");
+            result.putBoolean("repeatedSleepWakeRetained", true);
             runOnMainSync(() -> {
                 renderer.get().stop();
                 require(slot.getChildCount() == 0 && slot.getVisibility() == View.GONE, "Positive host stop failed");
