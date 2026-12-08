@@ -1,0 +1,22 @@
+name: Gemini field readback parser verification
+on:
+  push:
+    branches: [feature/native-gemini-widget]
+    paths:
+      - tools/qa/gemini-field-readback.py
+      - .github/workflows/gemini-field-readback.yml
+permissions:
+  contents: read
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and verify parser
+        run: |
+          python3 -m py_compile tools/qa/gemini-field-readback.py
+          python3 tools/qa/gemini-field-readback.py --self-test
+          git hash-object tools/qa/gemini-field-readback.py
