@@ -28,10 +28,13 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         SharedPreferences state = GeminiWidgetHost.state(context);
         AppWidgetHost allocator = new AppWidgetHost(context, GeminiWidgetHost.HOST_ID);
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (!state.getAll().isEmpty() || allocator.getAppWidgetIds().length != 0) {
+            result.putString("error", "Fresh fixture required; existing widget state left intact");
+            finish(Activity.RESULT_CANCELED, result); return;
+        }
         Activity activity = null;
         int pending = GeminiWidgetHost.NONE, unbound = GeminiWidgetHost.NONE;
         try {
-            require(!state.contains(GeminiWidgetHost.ACTIVE) && !state.contains(GeminiWidgetHost.PENDING), "Fresh fixture required");
             pending = allocator.allocateAppWidgetId();
             require(pending > 0 && contains(allocator, pending), "Actual pending allocation missing");
             require(state.edit().putInt(GeminiWidgetHost.PENDING, pending)
