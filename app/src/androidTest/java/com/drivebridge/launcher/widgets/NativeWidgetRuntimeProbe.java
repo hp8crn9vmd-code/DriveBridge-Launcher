@@ -230,6 +230,12 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putInt("secondaryStateAfterSleep", secondary.getState());
             require(phone.getState() == android.view.Display.STATE_OFF, "Primary panel OFF not observed");
             require(secondary.getState() == android.view.Display.STATE_ON, "Secondary display not ON after sleep");
+            // Discard queued frames from the previous panel-on observation.
+            for (int i = 0; i < 4; i++) {
+                try (android.media.Image queued = reader.acquireLatestImage()) {
+                    if (queued == null) break;
+                }
+            }
             long start = android.os.SystemClock.elapsedRealtime();
             int observations = 0, changed = 0;
             for (int i = 0; i < 5; i++) {
@@ -250,6 +256,8 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
                 observations++;
                 android.os.SystemClock.sleep(1000);
             }
+            require(phone.getState() == android.view.Display.STATE_OFF &&
+                    secondary.getState() == android.view.Display.STATE_ON, "Panel/display state changed at final check");
             result.putInt("panelOffWidgetObservations", observations);
             result.putLong("panelOffObservationMs", android.os.SystemClock.elapsedRealtime() - start);
             result.putInt("panelOffChangedSamples", changed);
