@@ -93,7 +93,19 @@ public final class GeminiWidgetSetupActivity extends Activity {
     private void refresh() {
         Intent launch = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
         boolean launchable = launch != null;
-        readiness.setText("Gemini app entry: " + (launchable ? "available" : "unavailable") +
+        android.content.ComponentName preferred = launchable ? launch.getComponent() : null;
+        java.util.List<com.drivebridge.launcher.apps.AppEntry> catalog =
+                com.drivebridge.launcher.apps.AppCatalog.load(this);
+        String approvedKey = com.drivebridge.launcher.apps.AppCatalog.selectPackageKey(
+                com.drivebridge.launcher.apps.AppCatalog.keys(catalog), "com.google.android.apps.bard",
+                preferred == null ? null : preferred.flattenToString());
+        long approvedCount = catalog.stream().filter(entry ->
+                "com.google.android.apps.bard".equals(entry.component.getPackageName())).count();
+        readiness.setText("Gemini package: " + (installed("com.google.android.apps.bard") ? "installed" : "not installed or not visible") +
+                "\nGemini phone entry: " + (launchable ? "available" : "unavailable") +
+                "\nDriveBridge approved entries: " + approvedCount +
+                "\nDriveBridge Home shortcut: " + (approvedKey != null ? approvedKey :
+                    approvedCount > 1 ? "ambiguous; choose in the app drawer" : "unavailable") +
                 "\nGemini microphone permission: " + microphoneState("com.google.android.apps.bard") +
                 "\nGoogle app microphone permission: " + microphoneState("com.google.android.googlequicksearchbox") +
                 "\nThese are Android package checks only. Live, audio routing and screen-off operation require a real session.");
