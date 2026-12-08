@@ -38,6 +38,29 @@ public final class ProfileSession {
         return new ProfileSession(remote, (int) flags);
     }
 
+    /** Local Binder liveness only; an alive endpoint is not proof of active USB projection. */
+    public boolean isEndpointAlive() {
+        IBinder binder = remote.asBinder();
+        return binder != null && binder.isBinderAlive();
+    }
+
+    /** Register for endpoint process death; the recipient may run on a Binder thread. */
+    public boolean watchEndpointDeath(IBinder.DeathRecipient recipient) {
+        if (recipient == null) return false;
+        IBinder binder = remote.asBinder();
+        if (binder == null || !binder.isBinderAlive()) return false;
+        try { binder.linkToDeath(recipient, 0); return true; }
+        catch (RemoteException | RuntimeException unavailable) { return false; }
+    }
+
+    public void unwatchEndpointDeath(IBinder.DeathRecipient recipient) {
+        if (recipient == null) return;
+        IBinder binder = remote.asBinder();
+        if (binder == null) return;
+        try { binder.unlinkToDeath(recipient, 0); }
+        catch (RuntimeException unavailable) { /* Already disconnected. */ }
+    }
+
     public int getApiMajor() { return ProfileContract.API_MAJOR; }
 
     /** Raw mask advertised by the peer. Use supports() before exposing an operation. */
