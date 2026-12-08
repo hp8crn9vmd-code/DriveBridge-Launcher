@@ -89,7 +89,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putInt("hostLifecycleCycles", 10);
             result.putBoolean("missingBindingHidden", true);
             result.putString("scope", "Actual Android allocation, negative host lifecycle and bound Google Search secondary-display host; not Gemini");
-            positiveSecondary(context, allocator, manager, state, result);
+            positiveSecondary(current, context, allocator, manager, state, result);
         } catch (Throwable error) { result.putString("error", android.util.Log.getStackTraceString(error)); }
         finally {
             if (activity != null) { Activity ending = activity; runOnMainSync(ending::finish); }
@@ -99,7 +99,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         }
         finish(result.containsKey("error") ? Activity.RESULT_CANCELED : Activity.RESULT_OK, result);
     }
-    private void positiveSecondary(Context context, AppWidgetHost allocator, AppWidgetManager manager,
+    private void positiveSecondary(Activity owner, Context context, AppWidgetHost allocator, AppWidgetManager manager,
                                    SharedPreferences state, Bundle result) throws Exception {
         android.content.ComponentName provider = new android.content.ComponentName(
                 "com.google.android.googlequicksearchbox",
@@ -109,7 +109,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         int id = allocator.allocateAppWidgetId();
         android.media.ImageReader reader = null;
         android.hardware.display.VirtualDisplay secondary = null;
-        Activity displayActivity = null;
+        AtomicReference<android.app.Presentation> presentation = new AtomicReference<>();
         AtomicReference<GeminiWidgetHost> renderer = new AtomicReference<>();
         try {
             require(manager.bindAppWidgetIdIfAllowed(id, provider), "Emulator QA binding not allowed");
@@ -121,26 +121,30 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             reader = android.media.ImageReader.newInstance(800, 480, android.graphics.PixelFormat.RGBA_8888, 2);
             android.hardware.display.DisplayManager dm = context.getSystemService(android.hardware.display.DisplayManager.class);
             secondary = dm.createVirtualDisplay("DriveBridge QA widget", 800, 480, 160, reader.getSurface(),
-                    android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+                    android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY |
+                    android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION);
             require(secondary != null, "Secondary display creation failed");
             int displayId = secondary.getDisplay().getDisplayId();
-            android.app.ActivityOptions options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId);
-            displayActivity = startActivitySync(new Intent(context, GeminiWidgetSetupActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK), options.toBundle());
-            Activity current = displayActivity;
+            android.view.Display targetDisplay = secondary.getDisplay();
             AtomicReference<FrameLayout> slotRef = new AtomicReference<>();
             AtomicReference<Throwable> failure = new AtomicReference<>();
             runOnMainSync(() -> {
                 try {
-                    require(current.getDisplay() != null && current.getDisplay().getDisplayId() == displayId &&
-                            displayId != android.view.Display.DEFAULT_DISPLAY, "Activity not on exact secondary display");
-                    FrameLayout root = new FrameLayout(current);
+                    android.app.Presentation dialog = new android.app.Presentation(owner, targetDisplay);
+                    presentation.set(dialog);
+                    Context displayContext = dialog.getContext();
+                    require(dialog.getDisplay().getDisplayId() == displayId &&
+                            displayId != android.view.Display.DEFAULT_DISPLAY, "Presentation on wrong display");
+                    FrameLayout root = new FrameLayout(displayContext);
                     root.setBackgroundColor(android.graphics.Color.rgb(17, 29, 43));
-                    FrameLayout slot = new FrameLayout(current);
+                    FrameLayout slot = new FrameLayout(displayContext);
                     slotRef.set(slot);
                     root.addView(slot, new FrameLayout.LayoutParams(-1, -1));
-                    current.setContentView(root);
+                    dialog.setContentView(root);
                     slot.setVisibility(View.GONE);
+                    dialog.show();
+                    android.view.Window window = dialog.getWindow();
+                    if (window != null) window.setLayout(-1, -1);
                 } catch (Throwable error) { failure.set(error); }
             });
             if (failure.get() != null) throw new IllegalStateException("Secondary host setup failed", failure.get());
@@ -156,7 +160,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             }
             require(baseline != null, "No clean secondary display baseline");
             runOnMainSync(() -> {
-                GeminiWidgetHost host = new GeminiWidgetHost(current, slot);
+                GeminiWidgetHost host = new GeminiWidgetHost(presentation.get().getContext(), slot);
                 renderer.set(host);
                 host.show();
             });
@@ -188,6 +192,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             require(changed >= 10, "Insufficient secondary display pixel change");
             result.putBoolean("secondaryPixelsChanged", true);
             result.putBoolean("boundSecondaryHostView", true);
+            result.putString("secondaryHostType", "PRESENTATION");
             result.putInt("secondaryDisplayId", displayId);
             runOnMainSync(() -> {
                 renderer.get().stop();
@@ -195,10 +200,9 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             });
             result.putBoolean("boundHostStopCleared", true);
         } finally {
-            Activity ending = displayActivity;
             runOnMainSync(() -> {
                 if (renderer.get() != null) renderer.get().stop();
-                if (ending != null) ending.finish();
+                if (presentation.get() != null) presentation.get().dismiss();
             });
             state.edit().remove(GeminiWidgetHost.ACTIVE).remove(GeminiWidgetHost.ACTIVE_PROVIDER).commit();
             if (contains(allocator, id)) allocator.deleteAppWidgetId(id);
