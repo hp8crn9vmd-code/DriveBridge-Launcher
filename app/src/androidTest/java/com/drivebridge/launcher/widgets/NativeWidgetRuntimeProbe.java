@@ -259,6 +259,11 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             runOnMainSync(() -> {
                 java.util.ArrayList<android.graphics.Rect> matches = new java.util.ArrayList<>();
                 collectSearchTargets(slot, pkg, matches);
+                java.util.ArrayList<String> inventory = new java.util.ArrayList<>();
+                collectProviderControls(slot, pkg, inventory);
+                result.putInt("providerVisibleControlCount", inventory.size());
+                for (int i = 0; i < Math.min(24, inventory.size()); i++)
+                    result.putString("providerControl_" + i, inventory.get(i));
                 result.putInt("searchActionCandidates", matches.size());
                 if (matches.size() == 1) target.set(matches.get(0));
             });
@@ -287,6 +292,25 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         } catch (Exception error) {
             result.putString("searchTouchOutcome", "OBSERVATION_ERROR");
             result.putString("searchTouchErrorType", error.getClass().getSimpleName());
+        }
+    }
+    // Describe provider-owned UI structure only; never collect text or descriptions.
+    private static void collectProviderControls(View view, String pkg, java.util.List<String> inventory) {
+        if (!view.isShown()) return;
+        if (view.getId() != View.NO_ID) {
+            try {
+                if (pkg.equals(view.getResources().getResourcePackageName(view.getId()))) {
+                    String name = view.getResources().getResourceEntryName(view.getId());
+                    CharSequence desc = view.getContentDescription();
+                    inventory.add(name + "|clickable=" + view.isClickable() + "|enabled=" + view.isEnabled() +
+                            "|hasDescription=" + (desc != null && desc.length() > 0) +
+                            "|size=" + view.getWidth() + "x" + view.getHeight());
+                }
+            } catch (android.content.res.Resources.NotFoundException ignored) { }
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collectProviderControls(group.getChildAt(i), pkg, inventory);
         }
     }
     private static void collectSearchTargets(View view, String pkg, java.util.List<android.graphics.Rect> matches) {
