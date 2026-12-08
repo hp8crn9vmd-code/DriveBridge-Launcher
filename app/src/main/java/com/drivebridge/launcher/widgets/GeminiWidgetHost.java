@@ -28,13 +28,17 @@ public final class GeminiWidgetHost {
     }
     private final Activity activity;
     private final FrameLayout slot;
-    private final AppWidgetHost host;
+    private static final class LocalHost extends AppWidgetHost {
+        LocalHost(Context context) { super(context, HOST_ID); }
+        void releaseViews() { clearViews(); }
+    }
+    private final LocalHost host;
     private final AppWidgetManager manager;
     private int displayed = NONE;
     private boolean listening;
     public GeminiWidgetHost(Activity activity, FrameLayout slot) {
         this.activity = activity; this.slot = slot;
-        host = new AppWidgetHost(activity, HOST_ID);
+        host = new LocalHost(activity);
         manager = AppWidgetManager.getInstance(activity);
     }
     public void show() {
@@ -76,7 +80,7 @@ public final class GeminiWidgetHost {
         }
         listening = false;
         displayed = NONE;
-        host.clearViews();
+        host.releaseViews();
         slot.removeAllViews();
         slot.setVisibility(View.GONE);
     }
