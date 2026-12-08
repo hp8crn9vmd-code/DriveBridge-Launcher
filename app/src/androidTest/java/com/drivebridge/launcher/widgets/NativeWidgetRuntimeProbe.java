@@ -340,18 +340,38 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
                 result.putString("searchTouchOutcome", "UNAVAILABLE_UNAMBIGUOUS_SEARCH_TARGET");
                 return;
             }
-            java.util.Set<Integer> before = resumedGoogleDisplays(shellRead("dumpsys activity activities"), pkg);
+            String beforeDump = shellRead("dumpsys activity activities");
+            java.util.Set<Integer> before = resumedGoogleDisplays(beforeDump, pkg);
+            java.util.Set<String> beforeComponents = resumedGoogleComponents(beforeDump, pkg);
+            result.putString("searchBeforeResumedDisplayIds", before.toString());
+            result.putInt("searchBeforeResumedComponentCount", beforeComponents.size());
+            android.app.KeyguardManager keyguard = slot.getContext().getSystemService(android.app.KeyguardManager.class);
+            if (keyguard != null) result.putBoolean("searchKeyguardLockedBefore", keyguard.isKeyguardLocked());
             android.graphics.Rect rect = target.get();
             int prior = touchEvents.get();
             shellRead("input -d " + displayId + " tap " + rect.centerX() + " " + rect.centerY());
             java.util.Set<Integer> newlyResumed = new java.util.TreeSet<>();
-            long until = android.os.SystemClock.elapsedRealtime() + 4000;
+            java.util.Set<Integer> changedComponentDisplays = new java.util.TreeSet<>();
+            java.util.Set<Integer> observedAfter = new java.util.TreeSet<>();
+            int polls = 0;
+            long until = android.os.SystemClock.elapsedRealtime() + 8000;
             while (android.os.SystemClock.elapsedRealtime() < until) {
-                newlyResumed.addAll(resumedGoogleDisplays(shellRead("dumpsys activity activities"), pkg));
+                String dump = shellRead("dumpsys activity activities");
+                java.util.Set<Integer> current = resumedGoogleDisplays(dump, pkg);
+                observedAfter.addAll(current);
+                newlyResumed.addAll(current);
                 newlyResumed.removeAll(before);
-                if (!newlyResumed.isEmpty()) break;
+                java.util.Set<String> components = resumedGoogleComponents(dump, pkg);
+                components.removeAll(beforeComponents);
+                for (String component : components)
+                    changedComponentDisplays.add(Integer.parseInt(component.substring(0, component.indexOf(':'))));
+                polls++;
                 android.os.SystemClock.sleep(250);
             }
+            result.putInt("searchObservationPolls", polls);
+            result.putString("searchObservedAfterDisplayIds", observedAfter.toString());
+            result.putString("searchChangedComponentDisplayIds", changedComponentDisplays.toString());
+            if (keyguard != null) result.putBoolean("searchKeyguardLockedAfter", keyguard.isKeyguardLocked());
             int received = touchEvents.get() - prior;
             result.putInt("searchTouchEvents", received);
             result.putString("searchNewResumedDisplayIds", newlyResumed.toString());
@@ -419,16 +439,24 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
     }
     private static java.util.Set<Integer> resumedGoogleDisplays(String raw, String pkg) {
         java.util.Set<Integer> ids = new java.util.TreeSet<>();
+        for (String component : resumedGoogleComponents(raw, pkg))
+            ids.add(Integer.parseInt(component.substring(0, component.indexOf(':'))));
+        return ids;
+    }
+    // Keep component identifiers only in memory; emit display IDs/counts, never raw dumps.
+    private static java.util.Set<String> resumedGoogleComponents(String raw, String pkg) {
+        java.util.Set<String> components = new java.util.TreeSet<>();
         java.util.regex.Pattern header = java.util.regex.Pattern.compile("^\\s*Display #(\\d+)\\b");
-        java.util.regex.Pattern resumed = java.util.regex.Pattern.compile("\\b(?:topResumedActivity|mResumedActivity)\\s*[:=].*?(?<![\\w.])" +
-                java.util.regex.Pattern.quote(pkg) + "/");
+        java.util.regex.Pattern resumed = java.util.regex.Pattern.compile("\\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\\s*[:=].*?(?<![\\w.])" +
+                java.util.regex.Pattern.quote(pkg) + "/([\\w.$]+)");
         Integer display = null;
         for (String line : raw.split("\\n")) {
             java.util.regex.Matcher h = header.matcher(line);
             if (h.find()) display = Integer.parseInt(h.group(1));
-            if (display != null && resumed.matcher(line).find()) ids.add(display);
+            java.util.regex.Matcher r = resumed.matcher(line);
+            if (display != null && r.find()) components.add(display + ":" + r.group(1));
         }
-        return ids;
+        return components;
     }
     private void verifyPanelOff(android.hardware.display.DisplayManager dm, android.view.Display secondary,
                                 FrameLayout slot, int id, android.content.ComponentName provider,
