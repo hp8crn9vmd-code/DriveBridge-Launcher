@@ -23,18 +23,40 @@ public final class HostLink {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile ProfileSession session;
     private volatile int generation;
+    private android.os.IBinder.DeathRecipient endpointDeath;
+    private Runnable endpointLost;
+
+    /** Set and attach on the main thread. Notification never outlives the attached endpoint. */
+    public void setEndpointLostListener(Runnable listener) { endpointLost = listener; }
 
     /** Replaces the session (null on standalone launch) and invalidates pending results. */
     public int attach(ProfileSession next) {
+        detachDeathWatch();
         session = next;
-        return ++generation;
+        int attached = ++generation;
+        if (next != null) {
+            android.os.IBinder.DeathRecipient recipient = () -> main.post(() -> {
+                if (session != next || next.isEndpointAlive()) return;
+                Runnable listener = endpointLost;
+                if (listener != null) listener.run();
+            });
+            endpointDeath = recipient;
+            if (!next.watchEndpointDeath(recipient) && !next.isEndpointAlive()) recipient.binderDied();
+        }
+        return attached;
     }
 
     /** Invalidates pending results without dropping the session, e.g. on onStop. */
     public int invalidate() { return ++generation; }
 
     public int generation() { return generation; }
-    public boolean connected() { return session != null; }
+    public boolean connected() { ProfileSession s = session; return s != null && s.isEndpointAlive(); }
+
+    private void detachDeathWatch() {
+        ProfileSession previous = session;
+        if (previous != null && endpointDeath != null) previous.unwatchEndpointDeath(endpointDeath);
+        endpointDeath = null;
+    }
 
     public boolean canLaunch() { ProfileSession s = session; return s != null && s.canLaunchApps(); }
     public boolean canChrome() { ProfileSession s = session; return s != null && s.canUseProfileChrome(); }
@@ -116,6 +138,8 @@ public final class HostLink {
 
     public void close() {
         generation++;
+        detachDeathWatch();
+        endpointLost = null;
         session = null;
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
