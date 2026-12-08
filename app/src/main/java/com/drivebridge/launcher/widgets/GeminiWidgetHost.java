@@ -1,6 +1,5 @@
 package com.drivebridge.launcher.widgets;
 
-import android.app.Activity;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
@@ -24,7 +23,7 @@ public final class GeminiWidgetHost {
     static boolean supported(AppWidgetProviderInfo info) {
         return info != null && info.provider != null && NativeWidgetBindingPolicy.googlePackage(info.provider.getPackageName());
     }
-    private final Activity activity;
+    private final Context activity;
     private final FrameLayout slot;
     private static final class LocalHost extends AppWidgetHost {
         LocalHost(Context context) { super(context, HOST_ID); }
@@ -37,7 +36,7 @@ public final class GeminiWidgetHost {
     private AppWidgetHostView activeView;
     private int lastWidth, lastHeight;
     private final View.OnLayoutChangeListener resize = (v, l, t, r, b, ol, ot, or, ob) -> updateSize();
-    public GeminiWidgetHost(Activity activity, FrameLayout slot) {
+    public GeminiWidgetHost(Context activity, FrameLayout slot) {
         this.activity = activity; this.slot = slot;
         host = new LocalHost(activity);
         manager = AppWidgetManager.getInstance(activity);
