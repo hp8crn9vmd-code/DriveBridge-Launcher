@@ -547,7 +547,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         // Do not substitute a Google Search activity or an undocumented Live intent.
         Intent gemini = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
         ComponentName geminiComponent = gemini == null ? null : gemini.getComponent();
-        home.setGeminiApp(geminiComponent == null ? null : AppCatalog.find(loaded, geminiComponent.flattenToString()));
+        String geminiKey = AppCatalog.selectPackageKey(AppCatalog.keys(loaded),
+                "com.google.android.apps.bard", geminiComponent == null ? null : geminiComponent.flattenToString());
+        home.setGeminiApp(AppCatalog.find(loaded, geminiKey));
         Favorites favorites = prefs.favorites();
         if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
         drawer.setApps(loaded, app -> prefs.favorites().contains(app.key));
