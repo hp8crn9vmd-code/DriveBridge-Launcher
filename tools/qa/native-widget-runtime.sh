@@ -11,14 +11,19 @@ case "$hardware" in ranchu|goldfish) ;; *) echo "Disposable emulator required"; 
 trap 'adb shell appwidget revokebind --package com.drivebridge.launcher --user 0 || true' EXIT
 adb shell appwidget grantbind --package com.drivebridge.launcher --user 0
 report=widget-evidence/runtime.txt
-timeout -k 5s 90s adb shell am instrument -w -r com.drivebridge.launcher.test/com.drivebridge.launcher.widgets.NativeWidgetRuntimeProbe > "$report" 2>&1
+timeout -k 5s 150s adb shell am instrument -w -r com.drivebridge.launcher.test/com.drivebridge.launcher.widgets.NativeWidgetRuntimeProbe > "$report" 2>&1
 cat "$report"
 grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$report"
-for marker in abandonedAllocationReleased unboundWidgetRejected missingBindingHidden googleSearchBound boundSecondaryHostView boundHostStopCleared boundAllocationReleased providerResourceObserved secondaryPixelsChanged boundWidgetRetainedWhilePanelOff; do
+for marker in abandonedAllocationReleased unboundWidgetRejected missingBindingHidden googleSearchBound boundSecondaryHostView boundHostStopCleared boundAllocationReleased providerResourceObserved secondaryPixelsChanged boundWidgetRetainedWhilePanelOff repeatedSleepWakeRetained; do
   grep -Fq "INSTRUMENTATION_RESULT: $marker=true" "$report"
 done
 grep -Fq 'INSTRUMENTATION_RESULT: hostLifecycleCycles=10' "$report"
 grep -Fq 'INSTRUMENTATION_RESULT: panelOffWidgetObservations=5' "$report"
 grep -Fq 'INSTRUMENTATION_RESULT: primaryPanelStateAfterSleep=1' "$report"
 grep -Fq 'INSTRUMENTATION_RESULT: secondaryStateAfterSleep=2' "$report"
+grep -Fxq 'INSTRUMENTATION_RESULT: completedSleepWakeCycles=3' "$report"
+for cycle in 1 2 3; do
+  grep -Fxq "INSTRUMENTATION_RESULT: cycle_${cycle}_wakeRetained=true" "$report"
+  grep -Eq "^INSTRUMENTATION_RESULT: cycle_${cycle}_changedSamples=([1-9][0-9]+)$" "$report"
+done
 ! grep -Eq '^INSTRUMENTATION_(RESULT: (error|shortMsg)=|FAILED|ABORTED)' "$report"
