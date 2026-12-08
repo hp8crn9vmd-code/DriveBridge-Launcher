@@ -47,10 +47,21 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putBoolean("abandonedAllocationReleased", true);
             unbound = allocator.allocateAppWidgetId();
             require(contains(allocator, unbound) && manager.getAppWidgetInfo(unbound) == null, "Expected real unbound widget ID");
-            int count = 0;
-            for (android.appwidget.AppWidgetProviderInfo info : manager.getInstalledProviders())
-                if (GeminiWidgetHost.supported(info)) count++;
-            result.putInt("installedGoogleWidgetProviders", count);
+            java.util.List<String> providers = new java.util.ArrayList<>();
+            for (android.appwidget.AppWidgetProviderInfo info : manager.getInstalledProviders()) {
+                if (!GeminiWidgetHost.supported(info)) continue;
+                String label = info.loadLabel(context.getPackageManager());
+                providers.add(info.provider.flattenToShortString() + " | " + label);
+            }
+            java.util.Collections.sort(providers);
+            result.putInt("installedGoogleWidgetProviders", providers.size());
+            for (int i = 0; i < providers.size(); i++) result.putString("provider_" + i, providers.get(i));
+            Intent gemini = context.getPackageManager().getLaunchIntentForPackage("com.google.android.apps.bard");
+            android.content.ComponentName entry = gemini == null ? null : gemini.getComponent();
+            result.putString("geminiLaunchComponent", entry == null ? "UNAVAILABLE" : entry.flattenToString());
+            result.putBoolean("geminiApprovedCatalogEntry", entry != null &&
+                com.drivebridge.launcher.apps.AppCatalog.find(
+                    com.drivebridge.launcher.apps.AppCatalog.load(context), entry.flattenToString()) != null);
             require(state.edit().putInt(GeminiWidgetHost.ACTIVE, unbound)
                     .putString(GeminiWidgetHost.ACTIVE_PROVIDER, "com.google.android.apps.bard/.UnboundQaOnly").commit(), "Unbound fixture write failed");
             Activity current = activity;
