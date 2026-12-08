@@ -54,7 +54,10 @@ public final class GeminiWidgetHost {
             String expected = state(activity).getString(ACTIVE_PROVIDER, null);
             if (!supported(info) || !NativeWidgetBindingPolicy.sameBinding(id, id,
                     info.provider.flattenToString(), expected)) { stop(); unavailable(); return; }
-            if (listening && displayed == id && expected.equals(displayedProvider)) return;
+            if (listening && displayed == id && expected.equals(displayedProvider)) {
+                updateSize();
+                return;
+            }
             stop();
             AppWidgetHostView view = host.createView(activity, id, info);
             view.setAppWidget(id, info);
@@ -63,8 +66,10 @@ public final class GeminiWidgetHost {
             displayed = id;
             displayedProvider = expected;
             activeView = view;
-            host.startListening();
+            // Mark the listening attempt before the Binder call so partial failure is
+            // also cleaned up by stop().
             listening = true;
+            host.startListening();
             slot.addOnLayoutChangeListener(resize);
             slot.post(this::updateSize);
         } catch (RuntimeException error) { stop(); unavailable(); }
@@ -76,9 +81,12 @@ public final class GeminiWidgetHost {
         int width = Math.round(slot.getWidth() / density);
         int height = Math.round(slot.getHeight() / density);
         if (width <= 0 || height <= 0 || (width == lastWidth && height == lastHeight)) return;
-        lastWidth = width; lastHeight = height;
-        try { view.updateAppWidgetSize(null, width, height, width, height); }
-        catch (RuntimeException ignored) { /* Keep the provider view, do not invent an alternative. */ }
+        try {
+            view.updateAppWidgetSize(null, width, height, width, height);
+            // Cache only an update accepted without an exception. A later layout/show
+            // can retry the same dimensions if the provider service was unavailable.
+            lastWidth = width; lastHeight = height;
+        } catch (RuntimeException ignored) { /* Keep the actual provider view. */ }
     }
     private void unavailable() {
         TextView message = new TextView(activity);
