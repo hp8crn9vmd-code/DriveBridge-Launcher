@@ -1,4 +1,4 @@
-name: Native widget Android allocation and negative lifecycle
+name: Native widget allocation and bound secondary-display host
 on:
   push:
     branches: [audit/native-gemini-widget-runtime]
