@@ -194,6 +194,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putBoolean("boundSecondaryHostView", true);
             result.putString("secondaryHostType", "PRESENTATION");
             result.putInt("secondaryDisplayId", displayId);
+            verifyPanelOff(dm, targetDisplay, slot, id, provider, reader, baseline, result);
             runOnMainSync(() -> {
                 renderer.get().stop();
                 require(slot.getChildCount() == 0 && slot.getVisibility() == View.GONE, "Positive host stop failed");
@@ -211,6 +212,60 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         }
         require(!contains(allocator, id), "Positive widget allocation leaked");
         result.putBoolean("boundAllocationReleased", true);
+    }
+    private void verifyPanelOff(android.hardware.display.DisplayManager dm, android.view.Display secondary,
+                                FrameLayout slot, int id, android.content.ComponentName provider,
+                                android.media.ImageReader reader, int[] baseline, Bundle result) throws Exception {
+        android.view.Display phone = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        require(phone != null && phone.getState() == android.view.Display.STATE_ON,
+                "Fresh emulator primary display must initially be ON");
+        // Only called after disposable-emulator and fresh-state preconditions.
+        // Do not grant extra permissions or disable secure lock.
+        try {
+            shellKey("KEYCODE_SLEEP");
+            long deadline = android.os.SystemClock.elapsedRealtime() + 8000;
+            while (phone.getState() != android.view.Display.STATE_OFF &&
+                    android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(100);
+            result.putInt("primaryPanelStateAfterSleep", phone.getState());
+            result.putInt("secondaryStateAfterSleep", secondary.getState());
+            require(phone.getState() == android.view.Display.STATE_OFF, "Primary panel OFF not observed");
+            require(secondary.getState() == android.view.Display.STATE_ON, "Secondary display not ON after sleep");
+            long start = android.os.SystemClock.elapsedRealtime();
+            int observations = 0, changed = 0;
+            for (int i = 0; i < 5; i++) {
+                java.util.concurrent.atomic.AtomicBoolean retained = new java.util.concurrent.atomic.AtomicBoolean();
+                runOnMainSync(() -> {
+                    if (slot.getChildCount() != 1 || !(slot.getChildAt(0) instanceof android.appwidget.AppWidgetHostView)) return;
+                    android.appwidget.AppWidgetHostView view = (android.appwidget.AppWidgetHostView) slot.getChildAt(0);
+                    retained.set(view.isAttachedToWindow() && view.isShown() && view.getDisplay() != null &&
+                            view.getDisplay().getDisplayId() == secondary.getDisplayId() && view.getAppWidgetId() == id &&
+                            view.getAppWidgetInfo() != null && provider.equals(view.getAppWidgetInfo().provider) &&
+                            hasProviderResource(view, provider.getPackageName()));
+                    view.invalidate();
+                });
+                require(retained.get(), "Bound widget no longer retained on secondary display");
+                require(phone.getState() == android.view.Display.STATE_OFF &&
+                        secondary.getState() == android.view.Display.STATE_ON, "Panel/display state changed during observation");
+                changed = Math.max(changed, changedSamples(baseline, sampleFrame(reader, 500)));
+                observations++;
+                android.os.SystemClock.sleep(1000);
+            }
+            result.putInt("panelOffWidgetObservations", observations);
+            result.putLong("panelOffObservationMs", android.os.SystemClock.elapsedRealtime() - start);
+            result.putInt("panelOffChangedSamples", changed);
+            require(changed >= 10, "No secondary visual evidence while primary panel OFF");
+            result.putBoolean("boundWidgetRetainedWhilePanelOff", true);
+        } finally {
+            shellKey("KEYCODE_WAKEUP");
+        }
+    }
+    private void shellKey(String key) throws java.io.IOException {
+        try (android.os.ParcelFileDescriptor fd = getUiAutomation().executeShellCommand("input keyevent " + key);
+             java.io.InputStream stream = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                     android.os.ParcelFileDescriptor.dup(fd.getFileDescriptor()))) {
+            byte[] buffer = new byte[256];
+            while (stream.read(buffer) != -1) { /* Drain command output without retaining it. */ }
+        }
     }
     private static int[] sampleFrame(android.media.ImageReader reader, long timeoutMs) {
         long until = android.os.SystemClock.elapsedRealtime() + timeoutMs;
