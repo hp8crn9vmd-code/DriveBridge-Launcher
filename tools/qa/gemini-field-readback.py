@@ -57,6 +57,41 @@ def wakefulness(raw):
     match = re.search(r"^\s*mWakefulness=(Awake|Asleep|Dreaming|Dozing)\s*$", raw, re.M)
     return match.group(1) if match else "UNKNOWN"
 
+def compare_panel_snapshots(before, after, display_id):
+    """Compare explicit state readbacks only, not conversation or session continuity."""
+    if display_id <= 0:
+        raise ValueError("Secondary display ID must be positive")
+    if before.get("schema") != 1 or after.get("schema") != 1:
+        raise ValueError("Unsupported snapshot schema")
+    if before.get("android_api") != after.get("android_api") or not isinstance(before.get("android_api"), int):
+        raise ValueError("Android API mismatch or unavailable")
+    if before.get("scenario") != "live-start" or after.get("scenario") != "live-panel-off":
+        raise ValueError("Expected live-start then live-panel-off snapshots")
+    t0 = datetime.datetime.fromisoformat(before["utc"])
+    t1 = datetime.datetime.fromisoformat(after["utc"])
+    if t0.tzinfo is None or t1.tzinfo is None or t1 <= t0:
+        raise ValueError("Snapshots must be timezone-aware and chronological")
+    def state(snapshot, ident):
+        return snapshot.get("display_states", {}).get(str(ident), "UNKNOWN")
+    def gemini(snapshot):
+        return any(item.get("display") == display_id and item.get("package") == PACKAGES[0]
+                   for item in snapshot.get("allowlisted_resumed_packages", []))
+    checks = {
+        "primary_before_on": state(before, 0) == "ON",
+        "primary_after_off": state(after, 0) == "OFF",
+        "secondary_before_on": state(before, display_id) == "ON",
+        "secondary_after_on": state(after, display_id) == "ON",
+        "gemini_resumed_before": gemini(before),
+        "gemini_resumed_after": gemini(after),
+    }
+    return {
+        "schema": 1, "secondary_display_id": display_id,
+        "elapsed_snapshot_seconds": (t1 - t0).total_seconds(),
+        "checks": checks,
+        "outcome": "READBACK_MATCH" if all(checks.values()) else "NOT_ESTABLISHED",
+        "limitations": "Two snapshots only. Same device/session must be confirmed manually. Not proof of continuous Live, audio, secure lock or actual car rendering.",
+    }
+
 def self_test():
     assert display_states('mDisplayInfo=DisplayInfo{"Built-in", displayId 0, state OFF}\n'
                           'mDisplayInfo=DisplayInfo{"Virtual", displayId 4, state ON}') == {"0": "OFF", "4": "ON"}
@@ -71,13 +106,44 @@ def self_test():
     assert resumed_packages("topResumedActivity=com.google.android.apps.bard/.Main") == []
     assert wakefulness("  mWakefulness=Awake\n") == "Awake"
     assert wakefulness("unrecognized") == "UNKNOWN"
-    print("PASS: 7 parser assertions (synthetic inputs, not a device test)")
+    before = {"schema": 1, "android_api": 37, "scenario": "live-start",
+              "utc": "2026-12-08T12:00:00+00:00", "display_states": {"0": "ON", "4": "ON"},
+              "allowlisted_resumed_packages": [{"display": 4, "package": PACKAGES[0]}]}
+    after = dict(before, scenario="live-panel-off", utc="2026-12-08T12:00:10+00:00",
+                 display_states={"0": "OFF", "4": "ON"})
+    assert compare_panel_snapshots(before, after, 4)["outcome"] == "READBACK_MATCH"
+    assert compare_panel_snapshots(before, dict(after, display_states={"0": "DOZE", "4": "ON"}), 4)["outcome"] == "NOT_ESTABLISHED"
+    assert compare_panel_snapshots(before, dict(after, allowlisted_resumed_packages=[]), 4)["outcome"] == "NOT_ESTABLISHED"
+    assert compare_panel_snapshots(before, dict(after, allowlisted_resumed_packages=[{"display": 0, "package": PACKAGES[0]}]), 4)["outcome"] == "NOT_ESTABLISHED"
+    assert compare_panel_snapshots(before, dict(after, display_states={"0": "OFF", "4": "UNKNOWN"}), 4)["outcome"] == "NOT_ESTABLISHED"
+    for invalid in (dict(after, android_api=36), dict(after, utc=before["utc"]), dict(after, scenario="widget")):
+        try:
+            compare_panel_snapshots(before, invalid, 4)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Invalid snapshot pair accepted")
+    print("PASS: 15 parser/comparison assertions (synthetic inputs, not a device test)")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=SCENARIOS)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--compare-panel", nargs=2, metavar=("BEFORE", "AFTER"))
+    parser.add_argument("--display-id", type=int)
     args = parser.parse_args()
+    if args.compare_panel:
+        if args.display_id is None:
+            parser.error("--display-id is required with --compare-panel")
+        try:
+            with open(args.compare_panel[0], encoding="utf-8") as source:
+                before = json.load(source)
+            with open(args.compare_panel[1], encoding="utf-8") as source:
+                after = json.load(source)
+            print(json.dumps(compare_panel_snapshots(before, after, args.display_id), indent=2, sort_keys=True))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+            parser.error("Invalid snapshot input: " + type(error).__name__)
+        return
     if args.self_test:
         self_test()
         return
