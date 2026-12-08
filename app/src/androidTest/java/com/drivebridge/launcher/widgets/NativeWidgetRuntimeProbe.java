@@ -128,23 +128,37 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             displayActivity = startActivitySync(new Intent(context, GeminiWidgetSetupActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK), options.toBundle());
             Activity current = displayActivity;
-            FrameLayout slot = new FrameLayout(current);
+            AtomicReference<FrameLayout> slotRef = new AtomicReference<>();
             AtomicReference<Throwable> failure = new AtomicReference<>();
             runOnMainSync(() -> {
                 try {
                     require(current.getDisplay() != null && current.getDisplay().getDisplayId() == displayId &&
                             displayId != android.view.Display.DEFAULT_DISPLAY, "Activity not on exact secondary display");
-                    current.setContentView(slot);
-                    GeminiWidgetHost host = new GeminiWidgetHost(current, slot);
-                    renderer.set(host);
-                    host.show();
+                    FrameLayout root = new FrameLayout(current);
+                    root.setBackgroundColor(android.graphics.Color.rgb(17, 29, 43));
+                    FrameLayout slot = new FrameLayout(current);
+                    slotRef.set(slot);
+                    root.addView(slot, new FrameLayout.LayoutParams(-1, -1));
+                    current.setContentView(root);
+                    slot.setVisibility(View.GONE);
                 } catch (Throwable error) { failure.set(error); }
             });
             if (failure.get() != null) throw new IllegalStateException("Secondary host setup failed", failure.get());
+            FrameLayout slot = slotRef.get();
+            int[] baseline = sampleFrame(reader, 5000);
+            runOnMainSync(() -> {
+                GeminiWidgetHost host = new GeminiWidgetHost(current, slot);
+                renderer.set(host);
+                host.show();
+            });
             long deadline = android.os.SystemClock.elapsedRealtime() + 10000;
             java.util.concurrent.atomic.AtomicBoolean observed = new java.util.concurrent.atomic.AtomicBoolean();
-            while (!observed.get() && android.os.SystemClock.elapsedRealtime() < deadline) {
-                try (android.media.Image image = reader.acquireLatestImage()) { /* Drain compositor buffers. */ }
+            int changed = 0;
+            boolean providerResources = false;
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                int[] sample = sampleFrame(reader, 300);
+                changed = Math.max(changed, changedSamples(baseline, sample));
+                java.util.concurrent.atomic.AtomicBoolean resourceMatch = new java.util.concurrent.atomic.AtomicBoolean();
                 runOnMainSync(() -> {
                     if (slot.getChildCount() != 1 || !(slot.getChildAt(0) instanceof android.appwidget.AppWidgetHostView)) return;
                     android.appwidget.AppWidgetHostView view = (android.appwidget.AppWidgetHostView) slot.getChildAt(0);
@@ -152,10 +166,18 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
                             view.getDisplay().getDisplayId() == displayId && view.getAppWidgetId() == id &&
                             view.getAppWidgetInfo() != null && provider.equals(view.getAppWidgetInfo().provider) &&
                             view.getWidth() > 0 && view.getHeight() > 0 && view.getChildCount() > 0);
+                    resourceMatch.set(hasProviderResource(view, provider.getPackageName()));
                 });
-                if (!observed.get()) android.os.SystemClock.sleep(200);
+                providerResources |= resourceMatch.get();
+                if (observed.get() && providerResources && changed >= 10) break;
+                android.os.SystemClock.sleep(150);
             }
+            result.putInt("secondaryChangedSamples", changed);
+            result.putBoolean("providerResourceObserved", providerResources);
             require(observed.get(), "Bound Google host view not observed on exact secondary display");
+            require(providerResources, "No provider-owned resource ID observed in widget view tree");
+            require(changed >= 10, "Insufficient secondary display pixel change");
+            result.putBoolean("secondaryPixelsChanged", true);
             result.putBoolean("boundSecondaryHostView", true);
             result.putInt("secondaryDisplayId", displayId);
             runOnMainSync(() -> {
@@ -176,6 +198,48 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         }
         require(!contains(allocator, id), "Positive widget allocation leaked");
         result.putBoolean("boundAllocationReleased", true);
+    }
+    private static int[] sampleFrame(android.media.ImageReader reader, long timeoutMs) {
+        long until = android.os.SystemClock.elapsedRealtime() + timeoutMs;
+        do {
+            try (android.media.Image image = reader.acquireLatestImage()) {
+                if (image != null) {
+                    android.media.Image.Plane plane = image.getPlanes()[0];
+                    java.nio.ByteBuffer pixels = plane.getBuffer();
+                    int[] sample = new int[32 * 18];
+                    int index = 0;
+                    for (int y = 1; y <= 18; y++) for (int x = 1; x <= 32; x++) {
+                        int offset = (y * image.getHeight() / 19) * plane.getRowStride()
+                                + (x * image.getWidth() / 33) * plane.getPixelStride();
+                        sample[index++] = ((pixels.get(offset) & 255) << 16)
+                                | ((pixels.get(offset + 1) & 255) << 8) | (pixels.get(offset + 2) & 255);
+                    }
+                    return sample;
+                }
+            }
+            android.os.SystemClock.sleep(30);
+        } while (android.os.SystemClock.elapsedRealtime() < until);
+        return null;
+    }
+    private static int changedSamples(int[] before, int[] after) {
+        require(before != null, "No baseline compositor frame");
+        if (after == null) return 0;
+        int changed = 0;
+        for (int i = 0; i < before.length; i++) if (before[i] != after[i]) changed++;
+        return changed;
+    }
+    private static boolean hasProviderResource(View view, String packageName) {
+        if (view.getId() != View.NO_ID) {
+            try {
+                if (packageName.equals(view.getResources().getResourcePackageName(view.getId()))) return true;
+            } catch (android.content.res.Resources.NotFoundException ignored) { }
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                if (hasProviderResource(group.getChildAt(i), packageName)) return true;
+        }
+        return false;
     }
     private static boolean contains(AppWidgetHost host, int id) {
         return Arrays.stream(host.getAppWidgetIds()).anyMatch(value -> value == id);
