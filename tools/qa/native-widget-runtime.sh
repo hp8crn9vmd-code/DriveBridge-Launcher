@@ -29,6 +29,7 @@ done
 # The owned test control is not a Google widget action.
 grep -Eq '^INSTRUMENTATION_RESULT: ownedTouchOutcome=(CLICK_CONFIRMED|CLICK_NOT_CONFIRMED|CONTROL_NOT_VISIBLE|OBSERVATION_ERROR)[[:space:]]*$' "$report"
 # Click routing is a separate observation, never inferred from rendering success.
+grep -Fxq 'INSTRUMENTATION_RESULT: searchTargetResource=googleapp_search_widget_ghost_text_search' "$report"
 grep -Eq '^INSTRUMENTATION_RESULT: providerVisibleControlCount=[0-9]+[[:space:]]*$' "$report"
 grep -Eq '^INSTRUMENTATION_RESULT: searchTouchOutcome=(UNAVAILABLE_UNAMBIGUOUS_SEARCH_TARGET|TOUCH_NOT_CONFIRMED|SECONDARY_ACTIVITY_OBSERVED|PRIMARY_ACTIVITY_OBSERVED|TOUCH_RECEIVED_DESTINATION_UNCONFIRMED|OBSERVATION_ERROR)[[:space:]]*$' "$report"
 ! grep -Eq '^INSTRUMENTATION_(RESULT: (error|shortMsg)=|FAILED|ABORTED)' "$report"
