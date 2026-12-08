@@ -87,6 +87,7 @@ def main():
     if not sdk.isdecimal():
         parser.error("ADB device not available; connect exactly one authorized device")
     displays = display_states(adb_read("dumpsys", "display"))
+    package_paths = adb_read("pm", "path", PACKAGES[0])
     result = {
         "schema": 1, "scenario": args.scenario,
         "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -94,7 +95,7 @@ def main():
         "primary_panel_state": displays.get("0", "UNKNOWN"),
         "wakefulness": wakefulness(adb_read("dumpsys", "power")),
         "allowlisted_resumed_packages": resumed_packages(adb_read("dumpsys", "activity", "activities")),
-        "gemini_installed": bool(re.search(r"^package:", adb_read("pm", "path", PACKAGES[0]), re.M)),
+        "gemini_package_path_observed": bool(re.search(r"^package:", package_paths, re.M)),
         "limitations": "Snapshot only; secure lock, widget render, conversation, microphone, audio route and continued operation require separate observation. Empty lists mean no parsed evidence, not failure.",
     }
     print(json.dumps(result, indent=2, sort_keys=True))
