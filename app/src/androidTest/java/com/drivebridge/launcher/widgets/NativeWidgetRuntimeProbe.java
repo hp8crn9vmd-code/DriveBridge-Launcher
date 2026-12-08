@@ -231,6 +231,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putLong("totalPanelOffObservationMs", totalOffMs);
             require(completedCycles == 3, "Sleep/wake cycle count mismatch");
             result.putBoolean("repeatedSleepWakeRetained", true);
+            verifyOwnedTouchPath(slot, displayId, result);
             observeSearchTouch(slot, displayId, provider.getPackageName(), touchEvents, result);
             runOnMainSync(() -> {
                 renderer.get().stop();
@@ -249,6 +250,73 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         }
         require(!contains(allocator, id), "Positive widget allocation leaked");
         result.putBoolean("boundAllocationReleased", true);
+    }
+    /** Test-only local control: proves display-targeted input, never a Google action. */
+    private void verifyOwnedTouchPath(FrameLayout slot, int displayId, Bundle result) {
+        AtomicReference<android.widget.Button> buttonRef = new AtomicReference<>();
+        AtomicReference<android.graphics.Rect> bounds = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger down = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger up = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger clicks = new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            runOnMainSync(() -> {
+                FrameLayout root = (FrameLayout) slot.getParent();
+                android.widget.Button button = new android.widget.Button(slot.getContext());
+                button.setText("QA touch");
+                button.setOnClickListener(v -> clicks.incrementAndGet());
+                button.setOnTouchListener((v, e) -> {
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) down.incrementAndGet();
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) up.incrementAndGet();
+                    return false;
+                });
+                buttonRef.set(button);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(160, 80);
+                lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+                lp.leftMargin = 24;
+                lp.topMargin = 24;
+                root.addView(button, lp);
+            });
+            long until = android.os.SystemClock.elapsedRealtime() + 3000;
+            while (bounds.get() == null && android.os.SystemClock.elapsedRealtime() < until) {
+                runOnMainSync(() -> {
+                    android.widget.Button button = buttonRef.get();
+                    if (button == null || !button.isShown() || button.getDisplay() == null ||
+                            button.getDisplay().getDisplayId() != displayId || button.getWidth() <= 0 ||
+                            button.getHeight() <= 0) return;
+                    int[] xy = new int[2];
+                    android.graphics.Rect rect = new android.graphics.Rect();
+                    button.getLocationOnScreen(xy);
+                    if (button.getLocalVisibleRect(rect) && !rect.isEmpty()) {
+                        rect.offset(xy[0], xy[1]);
+                        bounds.set(rect);
+                    }
+                });
+                if (bounds.get() == null) android.os.SystemClock.sleep(100);
+            }
+            android.graphics.Rect rect = bounds.get();
+            if (rect == null) {
+                result.putString("ownedTouchOutcome", "CONTROL_NOT_VISIBLE");
+                return;
+            }
+            shellRead("input -d " + displayId + " tap " + rect.centerX() + " " + rect.centerY());
+            long clickDeadline = android.os.SystemClock.elapsedRealtime() + 2000;
+            while (clicks.get() == 0 && android.os.SystemClock.elapsedRealtime() < clickDeadline)
+                android.os.SystemClock.sleep(100);
+            result.putInt("ownedTouchDown", down.get());
+            result.putInt("ownedTouchUp", up.get());
+            result.putInt("ownedTouchClicks", clicks.get());
+            result.putString("ownedTouchOutcome", down.get() == 1 && up.get() == 1 && clicks.get() == 1 ?
+                    "CLICK_CONFIRMED" : "CLICK_NOT_CONFIRMED");
+        } catch (Exception error) {
+            result.putString("ownedTouchOutcome", "OBSERVATION_ERROR");
+            result.putString("ownedTouchErrorType", error.getClass().getSimpleName());
+        } finally {
+            runOnMainSync(() -> {
+                android.widget.Button button = buttonRef.get();
+                if (button != null && button.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup) button.getParent()).removeView(button);
+            });
+        }
     }
     // Observational only: Google decides the PendingIntent destination. No action is
     // intercepted, redirected, or synthesized; no text or account data is collected.
