@@ -127,6 +127,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             int displayId = secondary.getDisplay().getDisplayId();
             android.view.Display targetDisplay = secondary.getDisplay();
             AtomicReference<FrameLayout> slotRef = new AtomicReference<>();
+            java.util.concurrent.atomic.AtomicInteger touchEvents = new java.util.concurrent.atomic.AtomicInteger();
             AtomicReference<Throwable> failure = new AtomicReference<>();
             runOnMainSync(() -> {
                 try {
@@ -137,7 +138,14 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
                             displayId != android.view.Display.DEFAULT_DISPLAY, "Presentation on wrong display");
                     FrameLayout root = new FrameLayout(displayContext);
                     root.setBackgroundColor(android.graphics.Color.rgb(17, 29, 43));
-                    FrameLayout slot = new FrameLayout(displayContext);
+                    FrameLayout slot = new FrameLayout(displayContext) {
+                        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+                            int action = event.getActionMasked();
+                            if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_UP)
+                                touchEvents.incrementAndGet();
+                            return super.dispatchTouchEvent(event);
+                        }
+                    };
                     slotRef.set(slot);
                     root.addView(slot, new FrameLayout.LayoutParams(-1, -1));
                     dialog.setContentView(root);
@@ -223,6 +231,7 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
             result.putLong("totalPanelOffObservationMs", totalOffMs);
             require(completedCycles == 3, "Sleep/wake cycle count mismatch");
             result.putBoolean("repeatedSleepWakeRetained", true);
+            observeSearchTouch(slot, displayId, provider.getPackageName(), touchEvents, result);
             runOnMainSync(() -> {
                 renderer.get().stop();
                 require(slot.getChildCount() == 0 && slot.getVisibility() == View.GONE, "Positive host stop failed");
@@ -240,6 +249,90 @@ public final class NativeWidgetRuntimeProbe extends Instrumentation {
         }
         require(!contains(allocator, id), "Positive widget allocation leaked");
         result.putBoolean("boundAllocationReleased", true);
+    }
+    // Observational only: Google decides the PendingIntent destination. No action is
+    // intercepted, redirected, or synthesized; no text or account data is collected.
+    private void observeSearchTouch(FrameLayout slot, int displayId, String pkg,
+                                    java.util.concurrent.atomic.AtomicInteger touchEvents, Bundle result) {
+        try {
+            AtomicReference<android.graphics.Rect> target = new AtomicReference<>();
+            runOnMainSync(() -> {
+                java.util.ArrayList<android.graphics.Rect> matches = new java.util.ArrayList<>();
+                collectSearchTargets(slot, pkg, matches);
+                result.putInt("searchActionCandidates", matches.size());
+                if (matches.size() == 1) target.set(matches.get(0));
+            });
+            if (target.get() == null) {
+                result.putString("searchTouchOutcome", "UNAVAILABLE_UNAMBIGUOUS_SEARCH_TARGET");
+                return;
+            }
+            java.util.Set<Integer> before = resumedGoogleDisplays(shellRead("dumpsys activity activities"), pkg);
+            android.graphics.Rect rect = target.get();
+            int prior = touchEvents.get();
+            shellRead("input -d " + displayId + " tap " + rect.centerX() + " " + rect.centerY());
+            java.util.Set<Integer> newlyResumed = new java.util.TreeSet<>();
+            long until = android.os.SystemClock.elapsedRealtime() + 4000;
+            while (android.os.SystemClock.elapsedRealtime() < until) {
+                newlyResumed.addAll(resumedGoogleDisplays(shellRead("dumpsys activity activities"), pkg));
+                newlyResumed.removeAll(before);
+                if (!newlyResumed.isEmpty()) break;
+                android.os.SystemClock.sleep(250);
+            }
+            int received = touchEvents.get() - prior;
+            result.putInt("searchTouchEvents", received);
+            result.putString("searchNewResumedDisplayIds", newlyResumed.toString());
+            result.putString("searchTouchOutcome", received < 2 ? "TOUCH_NOT_CONFIRMED" :
+                    newlyResumed.contains(displayId) && newlyResumed.size() == 1 ? "SECONDARY_ACTIVITY_OBSERVED" :
+                    newlyResumed.contains(0) ? "PRIMARY_ACTIVITY_OBSERVED" : "TOUCH_RECEIVED_DESTINATION_UNCONFIRMED");
+        } catch (Exception error) {
+            result.putString("searchTouchOutcome", "OBSERVATION_ERROR");
+            result.putString("searchTouchErrorType", error.getClass().getSimpleName());
+        }
+    }
+    private static void collectSearchTargets(View view, String pkg, java.util.List<android.graphics.Rect> matches) {
+        if (!view.isShown() || !view.isEnabled()) return;
+        CharSequence desc = view.getContentDescription();
+        if (view.isClickable() && desc != null && "Search".contentEquals(desc) && view.getId() != View.NO_ID) {
+            try {
+                if (pkg.equals(view.getResources().getResourcePackageName(view.getId()))) {
+                    int[] xy = new int[2];
+                    android.graphics.Rect visible = new android.graphics.Rect();
+                    view.getLocationOnScreen(xy);
+                    if (view.getLocalVisibleRect(visible) && !visible.isEmpty()) {
+                        visible.offset(xy[0], xy[1]);
+                        matches.add(visible);
+                    }
+                }
+            } catch (android.content.res.Resources.NotFoundException ignored) { }
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collectSearchTargets(group.getChildAt(i), pkg, matches);
+        }
+    }
+    private String shellRead(String command) throws java.io.IOException {
+        try (android.os.ParcelFileDescriptor fd = getUiAutomation().executeShellCommand(command);
+             java.io.InputStream stream = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                     android.os.ParcelFileDescriptor.dup(fd.getFileDescriptor()))) {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = stream.read(buffer)) != -1) bytes.write(buffer, 0, n);
+            return bytes.toString(java.nio.charset.StandardCharsets.UTF_8.name());
+        }
+    }
+    private static java.util.Set<Integer> resumedGoogleDisplays(String raw, String pkg) {
+        java.util.Set<Integer> ids = new java.util.TreeSet<>();
+        java.util.regex.Pattern header = java.util.regex.Pattern.compile("^\\s*Display #(\\d+)\\b");
+        java.util.regex.Pattern resumed = java.util.regex.Pattern.compile("\\b(?:topResumedActivity|mResumedActivity)\\s*[:=].*?(?<![\\w.])" +
+                java.util.regex.Pattern.quote(pkg) + "/");
+        Integer display = null;
+        for (String line : raw.split("\\n")) {
+            java.util.regex.Matcher h = header.matcher(line);
+            if (h.find()) display = Integer.parseInt(h.group(1));
+            if (display != null && resumed.matcher(line).find()) ids.add(display);
+        }
+        return ids;
     }
     private void verifyPanelOff(android.hardware.display.DisplayManager dm, android.view.Display secondary,
                                 FrameLayout slot, int id, android.content.ComponentName provider,
