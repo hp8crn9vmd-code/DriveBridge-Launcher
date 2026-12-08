@@ -10,21 +10,19 @@ import android.content.SharedPreferences;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
-import java.util.Set;
 
 /** Renders only the actual user-bound Google RemoteViews; never reimplements Gemini. */
 public final class GeminiWidgetHost {
     static final int HOST_ID = 7319;
     static final String ACTIVE = "active_widget";
+    static final String ACTIVE_PROVIDER = "active_provider";
     static final String PENDING = "pending_widget";
     static final String PROVIDER = "pending_provider";
     static final String STAGE = "pending_stage";
     static final int NONE = AppWidgetManager.INVALID_APPWIDGET_ID;
-    private static final Set<String> GOOGLE_PACKAGES = Set.of(
-            "com.google.android.apps.bard", "com.google.android.googlequicksearchbox");
     static SharedPreferences state(Context c) { return c.getSharedPreferences("native_gemini_widget", Context.MODE_PRIVATE); }
     static boolean supported(AppWidgetProviderInfo info) {
-        return info != null && info.provider != null && GOOGLE_PACKAGES.contains(info.provider.getPackageName());
+        return info != null && info.provider != null && NativeWidgetBindingPolicy.googlePackage(info.provider.getPackageName());
     }
     private final Activity activity;
     private final FrameLayout slot;
@@ -49,7 +47,9 @@ public final class GeminiWidgetHost {
         if (id == NONE) { stop(); return; }
         try {
             AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
-            if (!supported(info)) { stop(); unavailable(); return; }
+            String expected = state(activity).getString(ACTIVE_PROVIDER, null);
+            if (!supported(info) || !NativeWidgetBindingPolicy.sameBinding(id, id,
+                    info.provider.flattenToString(), expected)) { stop(); unavailable(); return; }
             if (listening && displayed == id) return;
             stop();
             AppWidgetHostView view = host.createView(activity, id, info);

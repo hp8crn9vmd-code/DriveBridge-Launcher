@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -42,7 +41,7 @@ public final class GeminiWidgetSetupActivity extends Activity {
         select.setOnClickListener(v -> choose());
         remove.setOnClickListener(v -> {
             int old = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
-            if (state.edit().remove(GeminiWidgetHost.ACTIVE).commit()) delete(old);
+            if (state.edit().remove(GeminiWidgetHost.ACTIVE).remove(GeminiWidgetHost.ACTIVE_PROVIDER).commit()) delete(old);
             refresh();
         });
         setContentView(root);
@@ -53,7 +52,9 @@ public final class GeminiWidgetSetupActivity extends Activity {
     }
     private void refresh() {
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE));
-        status.setText(GeminiWidgetHost.supported(info)
+        int id = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
+        status.setText(GeminiWidgetHost.supported(info) && NativeWidgetBindingPolicy.sameBinding(id, id,
+                info.provider.flattenToString(), state.getString(GeminiWidgetHost.ACTIVE_PROVIDER, null))
             ? "Bound Google widget: " + info.loadLabel(getPackageManager()) + ". Reopen DriveBridge Home to display it."
             : "No Google widget bound. Install Gemini and choose its actual widget below. Google may require phone setup.");
         select.setEnabled(!waiting); remove.setEnabled(!waiting && state.contains(GeminiWidgetHost.ACTIVE));
@@ -83,8 +84,9 @@ public final class GeminiWidgetSetupActivity extends Activity {
     }
     private boolean valid(int id) {
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(id);
-        ComponentName expected = ComponentName.unflattenFromString(state.getString(GeminiWidgetHost.PROVIDER, ""));
-        return GeminiWidgetHost.supported(info) && info.provider.equals(expected);
+        return GeminiWidgetHost.supported(info) && NativeWidgetBindingPolicy.sameBinding(id,
+                state.getInt(GeminiWidgetHost.PENDING, GeminiWidgetHost.NONE),
+                info.provider.flattenToString(), state.getString(GeminiWidgetHost.PROVIDER, null));
     }
     private void configure(int id) {
         if (!valid(id)) { cancelPending(); refresh(); return; }
@@ -99,8 +101,10 @@ public final class GeminiWidgetSetupActivity extends Activity {
         if (request != BIND && request != CONFIGURE) return;
         int id = state.getInt(GeminiWidgetHost.PENDING, GeminiWidgetHost.NONE);
         if (!waiting || state.getInt(GeminiWidgetHost.STAGE, 0) != request || id == GeminiWidgetHost.NONE) return;
-        if (result != RESULT_OK || (data != null && data.hasExtra(AppWidgetManager.EXTRA_APPWIDGET_ID)
-                && data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, GeminiWidgetHost.NONE) != id) || !valid(id)) {
+        Integer returnedId = data != null && data.hasExtra(AppWidgetManager.EXTRA_APPWIDGET_ID)
+                ? data.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, GeminiWidgetHost.NONE) : null;
+        if (!NativeWidgetBindingPolicy.acceptsResult(waiting, state.getInt(GeminiWidgetHost.STAGE, 0),
+                request, id, result == RESULT_OK, returnedId) || !valid(id)) {
             cancelPending(); refresh(); return;
         }
         if (request == BIND) configure(id); else commit(id);
@@ -108,7 +112,9 @@ public final class GeminiWidgetSetupActivity extends Activity {
     private void commit(int id) {
         if (!valid(id)) { cancelPending(); refresh(); return; }
         int old = state.getInt(GeminiWidgetHost.ACTIVE, GeminiWidgetHost.NONE);
-        if (state.edit().putInt(GeminiWidgetHost.ACTIVE, id).remove(GeminiWidgetHost.PENDING)
+        if (state.edit().putInt(GeminiWidgetHost.ACTIVE, id)
+                .putString(GeminiWidgetHost.ACTIVE_PROVIDER, state.getString(GeminiWidgetHost.PROVIDER, null))
+                .remove(GeminiWidgetHost.PENDING)
                 .remove(GeminiWidgetHost.PROVIDER).remove(GeminiWidgetHost.STAGE).commit()) {
             if (old != id) delete(old);
             waiting = false;
