@@ -52,6 +52,21 @@ public final class AppCatalog {
         return keys;
     }
 
+    /** Only approved MAIN/LAUNCHER entries may be selected, never an INFO-only activity. */
+    public static String selectPackageKey(Set<String> approved, String packageName, String preferredKey) {
+        if (packageName == null || packageName.isEmpty()) return null;
+        String prefix = packageName + "/";
+        if (preferredKey != null && preferredKey.startsWith(prefix) && approved.contains(preferredKey))
+            return preferredKey;
+        String only = null;
+        for (String key : approved) {
+            if (!key.startsWith(prefix)) continue;
+            if (only != null) return null; // Ambiguous: retain the ordinary app drawer choice.
+            only = key;
+        }
+        return only;
+    }
+
     public static AppEntry find(List<AppEntry> entries, String key) {
         if (key == null) return null;
         for (AppEntry entry : entries) if (entry.key.equals(key)) return entry;
