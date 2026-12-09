@@ -24,6 +24,17 @@ def tap(label,kind="content-desc",klass=None):
         raw=shell("cat","/sdcard/guest-home-lab.xml")
         (OUT/"last-ui.xml").write_text(raw)
         root=ET.fromstring(raw)
+        # Android's ordinary first-use immersive tutorial can appear asynchronously.
+        # Dismiss only the exact SystemUI tutorial confirmed by artifact 16265253632.
+        titles=[n for n in root.iter("node") if n.get("package")=="com.android.systemui" and n.get("resource-id")=="com.android.systemui:id/immersive_cling_title" and n.get("text")=="Viewing full screen"]
+        buttons=[n for n in root.iter("node") if n.get("package")=="com.android.systemui" and n.get("resource-id")=="com.android.systemui:id/ok" and n.get("text")=="Got it" and n.get("enabled")=="true" and n.get("clickable")=="true"]
+        if len(titles)==1 and len(buttons)==1:
+            capture("immersive-tutorial")
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",buttons[0].get("bounds")))
+            shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+            print("SYSTEMUI_IMMERSIVE_TUTORIAL_ACKNOWLEDGED",flush=True)
+            time.sleep(2)
+            continue
         nodes=[n for n in root.iter("node") if n.get(kind)==label and n.get("package")==PKG and n.get("enabled")=="true" and (klass is None or n.get("class")==klass)]
         if len(nodes)==1:
             x1,y1,x2,y2=map(int,re.findall(r"\d+",nodes[0].get("bounds")))
@@ -50,10 +61,8 @@ try:
     time.sleep(2);capture("guest-apps")
     # AppTile exposes its accessible label as content-desc on the parent, not a guaranteed
     # separately exposed TextView. Select the exact app tile after filtering the app drawer.
-    tap("Search apps",kind="text",klass="android.widget.EditText")
-    shell("input","text","Sett")
-    time.sleep(1)
-    capture("guest-filtered-apps")
+    # The reviewed unfiltered drawer already contains the exact Settings tile.
+    # Avoid IME focus and search-induced layout changes in this launch test.
     tap("Settings",kind="content-desc",klass="android.widget.LinearLayout")
     wait_activity("com.android.settings");capture("guest-settings")
     logs= shell("logcat","-d","-s","GuestHomeLab:I","*:S")
