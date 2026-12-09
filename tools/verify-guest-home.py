@@ -21,7 +21,9 @@ def wait_activity(pkg):
 def tap(label,kind="content-desc",klass=None):
     for _ in range(15):
         shell("uiautomator","dump","/sdcard/guest-home-lab.xml")
-        root=ET.fromstring(shell("cat","/sdcard/guest-home-lab.xml"))
+        raw=shell("cat","/sdcard/guest-home-lab.xml")
+        (OUT/"last-ui.xml").write_text(raw)
+        root=ET.fromstring(raw)
         nodes=[n for n in root.iter("node") if n.get(kind)==label and n.get("package")==PKG and n.get("enabled")=="true" and (klass is None or n.get("class")==klass)]
         if len(nodes)==1:
             x1,y1,x2,y2=map(int,re.findall(r"\d+",nodes[0].get("bounds")))
@@ -46,7 +48,14 @@ try:
     report["home_verified"]=True
     tap("Apps",klass="android.widget.ImageButton")
     time.sleep(2);capture("guest-apps")
-    tap("Settings",kind="text",klass="android.widget.TextView")
+    # AppTile exposes its accessible label as content-desc on the parent, not a guaranteed
+    # separately exposed TextView. Select the exact app tile after filtering the app drawer.
+    tap("Search apps",kind="text",klass="android.widget.EditText")
+    shell("input","text","Settings")
+    shell("input","keyevent","KEYCODE_BACK")
+    time.sleep(1)
+    capture("guest-filtered-apps")
+    tap("Settings",kind="content-desc",klass="android.widget.LinearLayout")
     wait_activity("com.android.settings");capture("guest-settings")
     report["local_app_launch_verified"]=True
     shell("input","keyevent","KEYCODE_HOME")
