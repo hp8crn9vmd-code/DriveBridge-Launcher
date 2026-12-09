@@ -24,9 +24,15 @@ def deny_notification_prompt(adb):
     root = ET.fromstring(adb("shell", "cat", path))
     for package in ("com.android.permissioncontroller", "com.google.android.permissioncontroller"):
         nodes = [node for node in root.iter("node") if node.get("package") == package]
-        if not any("notifications" in node.get("text", "").casefold() for node in nodes):
+        # The Google package retains the AOSP resource namespace.
+        ids = {"com.android.permissioncontroller:id/", package + ":id/"}
+        messages = {prefix + "permission_message" for prefix in ids}
+        if not any(node.get("resource-id") in messages and
+                   "drivebridge launcher to send you notifications" in node.get("text", "").casefold()
+                   for node in nodes):
             continue
-        deny = [node for node in nodes if node.get("resource-id") == package + ":id/permission_deny_button"]
+        deny_ids = {prefix + "permission_deny_button" for prefix in ids}
+        deny = [node for node in nodes if node.get("resource-id") in deny_ids and node.get("enabled") == "true"]
         if len(deny) == 1:
             bounds = list(map(int, re.findall(r"\d+", deny[0].get("bounds", ""))))
             if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
