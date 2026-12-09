@@ -67,6 +67,14 @@ def add_document_import(preset, java):
         '        File input = new File(downloads, "DriveBridge-Android17-ARM64");\n',
         "",
     )
+    # Bring up the complete guest with more headroom before measuring a smaller configuration.
+    for before, after in (
+        ("machine.setMemory(2048);", "machine.setMemory(4096);"),
+        ("machine.setCpuNum(2);", "machine.setCpuNum(4);"),
+        ("saved.getMemory() != 2048", "saved.getMemory() != 4096"),
+        ("saved.getCpuNum() != 2", "saved.getCpuNum() != 4"),
+    ):
+        source = replace_once(source, before, after)
     preset.write_text(replace_once(source, "importDisks(downloads, input, diskA, diskB);",
                                    "importDisks(c, document, diskA, diskB);"))
 

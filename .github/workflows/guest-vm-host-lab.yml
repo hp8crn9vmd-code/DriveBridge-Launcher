@@ -12,7 +12,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/lab/android17-guest-host'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +83,8 @@ jobs:
           grep -Fx "lib/$LAB_HOST_ABI/libqemu-system-aarch64.so" guest-host-output/APK-ENTRIES.txt
           grep -Fx "lib/$LAB_HOST_ABI/libqube.so" guest-host-output/APK-ENTRIES.txt
           grep -Fx 'assets/roms/QUBE_ARM_EFI.fd' guest-host-output/APK-ENTRIES.txt
+          grep -F 'machine.setMemory(4096);' qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java
+          grep -F 'machine.setCpuNum(4);' qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java
           cp "$apk" "guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-$LAB_HOST_ABI.apk"
           cp qube-upstream/COPYING qube-upstream/REUSED-BINARY-INVENTORY.txt guest-host-output/
           cp qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java guest-host-output/
@@ -99,6 +101,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Verify the original Android 17 guest archive
+        if: matrix.abi == 'x86_64'
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/arm64-lineage.zip"
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 30 --max-time 900 --proto '=https' --proto-redir '=https' \
+            -o "$archive" https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip
+          test "$(stat -c %s "$archive")" = 1122574226
+          echo "a3f70a6fb2b354fe15a18daeaaeae55617d0436c5e4a1e40b710adf51fcc2480  $archive" | sha256sum -c -
       - uses: reactivecircus/android-emulator-runner@v2
         if: matrix.abi == 'x86_64'
         with:
@@ -107,9 +118,11 @@ jobs:
           arch: x86_64
           channel: stable
           profile: pixel_6
+          ram-size: 8192M
+          disk-size: 20G
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime
+          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime --archive "$RUNNER_TEMP/arm64-lineage.zip"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
