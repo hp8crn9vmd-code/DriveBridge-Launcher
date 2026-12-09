@@ -717,8 +717,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void launch(ComponentName component) {
         if (BuildConfig.GUEST_HOME_LAB) {
+            android.util.Log.i("GuestHomeLab", "launch-request " + component);
             if (!guestHome() || !started || !resumed || component == null ||
                     AppCatalog.find(apps, component.flattenToString()) == null) {
+                android.util.Log.w("GuestHomeLab", "launch-denied home=" + guestHome() + " started=" + started + " resumed=" + resumed);
                 showStatus(R.string.status_rejected);
                 return;
             }
@@ -726,8 +728,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                         .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(intent);
+                android.util.Log.i("GuestHomeLab", "launch-submitted " + component.flattenToShortString());
                 hideStatus();
             } catch (android.content.ActivityNotFoundException | SecurityException failure) {
+                android.util.Log.w("GuestHomeLab", "launch-failed", failure);
                 showStatus(R.string.status_rejected);
             }
             return;

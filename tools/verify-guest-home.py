@@ -51,12 +51,13 @@ try:
     # AppTile exposes its accessible label as content-desc on the parent, not a guaranteed
     # separately exposed TextView. Select the exact app tile after filtering the app drawer.
     tap("Search apps",kind="text",klass="android.widget.EditText")
-    shell("input","text","Settings")
-    shell("input","keyevent","KEYCODE_BACK")
+    shell("input","text","Sett")
     time.sleep(1)
     capture("guest-filtered-apps")
     tap("Settings",kind="content-desc",klass="android.widget.LinearLayout")
     wait_activity("com.android.settings");capture("guest-settings")
+    logs= shell("logcat","-d","-s","GuestHomeLab:I","*:S")
+    assert "drawer-click com.android.settings/" in logs and "launch-submitted com.android.settings/" in logs, logs
     report["local_app_launch_verified"]=True
     shell("input","keyevent","KEYCODE_HOME")
     wait_activity(PKG);capture("guest-home-return")
@@ -70,3 +71,8 @@ except Exception as exc:
     raise
 finally:
     (OUT/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+    try:
+        (OUT/"guest-launch-log.txt").write_text(shell("logcat","-d","-s","GuestHomeLab:I","*:S")+"\n")
+        (OUT/"activity-state.txt").write_text(shell("dumpsys","activity","activities")+"\n")
+    except Exception as exc:
+        (OUT/"diagnostic-error.txt").write_text(str(exc)[:500]+"\n")

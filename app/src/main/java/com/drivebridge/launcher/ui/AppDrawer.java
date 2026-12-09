@@ -33,6 +33,7 @@ public final class AppDrawer extends LinearLayout {
     private final GridView grid;
     private final TextView empty;
     private final IconCache icons;
+    private final Consumer<AppEntry> openApp, favoriteApp;
     private final Adapter adapter = new Adapter();
     private List<AppEntry> all = List.of();
     private Predicate<AppEntry> isFavorite = app -> false;
@@ -40,6 +41,8 @@ public final class AppDrawer extends LinearLayout {
     public AppDrawer(Context context, IconCache icons, Consumer<AppEntry> open, Consumer<AppEntry> toggleFavorite) {
         super(context);
         this.icons = icons;
+        this.openApp = open;
+        this.favoriteApp = toggleFavorite;
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.color(context, R.color.bg));
         int pad = Ui.dp(context, 16);
@@ -80,8 +83,9 @@ public final class AppDrawer extends LinearLayout {
         grid.setClipToPadding(false);
         grid.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 12));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
-        grid.setOnItemClickListener((parent, view, position, id) -> open.accept(adapter.getItem(position)));
-        grid.setOnItemLongClickListener((parent, view, position, id) -> {
+        if (!com.drivebridge.launcher.BuildConfig.GUEST_HOME_LAB)
+            grid.setOnItemClickListener((parent, view, position, id) -> open.accept(adapter.getItem(position)));
+        if (!com.drivebridge.launcher.BuildConfig.GUEST_HOME_LAB) grid.setOnItemLongClickListener((parent, view, position, id) -> {
             toggleFavorite.accept(adapter.getItem(position));
             adapter.notifyDataSetChanged();
             return true;
@@ -133,6 +137,17 @@ public final class AppDrawer extends LinearLayout {
             AppEntry app = getItem(position);
             AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 52);
             if (tile.entry != app) tile.bind(app);
+            if (com.drivebridge.launcher.BuildConfig.GUEST_HOME_LAB) {
+                // Bind the current item after recycling; no stale adapter position.
+                tile.setOnClickListener(v -> {
+                    android.util.Log.i("GuestHomeLab", "drawer-click " + app.component.flattenToShortString());
+                    android.view.inputmethod.InputMethodManager ime = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+                    if (ime != null) ime.hideSoftInputFromWindow(search.getWindowToken(), 0);
+                    search.clearFocus();
+                    openApp.accept(app);
+                });
+                tile.setOnLongClickListener(v -> { favoriteApp.accept(app); notifyDataSetChanged(); return true; });
+            }
             tile.label.setTextColor(Ui.color(getContext(), isFavorite.test(app) ? R.color.accent : R.color.text));
             return tile;
         }
