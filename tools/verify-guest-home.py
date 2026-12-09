@@ -18,6 +18,28 @@ def wait_activity(pkg):
         if any(pkg+"/" in l for l in s.splitlines() if re.search(r"mResumedActivity|topResumedActivity|ResumedActivity",l)):return
         time.sleep(1)
     raise RuntimeError("Activity not resumed: "+pkg)
+def wait_visible(pkg, labels, name):
+    """Require rendered accessibility content and actual foreground focus, not merely resumed."""
+    for _ in range(20):
+        try:
+            shell("uiautomator","dump","/sdcard/guest-home-lab.xml")
+            raw=shell("cat","/sdcard/guest-home-lab.xml")
+            root=ET.fromstring(raw)
+            values={v for n in root.iter("node") if n.get("package")==pkg
+                    for v in (n.get("text"),n.get("content-desc")) if v}
+            focus=shell("dumpsys","window","windows")
+            focused=any(pkg+"/" in l for l in focus.splitlines() if "mCurrentFocus=" in l)
+            if focused and set(labels).issubset(values):
+                time.sleep(1)
+                capture(name)
+                (OUT/(name+".xml")).write_text(raw)
+                (OUT/(name+"-focus.txt")).write_text("\n".join(l for l in focus.splitlines() if "mCurrentFocus=" in l)+"\n")
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(1)
+    raise RuntimeError("Rendered focused content not verified: "+pkg+" "+str(labels))
+
 def tap(label,kind="content-desc",klass=None):
     for _ in range(15):
         shell("uiautomator","dump","/sdcard/guest-home-lab.xml")
@@ -64,13 +86,16 @@ try:
     # The reviewed unfiltered drawer already contains the exact Settings tile.
     # Avoid IME focus and search-induced layout changes in this launch test.
     tap("Settings",kind="content-desc",klass="android.widget.LinearLayout")
-    wait_activity("com.android.settings");capture("guest-settings")
+    wait_activity("com.android.settings")
+    wait_visible("com.android.settings",["Network & internet","Connected devices"],"guest-settings")
     logs= shell("logcat","-d","-s","GuestHomeLab:I","*:S")
     assert "drawer-click com.android.settings/" in logs and "launch-submitted com.android.settings/" in logs, logs
     report["local_app_launch_verified"]=True
     shell("input","keyevent","KEYCODE_HOME")
-    wait_activity(PKG);capture("guest-home-return")
+    wait_activity(PKG)
+    wait_visible(PKG,["Home","Apps"],"guest-home-return")
     report["home_return_verified"]=True
+    report["rendered_content_verified"]=True
     report["outcome"]="GUEST_HOME_LOCAL_APP_RUNTIME_VERIFIED"
     print(report["outcome"],flush=True)
 except Exception as exc:
