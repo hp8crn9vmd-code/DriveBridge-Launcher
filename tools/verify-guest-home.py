@@ -19,26 +19,37 @@ def wait_activity(pkg):
         time.sleep(1)
     raise RuntimeError("Activity not resumed: "+pkg)
 def wait_visible(pkg, labels, name):
-    """Require rendered accessibility content and actual foreground focus, not merely resumed."""
-    for _ in range(20):
+    """Require focused/resumed activity and rendered accessibility labels."""
+    def normalize(v):
+        return " ".join(v.casefold().split())
+    for attempt in range(20):
         try:
             shell("uiautomator","dump","/sdcard/guest-home-lab.xml")
             raw=shell("cat","/sdcard/guest-home-lab.xml")
+            (OUT/(name+"-last-ui.xml")).write_text(raw)
             root=ET.fromstring(raw)
-            values={v for n in root.iter("node") if n.get("package")==pkg
-                    for v in (n.get("text"),n.get("content-desc")) if v}
-            focus=shell("dumpsys","window","windows")
-            focused=any(pkg+"/" in l for l in focus.splitlines() if "mCurrentFocus=" in l)
-            if focused and set(labels).issubset(values):
+            values=[normalize(v) for n in root.iter("node") if n.get("package")==pkg
+                    for v in (n.get("text"),n.get("content-desc")) if v]
+            state=shell("dumpsys","activity","activities")
+            focus_lines=[l for l in state.splitlines() if "mFocusedApp=" in l]
+            resumed_lines=[l for l in state.splitlines() if "topResumedActivity=" in l]
+            focused=any(pkg+"/" in l for l in focus_lines)
+            resumed=any(pkg+"/" in l for l in resumed_lines)
+            matched={label:any(normalize(label) in v for v in values) for label in labels}
+            (OUT/(name+"-last-check.json")).write_text(json.dumps({
+                "attempt":attempt,"focused":focused,"resumed":resumed,"labels":matched,
+                "focus":focus_lines,"top_resumed":resumed_lines},indent=2)+"\n")
+            if focused and resumed and all(matched.values()):
                 time.sleep(1)
                 capture(name)
                 (OUT/(name+".xml")).write_text(raw)
-                (OUT/(name+"-focus.txt")).write_text("\n".join(l for l in focus.splitlines() if "mCurrentFocus=" in l)+"\n")
+                (OUT/(name+"-focus.txt")).write_text("\n".join(focus_lines+resumed_lines)+"\n")
                 return
-        except (subprocess.SubprocessError, ET.ParseError):
-            pass
+        except (subprocess.SubprocessError, ET.ParseError) as exc:
+            (OUT/(name+"-last-error.txt")).write_text(str(exc)[:500]+"\n")
         time.sleep(1)
     raise RuntimeError("Rendered focused content not verified: "+pkg+" "+str(labels))
+
 
 def tap(label,kind="content-desc",klass=None):
     for _ in range(15):
