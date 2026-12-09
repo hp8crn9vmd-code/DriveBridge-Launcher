@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """Check the embedded VM host entry on a disposable Android SDK emulator."""
+import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 import time
 import xml.etree.ElementTree as ET
 
 
 PACKAGE = "com.drivebridge.launcher.guestvmlab"
 ACTIVITY = f"{PACKAGE}/com.qubevm.main.QubeEmuActivity"
+ARCHIVE_NAME = "UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip"
+ARCHIVE_SHA = "a3f70a6fb2b354fe15a18daeaaeae55617d0436c5e4a1e40b710adf51fcc2480"
+DISKS = {
+    "vda.qcow2": "f65e2a3b878b211d6dacec4a18398cc791d8a411c9a82446c9a61f6f9c3627ef",
+    "vdb.qcow2": "de001102cbc8ff7aa8eb6c69d750cf22b94104935a0de6277ec5f24509927745",
+}
+DOCUMENTS = {"com.android.documentsui", "com.google.android.documentsui"}
 
 
 def run(*args, binary=False, timeout=25):
@@ -18,12 +26,28 @@ def run(*args, binary=False, timeout=25):
     return result.stdout if binary else result.stdout.decode(errors="replace").strip()
 
 
-def deny_notification_prompt(adb):
+def ui_nodes(adb):
     path = "/data/local/tmp/launcher-guest-host.xml"
+    adb("shell", "rm", "-f", path)
     adb("shell", "uiautomator", "dump", path)
     root = ET.fromstring(adb("shell", "cat", path))
+    return list(root.iter("node"))
+
+
+def tap_node(adb, nodes):
+    if len(nodes) != 1 or nodes[0].get("enabled") != "true":
+        return False
+    bounds = list(map(int, re.findall(r"\d+", nodes[0].get("bounds", ""))))
+    if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+        return False
+    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
+    return True
+
+
+def deny_notification_prompt(adb):
+    visible = ui_nodes(adb)
     for package in ("com.android.permissioncontroller", "com.google.android.permissioncontroller"):
-        nodes = [node for node in root.iter("node") if node.get("package") == package]
+        nodes = [node for node in visible if node.get("package") == package]
         # The Google package retains the AOSP resource namespace.
         ids = {"com.android.permissioncontroller:id/", package + ":id/"}
         messages = {prefix + "permission_message" for prefix in ids}
@@ -32,14 +56,135 @@ def deny_notification_prompt(adb):
                    for node in nodes):
             continue
         deny_ids = {prefix + "permission_deny_button" for prefix in ids}
-        deny = [node for node in nodes if node.get("resource-id") in deny_ids and node.get("enabled") == "true"]
-        if len(deny) == 1:
-            bounds = list(map(int, re.findall(r"\d+", deny[0].get("bounds", ""))))
-            if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
-                adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
+        tap_node(adb, [node for node in nodes if node.get("resource-id") in deny_ids])
 
 
-def main(apk, output):
+def matches_label(node, package, label):
+    return node.get("package") in package and label in (node.get("text"), node.get("content-desc"))
+
+
+def select_control(adb, predicate, timeout, name):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if tap_node(adb, [node for node in ui_nodes(adb) if predicate(node)]):
+                print("Selected:", name, flush=True)
+                return
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    raise RuntimeError("Expected unique visible control: " + name)
+
+
+def import_and_start(adb, archive, output, report, save):
+    with archive.open("rb") as guest_source:
+        if hashlib.file_digest(guest_source, "sha256").hexdigest() != ARCHIVE_SHA:
+            raise RuntimeError("Local Android 17 guest image digest mismatch")
+    remote = f"/sdcard/Download/{ARCHIVE_NAME}"
+    adb("shell", "mkdir", "-p", "/sdcard/Download")
+    adb("push", str(archive), remote, timeout=600)
+    if adb("shell", "sha256sum", remote, timeout=180).split()[0] != ARCHIVE_SHA:
+        raise RuntimeError("Staged guest image digest mismatch")
+    report["archive_staged"] = True
+    save()
+
+    launcher = {PACKAGE}
+    prepare = {"Prepare Android 17 ARM64 LAB", "PREPARE ANDROID 17 ARM64 LAB"}
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        try:
+            visible = ui_nodes(adb)
+            help_dialog = any(node.get("package") == PACKAGE and node.get("text", "").startswith(
+                "Welcome to Qube Emulator, a port of QEMU for Android devices.") for node in visible)
+            if help_dialog:
+                tap_node(adb, [node for node in visible if node.get("resource-id") == "android:id/button2"
+                               and node.get("text") == "OK"])
+            elif tap_node(adb, [node for node in visible if any(matches_label(node, launcher, label) for label in prepare)]):
+                break
+            else:
+                tap_node(adb, [node for node in visible if matches_label(node, launcher, "More options")])
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    else:
+        raise RuntimeError("Launcher Android 17 import action was never available")
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            visible = ui_nodes(adb)
+            if tap_node(adb, [node for node in visible if matches_label(node, DOCUMENTS, ARCHIVE_NAME)]):
+                break
+            downloads = [node for node in visible if matches_label(node, DOCUMENTS, "Downloads")]
+            if not tap_node(adb, downloads):
+                tap_node(adb, [node for node in visible if matches_label(node, DOCUMENTS, "Show roots")])
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    else:
+        raise RuntimeError("Android document picker did not open the exact guest archive")
+    report["document_selected"] = True
+    save()
+
+    deadline = time.monotonic() + 420
+    while time.monotonic() < deadline:
+        try:
+            visible = ui_nodes(adb)
+        except (subprocess.SubprocessError, ET.ParseError):
+            time.sleep(2)
+            continue
+        if any(matches_label(node, launcher, "Android 17 import failed") for node in visible):
+            raise RuntimeError("Launcher rejected the selected guest archive")
+        if any(matches_label(node, launcher, "Android 17 ready") for node in visible):
+            if tap_node(adb, [node for node in visible if node.get("resource-id") == "android:id/button1"
+                              and node.get("text") == "OK"]):
+                break
+        time.sleep(2)
+    else:
+        raise RuntimeError("Launcher did not report verified guest disks")
+
+    for name, expected in DISKS.items():
+        observed = adb("shell", "run-as", PACKAGE, "sha256sum",
+                       f"files/drivebridge-arm64-guest/{name}", timeout=180).split()
+        if not observed or observed[0] != expected:
+            raise RuntimeError("Launcher private VM disk digest mismatch: " + name)
+    report["private_guest_disks_verified"] = True
+    print("LAUNCHER_ANDROID17_PRIVATE_DISKS_VERIFIED", flush=True)
+    save()
+
+    select_control(adb, lambda node: node.get("package") == PACKAGE and
+                   node.get("resource-id", "").endswith(":id/machineval"), 45, "VM selector")
+    select_control(adb, lambda node: matches_label(node, launcher, "DriveBridge Android 17 ARM64 LAB"),
+                   30, "verified Android 17 workspace")
+    select_control(adb, lambda node: node.get("package") == PACKAGE and
+                   node.get("resource-id", "").endswith(":id/startvm"), 45, "start workspace")
+    report["guest_start_requested"] = True
+    save()
+    expected_activity = f"{PACKAGE}/com.max2idea.android.qube.main.QubeQGEActivity"
+    for index in range(36):
+        time.sleep(30)
+        if index < 3:
+            try:
+                visible = ui_nodes(adb)
+                if any(node.get("resource-id") == "com.android.systemui:id/immersive_cling_title"
+                       and node.get("text") == "Viewing full screen" for node in visible):
+                    tap_node(adb, [node for node in visible if node.get("resource-id") == "com.android.systemui:id/ok"
+                                   and node.get("text") == "Got it"])
+            except (subprocess.SubprocessError, ET.ParseError):
+                pass
+        activity = adb("shell", "dumpsys", "activity", "activities")
+        if any("topResumedActivity=" in line and expected_activity in line for line in activity.splitlines()):
+            report["guest_display_activity_observed"] = True
+        frame = adb("exec-out", "screencap", "-p", binary=True)
+        if frame.startswith(b"\x89PNG\r\n\x1a\n"):
+            (output / f"guest-frame-{index:02d}.png").write_bytes(frame)
+        save()
+    if not report.get("guest_display_activity_observed"):
+        raise RuntimeError("Launcher guest display activity was never observed")
+    print("LAUNCHER_ANDROID17_GUEST_FRAMES_REQUIRE_REVIEW", flush=True)
+
+
+def main(apk, output, archive=None):
     output.mkdir(exist_ok=False)
     report = {
         "scope": "x86 Android SDK host entry and initial rendering",
@@ -103,6 +248,9 @@ def main(apk, output):
         (output / "launcher-embedded-host.png").write_bytes(screenshot)
         report["host_entry_verified"] = True
         print("LAUNCHER_EMBEDDED_VM_HOST_ENTRY_VERIFIED", flush=True)
+        save()
+        if archive is not None:
+            import_and_start(adb, archive, output, report, save)
     except Exception as exc:
         report["error"] = str(exc)[:500]
         if adb is not None:
@@ -124,4 +272,9 @@ def main(apk, output):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--archive", type=Path)
+    arguments = parser.parse_args()
+    main(arguments.apk, arguments.output, arguments.archive)

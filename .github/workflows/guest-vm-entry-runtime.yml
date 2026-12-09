@@ -1,4 +1,4 @@
-name: Verify the existing Launcher VM host APK at runtime
+name: Import and boot Android 17 in the existing Launcher VM host APK
 
 on:
   push:
@@ -13,15 +13,15 @@ jobs:
   verify:
     if: github.ref == 'refs/heads/lab/android17-guest-entry-test'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          run-id: 48376281314
-          artifact-ids: 16320782225
+          run-id: 48379373173
+          artifact-ids: 16321204324
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: installed-input
           merge-multiple: true
@@ -30,8 +30,16 @@ jobs:
           set -euo pipefail
           cd installed-input/guest-host-output
           sha256sum -c SHA256SUMS.txt
-          grep -Fx '0da7bc08acc314064356a680e16acf2f895c6ef8' LAUNCHER-COMMIT.txt
+          grep -Fx '9c0ddab2b524559339d5e02983d606e3575a0f93' LAUNCHER-COMMIT.txt
           test -s DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk
+      - name: Download and verify the complete Android 17 guest archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/arm64-lineage.zip"
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 30 --max-time 900 --proto '=https' --proto-redir '=https' \
+            -o "$archive" https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/UTM-VM-lineage-24.0-20261129-jqssun-virtio_arm64only.zip
+          test "$(stat -c %s "$archive")" = 1122574226
+          echo "a3f70a6fb2b354fe15a18daeaaeae55617d0436c5e4a1e40b710adf51fcc2480  $archive" | sha256sum -c -
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,9 +59,11 @@ jobs:
           arch: x86_64
           channel: stable
           profile: pixel_6
+          ram-size: 8192M
+          disk-size: 20G
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 tools/test-guest-vm-host-launch.py installed-input/guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk guest-host-runtime
+          script: python3 tools/test-guest-vm-host-launch.py installed-input/guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk guest-host-runtime --archive "$RUNNER_TEMP/arm64-lineage.zip"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
