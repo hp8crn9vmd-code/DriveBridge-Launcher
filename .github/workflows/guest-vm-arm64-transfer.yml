@@ -1,0 +1,69 @@
+name: Transfer the verified ARM64 Launcher lab APK
+
+on:
+  push:
+    branches: [lab/android17-arm64-transfer]
+    paths: ['.github/workflows/guest-vm-arm64-transfer.yml']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  transfer:
+    if: github.ref == 'refs/heads/lab/android17-arm64-transfer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 48379373173
+          artifact-ids: 16323655023
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: installed-input
+          merge-multiple: true
+      - name: Preserve the existing APK and matching source bundle
+        run: |
+          set -euo pipefail
+          bundle="$PWD/installed-input/guest-host-output"
+          output="$PWD/transfer"
+          apk=DriveBridge-Launcher-Android17-guest-LAB-arm64-v8a.apk
+          mkdir "$output"
+          cd "$bundle"
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx '9c0ddab2b524559339d5e02983d606e3575a0f93' LAUNCHER-COMMIT.txt
+          split -b 16M -d -a 2 "$apk" "$output/$apk.part-"
+          test "$(find "$output" -name '*.part-*' -type f | wc -l)" -eq 4
+          tar --exclude="./$apk" -czf "$output/Launcher-Android17-ARM64-LAB-source.tar.gz" .
+          cp SHA256SUMS.txt "$output/"
+          cd "$output"
+          sha256sum ./*.part-* ./*.tar.gz > SHA256TRANSFER.txt
+          test "$(cat "$apk".part-* | sha256sum | cut -d ' ' -f 1)" = "$(grep -F "  $apk" SHA256SUMS.txt | cut -d ' ' -f 1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-ARM64-APK-part-00
+          path: transfer/*.part-00
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-ARM64-APK-part-01
+          path: transfer/*.part-01
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-ARM64-APK-part-02
+          path: transfer/*.part-02
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-ARM64-APK-part-03
+          path: transfer/*.part-03
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-ARM64-APK-checksums-and-source
+          path: |
+            transfer/*.tar.gz
+            transfer/*.txt
+          if-no-files-found: error
