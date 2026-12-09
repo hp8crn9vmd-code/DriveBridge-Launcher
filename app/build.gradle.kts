@@ -21,6 +21,7 @@ android {
         targetSdk = 37
         versionCode = 2
         versionName = "0.2.0"
+        buildConfigField("boolean", "GUEST_HOME_LAB", "false")
     }
 
     signingConfigs {
@@ -36,6 +37,13 @@ android {
     }
 
     buildTypes {
+        create("guestLab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".guestlab"
+            versionNameSuffix = "-guestlab"
+            buildConfigField("boolean", "GUEST_HOME_LAB", "true")
+            matchingFallbacks += listOf("debug")
+        }
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")

@@ -114,7 +114,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             resetInterruptedSplit = state.getBoolean("split_interrupted");
         }
         buildViews();
-        connection = session = host.attach(ProfileSession.from(getIntent()));
+        connection = session = host.attach(BuildConfig.GUEST_HOME_LAB ? null : ProfileSession.from(getIntent()));
         if (!host.canSplit()) { splitRequested = false; second = null; resetInterruptedSplit = false; }
         if (resetInterruptedSplit) { splitRequested = false; second = null; target = false; }
         arrange();
@@ -138,7 +138,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        connection = session = host.attach(ProfileSession.from(intent));
+        connection = session = host.attach(BuildConfig.GUEST_HOME_LAB ? null : ProfileSession.from(intent));
         target = false;
         current = null;
         second = null;
@@ -227,7 +227,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             main.post(() -> { if (started && run == session) setApps(loaded); });
         });
         refreshSplitControl();
-        showStatus(host.connected() ? R.string.status_connecting : R.string.status_standalone);
+        if (guestHome()) hideStatus();
+        else showStatus(host.connected() ? R.string.status_connecting : R.string.status_standalone);
         layoutChanged();
     }
 
@@ -273,6 +274,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         Ui.visible(status, false);
 
         dock = new DockBar(this, icons, this);
+        if (BuildConfig.GUEST_HOME_LAB) {
+            Ui.visible(dock.music, false);
+            Ui.visible(dock.split, false);
+        }
         dockPx = Ui.dp(this, DOCK_DP);
         root.addView(dock, new LinearLayout.LayoutParams(-1, dockPx));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -296,7 +301,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** Music column first or last, sized 3:7 like the host's reserved rectangle. */
     private void arrange() {
         workspace.removeAllViews();
-        boolean music = prefs.musicVisible() && !splitRequested;
+        boolean music = !BuildConfig.GUEST_HOME_LAB && prefs.musicVisible() && !splitRequested;
         if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
         workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
                 : DashboardGeometry.MUSIC_DENOMINATOR));
@@ -704,7 +709,29 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return true;
     }
 
+    private boolean guestHome() {
+        Display display = getDisplay();
+        return BuildConfig.GUEST_HOME_LAB && !host.connected() && display != null &&
+                display.getDisplayId() == Display.DEFAULT_DISPLAY;
+    }
+
     private void launch(ComponentName component) {
+        if (BuildConfig.GUEST_HOME_LAB) {
+            if (!guestHome() || !started || !resumed || component == null ||
+                    AppCatalog.find(apps, component.flattenToString()) == null) {
+                showStatus(R.string.status_rejected);
+                return;
+            }
+            try {
+                Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                hideStatus();
+            } catch (android.content.ActivityNotFoundException | SecurityException failure) {
+                showStatus(R.string.status_rejected);
+            }
+            return;
+        }
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
         if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
@@ -767,6 +794,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void publishLayout() {
         if (!started) return;
+        if (guestHome()) {
+            side.showAccess(false);
+            dock.setNotifications(false, 0);
+            hideStatus();
+            return;
+        }
         Display display = getDisplay();
         if (!host.connected() || display == null || display.getDisplayId() == Display.DEFAULT_DISPLAY || !host.canChrome()) {
             side.showAccess(false);

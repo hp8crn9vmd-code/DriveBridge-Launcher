@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Verify isolated guest HOME on a disposable API37 SDK emulator."""
+import json,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
+OUT=pathlib.Path("guest-home-evidence");OUT.mkdir(exist_ok=True)
+PKG="com.drivebridge.launcher.guestlab"
+HOME=PKG+"/com.drivebridge.launcher.LauncherActivity"
+def adb(*args,binary=False):
+    r=subprocess.run(["adb",*args],capture_output=True,check=True,timeout=40)
+    return r.stdout if binary else r.stdout.decode(errors="replace").strip()
+def shell(*args):return adb("shell",*args)
+def capture(name):
+    data=adb("exec-out","screencap","-p",binary=True)
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    (OUT/(name+".png")).write_bytes(data)
+def wait_activity(pkg):
+    for _ in range(20):
+        s=shell("dumpsys","activity","activities")
+        if any(pkg+"/" in l for l in s.splitlines() if re.search(r"mResumedActivity|topResumedActivity|ResumedActivity",l)):return
+        time.sleep(1)
+    raise RuntimeError("Activity not resumed: "+pkg)
+def tap(label,kind="content-desc",klass=None):
+    for _ in range(15):
+        shell("uiautomator","dump","/sdcard/guest-home-lab.xml")
+        root=ET.fromstring(shell("cat","/sdcard/guest-home-lab.xml"))
+        nodes=[n for n in root.iter("node") if n.get(kind)==label and n.get("package")==PKG and n.get("enabled")=="true" and (klass is None or n.get("class")==klass)]
+        if len(nodes)==1:
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",nodes[0].get("bounds")))
+            shell("input","tap",str((x1+x2)//2),str((y1+y2)//2));return
+        time.sleep(1)
+    raise RuntimeError("Unique launcher control unavailable: "+label)
+report={"scope":"Direct SDK37 x86 emulator; not nested VM, physical phone or CarLife proof","home_verified":False,"local_app_launch_verified":False,"home_return_verified":False}
+try:
+    ds=[x.split() for x in adb("devices").splitlines()[1:] if x.strip()]
+    assert len(ds)==1 and re.fullmatch(r"emulator-\d+",ds[0][0]) and ds[0][1:]==["device"]
+    assert shell("getprop","ro.kernel.qemu")=="1" and shell("getprop","ro.build.version.sdk")=="37"
+    assert shell("getenforce")=="Enforcing" and shell("getprop","sys.boot_completed")=="1"
+    assert shell("settings","get","secure","user_setup_complete")=="1"
+    assert shell("settings","get","global","device_provisioned")=="1"
+    assert adb("install",sys.argv[1]).endswith("Success")
+    selection=shell("cmd","package","set-home-activity",HOME)
+    (OUT/"home-selection.txt").write_text(selection+"\n")
+    resolved=shell("cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.HOME")
+    assert HOME in resolved or PKG+"/.LauncherActivity" in resolved,resolved
+    shell("input","keyevent","KEYCODE_HOME")
+    wait_activity(PKG);time.sleep(2);capture("guest-home")
+    report["home_verified"]=True
+    tap("Apps",klass="android.widget.ImageButton")
+    time.sleep(2);capture("guest-apps")
+    tap("Settings",kind="text",klass="android.widget.TextView")
+    wait_activity("com.android.settings");capture("guest-settings")
+    report["local_app_launch_verified"]=True
+    shell("input","keyevent","KEYCODE_HOME")
+    wait_activity(PKG);capture("guest-home-return")
+    report["home_return_verified"]=True
+    report["outcome"]="GUEST_HOME_LOCAL_APP_RUNTIME_VERIFIED"
+    print(report["outcome"],flush=True)
+except Exception as exc:
+    report["error"]=str(exc)[:500]
+    try:capture("last-state")
+    except Exception:pass
+    raise
+finally:
+    (OUT/"report.json").write_text(json.dumps(report,indent=2)+"\n")
