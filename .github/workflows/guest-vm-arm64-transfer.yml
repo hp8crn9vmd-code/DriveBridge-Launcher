@@ -18,8 +18,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          run-id: 48379373173
-          artifact-ids: 16323655023
+          run-id: 48385485433
+          artifact-ids: 16326722232
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: installed-input
           merge-multiple: true
@@ -32,7 +32,7 @@ jobs:
           mkdir "$output"
           cd "$bundle"
           sha256sum -c SHA256SUMS.txt
-          grep -Fx '9c0ddab2b524559339d5e02983d606e3575a0f93' LAUNCHER-COMMIT.txt
+          grep -Fx 'ab6dac5b68357dedfdfd87089e5cb9984fd85a3b' LAUNCHER-COMMIT.txt
           split -n 4 -d -a 2 "$apk" "$output/$apk.part-"
           for part in "$output/$apk".part-*; do test -s "$part"; done
           tar --exclude="./$apk" -czf "$output/Launcher-Android17-ARM64-LAB-source.tar.gz" .
