@@ -33,8 +33,8 @@ jobs:
           cd "$bundle"
           sha256sum -c SHA256SUMS.txt
           grep -Fx '9c0ddab2b524559339d5e02983d606e3575a0f93' LAUNCHER-COMMIT.txt
-          split -b 16M -d -a 2 "$apk" "$output/$apk.part-"
-          test "$(find "$output" -name '*.part-*' -type f | wc -l)" -eq 4
+          split -n 4 -d -a 2 "$apk" "$output/$apk.part-"
+          for part in "$output/$apk".part-*; do test -s "$part"; done
           tar --exclude="./$apk" -czf "$output/Launcher-Android17-ARM64-LAB-source.tar.gz" .
           cp SHA256SUMS.txt "$output/"
           cd "$output"
