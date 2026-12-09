@@ -1,0 +1,62 @@
+name: Verify the existing Launcher VM host APK at runtime
+
+on:
+  push:
+    branches: [lab/android17-guest-entry-test]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/lab/android17-guest-entry-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 48376281314
+          artifact-ids: 16320782225
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: installed-input
+          merge-multiple: true
+      - name: Verify the existing APK archive contents
+        run: |
+          set -euo pipefail
+          cd installed-input/guest-host-output
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx '0da7bc08acc314064356a680e16acf2f895c6ef8' LAUNCHER-COMMIT.txt
+          test -s DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Enable KVM for a disposable SDK emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          channel: stable
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 tools/test-guest-vm-host-launch.py installed-input/guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk guest-host-runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Launcher-guest-host-runtime-only
+          path: guest-host-runtime/
+          if-no-files-found: warn
