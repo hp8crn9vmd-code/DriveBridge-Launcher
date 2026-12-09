@@ -74,6 +74,9 @@ jobs:
           grep -F "package: name='com.drivebridge.launcher.guestvmlab'" guest-host-output/APK-METADATA.txt
           grep -F "launchable-activity: name='com.qubevm.main.QubeEmuActivity'" guest-host-output/APK-METADATA.txt
           grep -Fx "targetSdkVersion:'37'" guest-host-output/APK-METADATA.txt
+          if grep -F 'android.permission.MANAGE_EXTERNAL_STORAGE' guest-host-output/APK-METADATA.txt; then
+            exit 1
+          fi
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > guest-host-output/APK-MANIFEST.txt
           grep -E 'android:allowBackup\([^)]*\)=\(type 0x12\)0x0$' guest-host-output/APK-MANIFEST.txt
           unzip -Z1 "$apk" > guest-host-output/APK-ENTRIES.txt

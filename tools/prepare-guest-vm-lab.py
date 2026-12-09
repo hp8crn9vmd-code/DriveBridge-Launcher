@@ -15,6 +15,124 @@ def android(name):
     return f"{{{ANDROID}}}{name}"
 
 
+def replace_once(source, before, after):
+    if source.count(before) != 1:
+        raise ValueError("Unexpected pinned source at: " + before.splitlines()[0])
+    return source.replace(before, after, 1)
+
+
+def add_document_import(preset, java):
+    source = replace_once(preset.read_text(), "import android.os.Environment;", "import android.net.Uri;")
+    start = source.index("    private static void verifyArchive(")
+    end = source.index("    private static ZipEntry diskEntry(", start)
+    source = source[:start] + source[end:]
+    start = source.index("    private static void importDisks(")
+    end = source.index("    private static File copyVerified(", start)
+    source = source[:start] + """    private static void importDisks(Context context, Uri document, File diskA, File diskB) throws Exception {
+        File archive = new File(diskA.getParentFile(), "android17-import.zip");
+        try {
+            try (InputStream selected = context.getContentResolver().openInputStream(document)) {
+                if (selected == null) throw new IllegalStateException("Unable to read the selected archive");
+                copyVerified(selected, archive, ARCHIVE_BYTES, ARCHIVE_SHA);
+            }
+            try (ZipFile zip = new ZipFile(archive)) {
+                ZipEntry a = diskEntry(zip, "vda.qcow2", DISK_A_BYTES);
+                ZipEntry b = diskEntry(zip, "vdb.qcow2", DISK_B_BYTES);
+                try (InputStream stream = zip.getInputStream(a)) {
+                    copyVerified(stream, diskA, DISK_A_BYTES, DISK_A_SHA);
+                }
+                try (InputStream stream = zip.getInputStream(b)) {
+                    copyVerified(stream, diskB, DISK_B_BYTES, DISK_B_SHA);
+                }
+            }
+        } finally {
+            if (archive.exists() && !archive.delete()) {
+                throw new IllegalStateException("Unable to remove the staged archive");
+            }
+        }
+    }
+
+""" + source[end:]
+    source = replace_once(source, "void prepare(Context c) throws Exception",
+                          "void prepare(Context c, Uri document) throws Exception")
+    source = replace_once(
+        source,
+        '        if (!Environment.isExternalStorageManager()) throw new IllegalStateException("Storage consent required");',
+        '        if (document == null || !"content".equals(document.getScheme()))\n'
+        '            throw new IllegalStateException("Select the Android 17 archive from the file picker");',
+    )
+    source = replace_once(
+        source,
+        '        File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);\n'
+        '        File input = new File(downloads, "DriveBridge-Android17-ARM64");\n',
+        "",
+    )
+    preset.write_text(replace_once(source, "importDisks(downloads, input, diskA, diskB);",
+                                   "importDisks(c, document, diskA, diskB);"))
+
+    activity = java / "main/QubeActivity.java"
+    source = activity.read_text()
+    start = source.index("        if (item.getItemId() == com.max2idea.android.qube.machine.DriveBridgeLabPreset.MENU_ID")
+    end = source.index("        super.onOptionsItemSelected(item);", start)
+    source = source[:start] + """        if (item.getItemId() == com.max2idea.android.qube.machine.DriveBridgeLabPreset.MENU_ID
+                && com.max2idea.android.qube.machine.DriveBridgeLabPreset.isAvailable(this)) {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/octet-stream"});
+            picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(picker, 0x4442);
+            return true;
+        }
+
+""" + source[end:]
+    source = replace_once(
+        source,
+        "        handleActivityResult(requestCode, resultCode, data);",
+        """        if (requestCode == 0x4442) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri document = data.getData();
+                new Thread(() -> {
+                    try {
+                        com.max2idea.android.qube.machine.DriveBridgeLabPreset.prepare(this, document);
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            populateMachines(com.max2idea.android.qube.machine.DriveBridgeLabPreset.NAME);
+                            new MaterialAlertDialogBuilder(this)
+                                    .setTitle("Android 17 ready")
+                                    .setMessage("The verified guest disks are ready. Select the workspace and press Start.")
+                                    .setPositiveButton(android.R.string.ok, null).show();
+                        });
+                    } catch (Exception failure) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            new MaterialAlertDialogBuilder(this)
+                                    .setTitle("Android 17 import failed")
+                                    .setMessage(failure.getMessage())
+                                    .setPositiveButton(android.R.string.ok, null).show();
+                        });
+                    }
+                }, "launcher-guest-import").start();
+            }
+            return;
+        }
+        handleActivityResult(requestCode, resultCode, data);""",
+    )
+    source = replace_once(source, "        checkUpdate();\n", "")
+    activity.write_text(replace_once(source, "    private void checkStoragePermission() {",
+        """    private void checkStoragePermission() {
+        if (com.max2idea.android.qube.machine.DriveBridgeLabPreset.isAvailable(this)) return;"""))
+
+    application = java / "main/QubeApplication.java"
+    application.write_text(replace_once(application.read_text(),
+        "Config.storagedir = Environment.getExternalStorageDirectory().toString();",
+        "Config.storagedir = getFilesDir().getAbsolutePath();"))
+    logger = java / "log/Logger.java"
+    logger.write_text(replace_once(logger.read_text(),
+        'new File(Environment.getExternalStorageDirectory(), Config.APP_NAME + "/logs")',
+        'new File(context.getFilesDir(), "guest-logs")'))
+
+
 def prepare(upstream, launcher_manifest):
     module = upstream / "qube-android-lib"
     frontend = upstream / "qube-android-app" / "src/main"
@@ -24,6 +142,13 @@ def prepare(upstream, launcher_manifest):
     if source.count(old_package) != 1:
         raise ValueError("Expected the pinned ARM64 lab preset")
     preset.write_text(source.replace(old_package, '"com.drivebridge.launcher.guestvmlab".equals(c.getPackageName())'))
+    java = module / "src/main/java/com/max2idea/android/qube"
+    add_document_import(preset, java)
+
+    library_manifest = module / "src/main/AndroidManifest.xml"
+    source = replace_once(library_manifest.read_text(),
+                          '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n', "")
+    library_manifest.write_text(replace_once(source, '\n        android:requestLegacyExternalStorage="true"', ""))
 
     library_build = module / "build.gradle"
     source = library_build.read_text()
