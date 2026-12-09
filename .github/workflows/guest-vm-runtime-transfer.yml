@@ -1,0 +1,39 @@
+name: Separate the verified Launcher runtime capture
+
+on:
+  push:
+    branches: [lab/android17-arm64-transfer]
+    paths: ['.github/workflows/guest-vm-runtime-transfer.yml']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/lab/android17-arm64-transfer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 48385485433
+          artifact-ids: 16329655662
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: verified-capture
+          merge-multiple: true
+      - name: Verify the original build and the small runtime capture
+        run: |
+          set -euo pipefail
+          grep -Fx 'ab6dac5b68357dedfdfd87089e5cb9984fd85a3b' verified-capture/guest-host-output/LAUNCHER-COMMIT.txt
+          (cd verified-capture/guest-host-output && sha256sum -c SHA256SUMS.txt)
+          cd verified-capture/guest-host-runtime
+          test -s report.json
+          test -s guest-frame-35.png
+          sha256sum ./*.json ./*.png ./*.txt > SHA256RUNTIME.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-4GiB-runtime-only
+          path: verified-capture/guest-host-runtime/
+          if-no-files-found: error
