@@ -1,0 +1,87 @@
+name: Launcher ARM64 Android 17 VM host lab
+
+on:
+  push:
+    branches: [lab/android17-guest-host]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/lab/android17-guest-host'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hp8crn9vmd-code/DriveBridge
+          ref: ad4137103418a5de2ddb52dcba10f8ef165e9ee2
+          path: drivebridge-lab
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rhn-1k/QubeVM
+          ref: 7723b0feaab3b24a62b0c2da6959ce02adbd8f86
+          path: qube-upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare exact ARM64 native inputs and build the Launcher lab
+        run: |
+          set -euo pipefail
+          donor="$RUNNER_TEMP/qube-original.apk"
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 --proto '=https' --proto-redir '=https' \
+            -o "$donor" https://github.com/rhn-1k/QubeVM/releases/download/7.1.6/qube-q11.1.3-android-arm64-v8a-release.apk
+          echo "37c633b161182e7c600f8401f74429ef6914abb6bef293ab67fb9d72916cb727  $donor" | sha256sum -c -
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$donor"
+          python3 drivebridge-lab/tools/qube-lab/prepare-source-frontend.py qube-upstream "$donor" \
+            drivebridge-lab/tools/qube-lab/source/arm64/DriveBridgeLabPreset.java arm64-v8a
+          python3 tools/prepare-guest-vm-lab.py qube-upstream app/src/main/AndroidManifest.xml
+          git -C qube-upstream diff --check
+          ./gradlew --no-daemon :app:assembleDebug \
+            -PguestVmLabSource=qube-upstream/qube-android-lib -Pandroid.useAndroidX=true -PqemuVersion=11.1.3
+      - name: Verify the single Launcher APK and prepare research evidence
+        run: |
+          set -euo pipefail
+          mkdir -p guest-host-output
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          "$apksigner" verify --verbose --print-certs "$apk" > guest-host-output/APK-SIGNATURE.txt
+          "$aapt" dump badging "$apk" > guest-host-output/APK-METADATA.txt
+          grep -F "package: name='com.drivebridge.launcher.guestvmlab'" guest-host-output/APK-METADATA.txt
+          grep -F "launchable-activity: name='com.qubevm.main.QubeEmuActivity'" guest-host-output/APK-METADATA.txt
+          grep -Fx "targetSdkVersion:'37'" guest-host-output/APK-METADATA.txt
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > guest-host-output/APK-MANIFEST.txt
+          grep -E 'android:allowBackup\([^)]*\)=\(type 0x12\)0x0$' guest-host-output/APK-MANIFEST.txt
+          unzip -Z1 "$apk" > guest-host-output/APK-ENTRIES.txt
+          grep -Fx 'lib/arm64-v8a/libqemu-system-aarch64.so' guest-host-output/APK-ENTRIES.txt
+          grep -Fx 'lib/arm64-v8a/libqube.so' guest-host-output/APK-ENTRIES.txt
+          grep -Fx 'assets/roms/QUBE_ARM_EFI.fd' guest-host-output/APK-ENTRIES.txt
+          cp "$apk" guest-host-output/DriveBridge-Launcher-Android17-ARM64-LAB.apk
+          cp qube-upstream/COPYING qube-upstream/REUSED-BINARY-INVENTORY.txt guest-host-output/
+          cp qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java guest-host-output/
+          git -C qube-upstream diff > guest-host-output/qube-source.patch
+          git -C qube-upstream archive --format=tar.gz -o "$PWD/guest-host-output/qube-upstream-source.tar.gz" HEAD
+          cp tools/prepare-guest-vm-lab.py drivebridge-lab/tools/qube-lab/prepare-source-frontend.py guest-host-output/
+          git rev-parse HEAD > guest-host-output/LAUNCHER-COMMIT.txt
+          git -C qube-upstream rev-parse HEAD > guest-host-output/QUBE-COMMIT.txt
+          printf '%s\n' 'Debug Launcher bundle with embedded ARM64 guest VM host and original app classes. Uses a separately supplied pinned Android 17 system image. Build and manifest evidence only.' > guest-host-output/BUILD-SCOPE.txt
+          (cd guest-host-output && sha256sum *.apk *.txt *.patch *.java *.py *.tar.gz COPYING > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Launcher-Android17-ARM64-guest-host-LAB
+          path: guest-host-output/
+          if-no-files-found: error
+          retention-days: 7

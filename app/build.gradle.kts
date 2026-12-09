@@ -2,6 +2,8 @@ import java.util.Properties
 
 plugins { id("com.android.application") }
 
+val guestVmLab = providers.gradleProperty("guestVmLabSource").orNull
+
 // Optional release signing. Supply a keystore through signing.properties (not committed)
 // or the DBL_* environment variables used by the CI workflow.
 val signing = Properties().apply {
@@ -36,10 +38,19 @@ android {
     }
 
     buildTypes {
+        if (guestVmLab != null) {
+            getByName("debug") {
+                applicationIdSuffix = ".guestvmlab"
+            }
+        }
         getByName("release") {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
+    }
+
+    if (guestVmLab != null) {
+        sourceSets.getByName("main").manifest.srcFile(rootProject.file("$guestVmLab/launcher-manifest.xml"))
     }
 
     buildFeatures { buildConfig = true }
@@ -52,7 +63,18 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+androidComponents {
+    if (guestVmLab != null) {
+        beforeVariants(selector().withBuildType("release")) {
+            it.enable = false
+        }
+    }
+}
+
 dependencies {
     implementation(project(":profile-sdk"))
+    if (guestVmLab != null) {
+        debugImplementation(project(":guest-vm"))
+    }
     testImplementation("junit:junit:4.13.2")
 }

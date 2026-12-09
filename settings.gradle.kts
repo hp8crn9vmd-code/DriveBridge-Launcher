@@ -20,3 +20,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "DriveBridge-Launcher"
 include(":app", ":profile-sdk")
+
+providers.gradleProperty("guestVmLabSource").orNull?.let { source ->
+    include(":guest-vm")
+    project(":guest-vm").projectDir = file(source)
+}
