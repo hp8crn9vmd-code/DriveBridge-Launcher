@@ -190,6 +190,18 @@ def import_and_start(adb, archive, output, report, save):
     print("LAUNCHER_ANDROID17_GUEST_FRAMES_REQUIRE_REVIEW", flush=True)
 
 
+def copy_guest_serial(adb, output):
+    private_dir = "files/drivebridge-arm64-guest"
+    names = adb("shell", "run-as", PACKAGE, "ls", private_dir).splitlines()
+    logs = [name for name in names if re.fullmatch(r"guest-uart--?\d+\.log", name)]
+    if len(logs) != 1:
+        return
+    serial = adb("exec-out", "run-as", PACKAGE, "tail", "-c", "262144",
+                 f"{private_dir}/{logs[0]}", binary=True, timeout=20)
+    if serial:
+        (output / "guest-serial-tail.log").write_bytes(serial)
+
+
 def main(apk, output, archive=None):
     output.mkdir(exist_ok=False)
     report = {
@@ -274,6 +286,11 @@ def main(apk, output, archive=None):
                     continue
         raise
     finally:
+        if archive is not None and adb is not None and report.get("guest_start_requested"):
+            try:
+                copy_guest_serial(adb, output)
+            except subprocess.SubprocessError as exc:
+                print("Guest serial observation unavailable:", str(exc)[:180], flush=True)
         save()
 
 

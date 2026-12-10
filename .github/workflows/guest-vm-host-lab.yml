@@ -82,9 +82,11 @@ jobs:
           unzip -Z1 "$apk" > guest-host-output/APK-ENTRIES.txt
           grep -Fx "lib/$LAB_HOST_ABI/libqemu-system-aarch64.so" guest-host-output/APK-ENTRIES.txt
           grep -Fx "lib/$LAB_HOST_ABI/libqube.so" guest-host-output/APK-ENTRIES.txt
+          grep -Fx "lib/$LAB_HOST_ABI/libvirglrenderer.so" guest-host-output/APK-ENTRIES.txt
           grep -Fx 'assets/roms/QUBE_ARM_EFI.fd' guest-host-output/APK-ENTRIES.txt
           grep -F 'machine.setMemory(4096);' qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java
           grep -F 'machine.setCpuNum(4);' qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java
+          grep -F 'machine.setVga("virtio-gpu-gl-pci");' qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java
           cp "$apk" "guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-$LAB_HOST_ABI.apk"
           cp qube-upstream/COPYING qube-upstream/REUSED-BINARY-INVENTORY.txt guest-host-output/
           cp qube-upstream/qube-android-lib/src/main/java/com/max2idea/android/qube/machine/DriveBridgeLabPreset.java guest-host-output/
@@ -131,4 +133,11 @@ jobs:
             guest-host-output/
             guest-host-runtime/
           if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.abi == 'x86_64'
+        with:
+          name: Launcher-Android17-guest-runtime-only
+          path: guest-host-runtime/
+          if-no-files-found: warn
           retention-days: 7

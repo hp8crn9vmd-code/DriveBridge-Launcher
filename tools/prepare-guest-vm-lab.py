@@ -73,6 +73,8 @@ def add_document_import(preset, java):
         ("machine.setCpuNum(2);", "machine.setCpuNum(4);"),
         ("saved.getMemory() != 2048", "saved.getMemory() != 4096"),
         ("saved.getCpuNum() != 2", "saved.getCpuNum() != 4"),
+        ('machine.setVga("virtio-gpu-pci");', 'machine.setVga("virtio-gpu-gl-pci");'),
+        ('!"virtio-gpu-pci".equals(saved.getVga())', '!"virtio-gpu-gl-pci".equals(saved.getVga())'),
     ):
         source = replace_once(source, before, after)
     preset.write_text(replace_once(source, "importDisks(downloads, input, diskA, diskB);",
