@@ -1,0 +1,109 @@
+name: Launcher Android 17 x86_64 guest runtime
+
+on:
+  push:
+    branches: [lab/android17-x86-native]
+    paths:
+      - '.github/workflows/guest-vm-x86-runtime.yml'
+      - 'tools/android17-x86-guest.json'
+      - 'tools/prepare-guest-vm-lab.py'
+      - 'tools/test-guest-vm-host-launch.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    if: github.ref == 'refs/heads/lab/android17-x86-native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: hp8crn9vmd-code/DriveBridge
+          ref: ad4137103418a5de2ddb52dcba10f8ef165e9ee2
+          path: drivebridge-lab
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rhn-1k/QubeVM
+          ref: 7723b0feaab3b24a62b0c2da6959ce02adbd8f86
+          path: qube-upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify inputs and build the Launcher x86 guest lab
+        run: |
+          set -euo pipefail
+          donor="$RUNNER_TEMP/qube-x86.apk"
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 --proto '=https' --proto-redir '=https' \
+            -o "$donor" https://github.com/rhn-1k/QubeVM/releases/download/7.1.6/qube-q11.1.3-android-x86_64-release.apk
+          echo "0cfe9a68c00b4a73fdf7da106d40d4a4c8f90cdf90e814f3856687d19a65a628  $donor" | sha256sum -c -
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$apksigner" verify "$donor"
+          python3 drivebridge-lab/tools/qube-lab/prepare-source-frontend.py qube-upstream "$donor" \
+            drivebridge-lab/tools/qube-lab/source/arm64/DriveBridgeLabPreset.java x86_64 arm64
+          python3 tools/prepare-guest-vm-lab.py qube-upstream app/src/main/AndroidManifest.xml --guest x86_64
+          git -C qube-upstream diff --check
+          ./gradlew --no-daemon :app:assembleDebug \
+            -PguestVmLabSource=qube-upstream/qube-android-lib -Pandroid.useAndroidX=true -PqemuVersion=11.1.3
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          aapt="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          "$apksigner" verify "$apk"
+          "$aapt" dump badging "$apk" > apk-badging.txt
+          grep -F "package: name='com.drivebridge.launcher.guestvmlab'" apk-badging.txt
+          grep -F "launchable-activity: name='com.qubevm.main.QubeEmuActivity'" apk-badging.txt
+          grep -Fx "targetSdkVersion:'37'" apk-badging.txt
+          if grep -F 'android.permission.MANAGE_EXTERNAL_STORAGE' apk-badging.txt; then
+            exit 1
+          fi
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > apk-manifest.txt
+          grep -E 'android:allowBackup\([^)]*\)=\(type 0x12\)0x0$' apk-manifest.txt
+          unzip -Z1 "$apk" > apk-entries.txt
+          grep -Fx 'lib/x86_64/libqemu-system-x86_64.so' apk-entries.txt
+          grep -Fx 'lib/x86_64/libqube.so' apk-entries.txt
+          grep -Fx 'assets/roms/QUBE_x86_EFI.fd' apk-entries.txt
+      - name: Verify the pinned full Android 17 guest archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/android17-x86.zip"
+          url=$(jq -er .url tools/android17-x86-guest.json)
+          bytes=$(jq -er .bytes tools/android17-x86-guest.json)
+          digest=$(jq -er .sha256 tools/android17-x86-guest.json)
+          curl --fail --location --retry 4 --connect-timeout 30 --max-time 900 --proto '=https' --proto-redir '=https' -o "$archive" "$url"
+          test "$(stat -c %s "$archive")" = "$bytes"
+          echo "$digest  $archive" | sha256sum -c -
+      - name: Enable KVM for the disposable Android host emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          channel: stable
+          profile: pixel_6
+          ram-size: 8192M
+          disk-size: 20G
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime --archive "$RUNNER_TEMP/android17-x86.zip" --guest x86_64 --samples 24
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Launcher-Android17-x86-runtime-only
+          path: guest-host-runtime/
+          if-no-files-found: warn
+          retention-days: 7

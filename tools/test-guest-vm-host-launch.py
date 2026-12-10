@@ -80,20 +80,27 @@ def select_control(adb, predicate, timeout, name):
     raise RuntimeError("Expected unique visible control: " + name)
 
 
-def import_and_start(adb, archive, output, report, save, samples):
+def import_and_start(adb, archive, output, report, save, samples, guest):
+    archive_name, archive_sha, disks = ARCHIVE_NAME, ARCHIVE_SHA, DISKS
+    if guest == "x86_64":
+        profile = json.loads(Path(__file__).with_name("android17-x86-guest.json").read_text())
+        archive_name = profile["url"].rsplit("/", 1)[-1]
+        archive_sha = profile["sha256"]
+        disks = {name: spec["sha256"] for name, spec in profile["disks"].items()}
     with archive.open("rb") as guest_source:
-        if hashlib.file_digest(guest_source, "sha256").hexdigest() != ARCHIVE_SHA:
+        if hashlib.file_digest(guest_source, "sha256").hexdigest() != archive_sha:
             raise RuntimeError("Local Android 17 guest image digest mismatch")
-    remote = f"/sdcard/Download/{ARCHIVE_NAME}"
+    remote = f"/sdcard/Download/{archive_name}"
     adb("shell", "mkdir", "-p", "/sdcard/Download")
     adb("push", str(archive), remote, timeout=600)
-    if adb("shell", "sha256sum", remote, timeout=180).split()[0] != ARCHIVE_SHA:
+    if adb("shell", "sha256sum", remote, timeout=180).split()[0] != archive_sha:
         raise RuntimeError("Staged guest image digest mismatch")
     report["archive_staged"] = True
     save()
 
     launcher = {PACKAGE}
-    prepare = {"Prepare Android 17 ARM64 LAB", "PREPARE ANDROID 17 ARM64 LAB"}
+    prepare = f"Prepare Android 17 {'x86_64' if guest == 'x86_64' else 'ARM64'} LAB"
+    labels = {prepare, prepare.upper()}
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         try:
@@ -103,7 +110,7 @@ def import_and_start(adb, archive, output, report, save, samples):
             if help_dialog:
                 tap_node(adb, [node for node in visible if node.get("resource-id") == "android:id/button2"
                                and node.get("text") == "OK"])
-            elif tap_node(adb, [node for node in visible if any(matches_label(node, launcher, label) for label in prepare)]):
+            elif tap_node(adb, [node for node in visible if any(matches_label(node, launcher, label) for label in labels)]):
                 break
             else:
                 tap_node(adb, [node for node in visible if matches_label(node, launcher, "More options")])
@@ -117,7 +124,7 @@ def import_and_start(adb, archive, output, report, save, samples):
     while time.monotonic() < deadline:
         try:
             visible = ui_nodes(adb)
-            if tap_node(adb, [node for node in visible if matches_label(node, DOCUMENTS, ARCHIVE_NAME)]):
+            if tap_node(adb, [node for node in visible if matches_label(node, DOCUMENTS, archive_name)]):
                 break
             downloads = [node for node in visible if matches_label(node, DOCUMENTS, "Downloads")]
             if not tap_node(adb, downloads):
@@ -147,9 +154,9 @@ def import_and_start(adb, archive, output, report, save, samples):
     else:
         raise RuntimeError("Launcher did not report verified guest disks")
 
-    for name, expected in DISKS.items():
+    for name, expected in disks.items():
         observed = adb("shell", "run-as", PACKAGE, "sha256sum",
-                       f"files/drivebridge-arm64-guest/{name}", timeout=180).split()
+                       f"{guest_private_dir(guest)}/{name}", timeout=180).split()
         if not observed or observed[0] != expected:
             raise RuntimeError("Launcher private VM disk digest mismatch: " + name)
     report["private_guest_disks_verified"] = True
@@ -180,7 +187,8 @@ def import_and_start(adb, archive, output, report, save, samples):
             break
         try:
             visible = ui_nodes(adb)
-            graphics_error = "qemu-system-aarch64: The console requires a GL context."
+            emulator = "x86_64" if guest == "x86_64" else "aarch64"
+            graphics_error = f"qemu-system-{emulator}: The console requires a GL context."
             if any(matches_label(node, launcher, graphics_error) for node in visible):
                 raise RuntimeError(graphics_error)
             if deny_notification_prompt(adb, visible):
@@ -220,8 +228,12 @@ def import_and_start(adb, archive, output, report, save, samples):
     print("LAUNCHER_ANDROID17_GUEST_FRAMES_REQUIRE_REVIEW", flush=True)
 
 
-def copy_guest_serial(adb, output):
-    private_dir = "files/drivebridge-arm64-guest"
+def guest_private_dir(guest):
+    return "files/drivebridge-x86-guest" if guest == "x86_64" else "files/drivebridge-arm64-guest"
+
+
+def copy_guest_serial(adb, output, guest):
+    private_dir = guest_private_dir(guest)
     names = adb("shell", "run-as", PACKAGE, "ls", private_dir).splitlines()
     logs = [name for name in names if re.fullmatch(r"guest-uart--?\d+\.log", name)]
     if len(logs) != 1:
@@ -232,10 +244,11 @@ def copy_guest_serial(adb, output):
         (output / "guest-serial-tail.log").write_bytes(serial)
 
 
-def main(apk, output, archive=None, samples=36):
+def main(apk, output, archive=None, samples=36, guest="arm64"):
     output.mkdir(exist_ok=False)
     report = {
         "scope": "x86 Android SDK host entry and initial rendering",
+        "guest_architecture": guest,
         "host_entry_verified": False,
         "guest_boot_verified": False,
     }
@@ -299,7 +312,7 @@ def main(apk, output, archive=None, samples=36):
         print("LAUNCHER_EMBEDDED_VM_HOST_ENTRY_VERIFIED", flush=True)
         save()
         if archive is not None:
-            import_and_start(adb, archive, output, report, save, samples)
+            import_and_start(adb, archive, output, report, save, samples, guest)
     except Exception as exc:
         report["error"] = str(exc)[:500]
         if adb is not None:
@@ -319,7 +332,7 @@ def main(apk, output, archive=None, samples=36):
     finally:
         if archive is not None and adb is not None and report.get("guest_start_requested"):
             try:
-                copy_guest_serial(adb, output)
+                copy_guest_serial(adb, output, guest)
             except subprocess.SubprocessError as exc:
                 print("Guest serial observation unavailable:", str(exc)[:180], flush=True)
         save()
@@ -330,6 +343,7 @@ if __name__ == "__main__":
     parser.add_argument("apk", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--guest", choices=("arm64", "x86_64"), default="arm64")
     parser.add_argument("--samples", type=int, choices=range(1, 37), default=36)
     arguments = parser.parse_args()
-    main(arguments.apk, arguments.output, arguments.archive, arguments.samples)
+    main(arguments.apk, arguments.output, arguments.archive, arguments.samples, arguments.guest)

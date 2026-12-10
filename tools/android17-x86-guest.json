@@ -1,0 +1,15 @@
+{
+  "url": "https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/UTM-VM-lineage-24.0-20261129-jqssun-virtio_x86_64.zip",
+  "bytes": 1204068903,
+  "sha256": "bb0450881e04fce211a26508009a997d0b6cefed7ac28cca17356f933798f398",
+  "disks": {
+    "vda.qcow2": {
+      "bytes": 2431320064,
+      "sha256": "3644e221d3118ed50c8583040a531428003e08208c1342a082293e4758617987"
+    },
+    "vdb.qcow2": {
+      "bytes": 196864,
+      "sha256": "de001102cbc8ff7aa8eb6c69d750cf22b94104935a0de6277ec5f24509927745"
+    }
+  }
+}
