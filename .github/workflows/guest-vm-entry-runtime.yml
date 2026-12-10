@@ -20,8 +20,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          run-id: 48379373173
-          artifact-ids: 16321204324
+          run-id: 48471190072
+          artifact-ids: 16365729910
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: installed-input
           merge-multiple: true
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           cd installed-input/guest-host-output
           sha256sum -c SHA256SUMS.txt
-          grep -Fx '9c0ddab2b524559339d5e02983d606e3575a0f93' LAUNCHER-COMMIT.txt
+          grep -Fx '748437d689c59ab23d3598fbac3d6c4cd860e5e0' LAUNCHER-COMMIT.txt
           test -s DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk
       - name: Download and verify the complete Android 17 guest archive
         run: |

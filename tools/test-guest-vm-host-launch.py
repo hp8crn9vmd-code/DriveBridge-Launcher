@@ -44,8 +44,9 @@ def tap_node(adb, nodes):
     return True
 
 
-def deny_notification_prompt(adb):
-    visible = ui_nodes(adb)
+def deny_notification_prompt(adb, visible=None):
+    if visible is None:
+        visible = ui_nodes(adb)
     for package in ("com.android.permissioncontroller", "com.google.android.permissioncontroller"):
         nodes = [node for node in visible if node.get("package") == package]
         # The Google package retains the AOSP resource namespace.
@@ -55,8 +56,11 @@ def deny_notification_prompt(adb):
                    "drivebridge launcher to send you notifications" in node.get("text", "").casefold()
                    for node in nodes):
             continue
-        deny_ids = {prefix + "permission_deny_button" for prefix in ids}
-        tap_node(adb, [node for node in nodes if node.get("resource-id") in deny_ids])
+        deny_ids = {prefix + name for prefix in ids for name in (
+            "permission_deny_button", "permission_deny_and_dont_ask_again_button",
+        )}
+        return tap_node(adb, [node for node in nodes if node.get("resource-id") in deny_ids])
+    return False
 
 
 def matches_label(node, package, label):
@@ -156,11 +160,38 @@ def import_and_start(adb, archive, output, report, save):
                    node.get("resource-id", "").endswith(":id/machineval"), 45, "VM selector")
     select_control(adb, lambda node: matches_label(node, launcher, "DriveBridge Android 17 ARM64 LAB"),
                    30, "verified Android 17 workspace")
-    select_control(adb, lambda node: node.get("package") == PACKAGE and
-                   node.get("resource-id", "").endswith(":id/startvm"), 45, "start workspace")
+    def start_button(node):
+        return node.get("package") == PACKAGE and node.get("resource-id", "").endswith(":id/startvm")
+
+    select_control(adb, start_button, 45, "start workspace")
     report["guest_start_requested"] = True
     save()
     expected_activity = f"{PACKAGE}/com.max2idea.android.qube.main.QubeQGEActivity"
+    retry_start = False
+    retried = False
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        activity = adb("shell", "dumpsys", "activity", "activities")
+        if any("topResumedActivity=" in line and expected_activity in line for line in activity.splitlines()):
+            report["guest_display_activity_observed"] = True
+            save()
+            break
+        try:
+            visible = ui_nodes(adb)
+            if deny_notification_prompt(adb, visible):
+                report["notification_dialog_dismissed_after_start"] = True
+                retry_start = not retried
+                save()
+            elif retry_start and tap_node(adb, [node for node in visible if start_button(node)]):
+                retried = True
+                retry_start = False
+                report["guest_start_retried_after_notification"] = True
+                save()
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(2)
+    else:
+        raise RuntimeError("Launcher guest display activity did not become foreground after Start")
     for index in range(36):
         time.sleep(30)
         if index < 3:
@@ -178,10 +209,28 @@ def import_and_start(adb, archive, output, report, save):
         frame = adb("exec-out", "screencap", "-p", binary=True)
         if frame.startswith(b"\x89PNG\r\n\x1a\n"):
             (output / f"guest-frame-{index:02d}.png").write_bytes(frame)
+        if index % 6 == 0 or index == 35:
+            try:
+                snapshot = adb("shell", "dumpsys", "meminfo", PACKAGE)
+                (output / f"host-memory-{index:02d}.txt").write_text(snapshot[:65536] + "\n")
+            except subprocess.SubprocessError as exc:
+                print("Memory observation unavailable:", str(exc)[:180], flush=True)
         save()
     if not report.get("guest_display_activity_observed"):
         raise RuntimeError("Launcher guest display activity was never observed")
     print("LAUNCHER_ANDROID17_GUEST_FRAMES_REQUIRE_REVIEW", flush=True)
+
+
+def copy_guest_serial(adb, output):
+    private_dir = "files/drivebridge-arm64-guest"
+    names = adb("shell", "run-as", PACKAGE, "ls", private_dir).splitlines()
+    logs = [name for name in names if re.fullmatch(r"guest-uart--?\d+\.log", name)]
+    if len(logs) != 1:
+        return
+    serial = adb("exec-out", "run-as", PACKAGE, "tail", "-c", "262144",
+                 f"{private_dir}/{logs[0]}", binary=True, timeout=20)
+    if serial:
+        (output / "guest-serial-tail.log").write_bytes(serial)
 
 
 def main(apk, output, archive=None):
@@ -268,6 +317,11 @@ def main(apk, output, archive=None):
                     continue
         raise
     finally:
+        if archive is not None and adb is not None and report.get("guest_start_requested"):
+            try:
+                copy_guest_serial(adb, output)
+            except subprocess.SubprocessError as exc:
+                print("Guest serial observation unavailable:", str(exc)[:180], flush=True)
         save()
 
 
