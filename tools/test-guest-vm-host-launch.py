@@ -140,8 +140,8 @@ def import_and_start(adb, archive, output, report, save, samples):
         if any(matches_label(node, launcher, "Android 17 import failed") for node in visible):
             raise RuntimeError("Launcher rejected the selected guest archive")
         if any(matches_label(node, launcher, "Android 17 ready") for node in visible):
-            if tap_node(adb, [node for node in visible if node.get("resource-id") == "android:id/button1"
-                              and node.get("text") == "OK"]):
+            if any(node.get("resource-id") == "android:id/button1"
+                   and matches_label(node, launcher, "Open Android 17") for node in visible):
                 break
         time.sleep(2)
     else:
@@ -156,24 +156,26 @@ def import_and_start(adb, archive, output, report, save, samples):
     print("LAUNCHER_ANDROID17_PRIVATE_DISKS_VERIFIED", flush=True)
     save()
 
-    select_control(adb, lambda node: node.get("package") == PACKAGE and
-                   node.get("resource-id", "").endswith(":id/machineval"), 45, "VM selector")
-    select_control(adb, lambda node: matches_label(node, launcher, "DriveBridge Android 17 ARM64 LAB"),
-                   30, "verified Android 17 workspace")
-    def start_button(node):
-        return node.get("package") == PACKAGE and node.get("resource-id", "").endswith(":id/startvm")
-
-    select_control(adb, start_button, 45, "start workspace")
+    # Close only the disposable host app before any guest start or disk writes.
+    select_control(adb, lambda node: node.get("resource-id") == "android:id/button2"
+                   and matches_label(node, launcher, "Later"), 30, "defer the first guest start")
+    adb("shell", "am", "force-stop", PACKAGE)
+    start = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY)
+    (output / "workspace-icon-start.txt").write_text(start + "\n")
+    if "Status: ok" not in start.splitlines():
+        raise RuntimeError("Launcher icon did not reopen the prepared workspace")
     report["guest_start_requested"] = True
+    report["cold_launcher_icon_requested"] = True
     save()
     expected_activity = f"{PACKAGE}/com.max2idea.android.qube.main.QubeQGEActivity"
-    retry_start = False
-    retried = False
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         activity = adb("shell", "dumpsys", "activity", "activities")
         if any("topResumedActivity=" in line and expected_activity in line for line in activity.splitlines()):
             report["guest_display_activity_observed"] = True
+            report["guest_display_opened_from_icon"] = True
+            print("LAUNCHER_ANDROID17_GUEST_DISPLAY_OPENED_FROM_ICON", flush=True)
             save()
             break
         try:
@@ -182,19 +184,13 @@ def import_and_start(adb, archive, output, report, save, samples):
             if any(matches_label(node, launcher, graphics_error) for node in visible):
                 raise RuntimeError(graphics_error)
             if deny_notification_prompt(adb, visible):
-                report["notification_dialog_dismissed_after_start"] = True
-                retry_start = not retried
-                save()
-            elif retry_start and tap_node(adb, [node for node in visible if start_button(node)]):
-                retried = True
-                retry_start = False
-                report["guest_start_retried_after_notification"] = True
+                report["notification_dialog_dismissed_after_icon"] = True
                 save()
         except (subprocess.SubprocessError, ET.ParseError):
             pass
         time.sleep(2)
     else:
-        raise RuntimeError("Launcher guest display activity did not become foreground after Start")
+        raise RuntimeError("Guest display activity did not become foreground from the Launcher icon")
     for index in range(samples):
         time.sleep(30)
         if index < 3:

@@ -75,6 +75,25 @@ def add_document_import(preset, java):
         ("saved.getCpuNum() != 2", "saved.getCpuNum() != 4"),
     ):
         source = replace_once(source, before, after)
+    source = replace_once(source, "    public static synchronized void prepare(Context c, Uri document)",
+        """    public static boolean isPreparedWorkspace(Context context, Machine machine) {
+        if (!isAvailable(context) || machine == null || !NAME.equals(machine.getName())) return false;
+        File work = new File(context.getFilesDir(), "drivebridge-arm64-guest");
+        File diskA = new File(work, "vda.qcow2");
+        File diskB = new File(work, "vdb.qcow2");
+        String extra = machine.getExtraParams();
+        String shared = machine.getSharedFolderPath();
+        return diskA.isFile() && diskB.isFile()
+                && diskA.getAbsolutePath().equals(machine.getHdaImagePath())
+                && diskB.getAbsolutePath().equals(machine.getHdbImagePath())
+                && "aarch64".equals(machine.getArch()) && machine.getEnableKVM() == 0
+                && machine.getRenderer() == 0 && machine.getEnableVNC() == 0
+                && "None".equals(machine.getNetwork())
+                && (shared == null || shared.trim().isEmpty())
+                && (extra == null || extra.trim().isEmpty());
+    }
+
+    public static synchronized void prepare(Context c, Uri document)""")
     preset.write_text(replace_once(source, "importDisks(downloads, input, diskA, diskB);",
                                    "importDisks(c, document, diskA, diskB);"))
 
@@ -108,8 +127,12 @@ def add_document_import(preset, java):
                             populateMachines(com.max2idea.android.qube.machine.DriveBridgeLabPreset.NAME);
                             new MaterialAlertDialogBuilder(this)
                                     .setTitle("Android 17 ready")
-                                    .setMessage("The verified guest disks are ready. Select the workspace and press Start.")
-                                    .setPositiveButton(android.R.string.ok, null).show();
+                                    .setMessage("The verified guest disks are ready.")
+                                    .setPositiveButton("Open Android 17", (dialog, which) -> {
+                                        openWorkspaceWhenReady = true;
+                                        startPreparedWorkspace();
+                                    })
+                                    .setNegativeButton("Later", null).show();
                         });
                     } catch (Exception failure) {
                         runOnUiThread(() -> {
@@ -126,6 +149,52 @@ def add_document_import(preset, java):
         }
         handleActivityResult(requestCode, resultCode, data);""",
     )
+    source = replace_once(source, "import com.max2idea.android.qube.machine.ArchDefinitions;",
+        """import com.max2idea.android.qube.machine.ArchDefinitions;
+import com.max2idea.android.qube.machine.DriveBridgeLabPreset;""")
+    source = replace_once(source, "    private boolean machineLoaded;",
+        "    private boolean machineLoaded;\n    private boolean openWorkspaceWhenReady;")
+    source = replace_once(source, "        createListeners();\n        populateAttributesUI();\n        checkFirstLaunch();",
+        """        createListeners();
+        Intent launch = getIntent();
+        openWorkspaceWhenReady = savedInstanceState == null && launch != null
+                && Intent.ACTION_MAIN.equals(launch.getAction()) && launch.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && DriveBridgeLabPreset.isAvailable(this);
+        populateAttributesUI();
+        checkFirstLaunch();""")
+    source = replace_once(source, """                        if (machineValue != null)
+                            SpinnerAdapter.setDiskAdapterValue(mMachine, machineValue);""",
+        """                        if (machineValue != null) {
+                            SpinnerAdapter.setDiskAdapterValue(mMachine, machineValue);
+                        } else if (openWorkspaceWhenReady) {
+                            if (machinesDB.contains(DriveBridgeLabPreset.NAME)) {
+                                SpinnerAdapter.setDiskAdapterValue(mMachine, DriveBridgeLabPreset.NAME);
+                            } else {
+                                openWorkspaceWhenReady = false;
+                            }
+                        }""")
+    source = replace_once(source, """        machineLoaded = false;
+        mMachine.setEnabled(!MachineController.getInstance().isRunning());""",
+        """        machineLoaded = false;
+        mMachine.setEnabled(!MachineController.getInstance().isRunning());
+        startPreparedWorkspace();""")
+    source = replace_once(source, "    private void onStartButton() {",
+        """    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) startPreparedWorkspace();
+    }
+
+    private void startPreparedWorkspace() {
+        if (!openWorkspaceWhenReady || machineLoaded || !hasWindowFocus() || isFinishing() || isDestroyed()
+                || !mStart.isEnabled() || MachineController.getInstance().isRunning()
+                || !DriveBridgeLabPreset.NAME.equals(mMachine.getSelectedItem())
+                || !DriveBridgeLabPreset.isPreparedWorkspace(this, getMachine())) return;
+        openWorkspaceWhenReady = false;
+        mStart.performClick();
+    }
+
+    private void onStartButton() {""")
     source = replace_once(source, "        checkUpdate();\n", "")
     activity.write_text(replace_once(source, "    private void checkStoragePermission() {",
         """    private void checkStoragePermission() {
