@@ -1,0 +1,67 @@
+name: Verify matched-architecture Android 17 LAB inputs
+on:
+  push:
+    branches: [lab/android17-x86-native]
+    paths: ['.github/workflows/guest-vm-x86-inputs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inputs:
+    if: github.ref == 'refs/heads/lab/android17-x86-native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Read the pinned public release asset metadata
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --connect-timeout 20 --max-time 90 --proto '=https' \
+            -o x86-release.json https://api.github.com/repos/jqssun/android-lineage-qemu/releases/tags/v2026.11.29
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, re
+          r = json.loads(Path("x86-release.json").read_text())
+          assert r["tag_name"] == "v2026.11.29"
+          name = "UTM-VM-lineage-24.0-20261129-jqssun-virtio_x86_64.zip"
+          asset, = [a for a in r["assets"] if a["name"] == name]
+          url = "https://github.com/jqssun/android-lineage-qemu/releases/download/v2026.11.29/" + name
+          assert asset["browser_download_url"] == url
+          assert re.fullmatch(r"sha256:[0-9a-f]{64}", asset["digest"])
+          assert 0 < asset["size"] < 2_500_000_000
+          Path("x86-asset.json").write_text(json.dumps(dict(id=asset["id"],sha256=asset["digest"][7:],size=asset["size"],url=url)))
+          PY
+      - name: Verify the two public guest disks and read the upstream configuration
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          url="$(python3 -c 'import json; print(json.load(open("x86-asset.json"))["url"])')"
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 30 --max-time 450 --proto '=https' --proto-redir '=https' \
+            -o lineage-x86.zip "$url"
+          python3 - <<'PY'
+          from hashlib import file_digest
+          import json, plistlib
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          asset = json.loads(Path("x86-asset.json").read_text())
+          path = Path("lineage-x86.zip")
+          assert path.stat().st_size == asset["size"]
+          with path.open("rb") as r:
+              assert file_digest(r, "sha256").hexdigest() == asset["sha256"]
+          print("MATCHED_PUBLIC_GUEST_ARCHIVE",json.dumps(asset,sort_keys=True))
+          with ZipFile(path) as z:
+              for member in z.infolist():
+                  name = PurePosixPath(member.filename)
+                  if member.is_dir() or ".utm/" not in member.filename or "Data" not in name.parts:
+                      continue
+                  if name.suffix.lower() not in (".qcow2",".fd",".img"):
+                      continue
+                  with z.open(member) as data:
+                      value = file_digest(data,"sha256").hexdigest()
+                  print("MATCHED_GUEST_MEMBER",json.dumps(dict(name=name.name,size=member.file_size,sha256=value),sort_keys=True))
+              cfg, = [m for m in z.namelist() if m.endswith(".utm/config.plist")]
+              contents = plistlib.loads(z.read(cfg))
+              print("PUBLIC_GUEST_MACHINE",json.dumps({k:contents[k] for k in ("System","Drive","QEMU","Display") if k in contents},default=str))
+          PY
