@@ -80,7 +80,7 @@ def select_control(adb, predicate, timeout, name):
     raise RuntimeError("Expected unique visible control: " + name)
 
 
-def import_and_start(adb, archive, output, report, save):
+def import_and_start(adb, archive, output, report, save, samples):
     with archive.open("rb") as guest_source:
         if hashlib.file_digest(guest_source, "sha256").hexdigest() != ARCHIVE_SHA:
             raise RuntimeError("Local Android 17 guest image digest mismatch")
@@ -178,6 +178,9 @@ def import_and_start(adb, archive, output, report, save):
             break
         try:
             visible = ui_nodes(adb)
+            graphics_error = "qemu-system-aarch64: The console requires a GL context."
+            if any(matches_label(node, launcher, graphics_error) for node in visible):
+                raise RuntimeError(graphics_error)
             if deny_notification_prompt(adb, visible):
                 report["notification_dialog_dismissed_after_start"] = True
                 retry_start = not retried
@@ -192,7 +195,7 @@ def import_and_start(adb, archive, output, report, save):
         time.sleep(2)
     else:
         raise RuntimeError("Launcher guest display activity did not become foreground after Start")
-    for index in range(36):
+    for index in range(samples):
         time.sleep(30)
         if index < 3:
             try:
@@ -209,7 +212,7 @@ def import_and_start(adb, archive, output, report, save):
         frame = adb("exec-out", "screencap", "-p", binary=True)
         if frame.startswith(b"\x89PNG\r\n\x1a\n"):
             (output / f"guest-frame-{index:02d}.png").write_bytes(frame)
-        if index % 6 == 0 or index == 35:
+        if index % 6 == 0 or index == samples - 1:
             try:
                 snapshot = adb("shell", "dumpsys", "meminfo", PACKAGE)
                 (output / f"host-memory-{index:02d}.txt").write_text(snapshot[:65536] + "\n")
@@ -233,7 +236,7 @@ def copy_guest_serial(adb, output):
         (output / "guest-serial-tail.log").write_bytes(serial)
 
 
-def main(apk, output, archive=None):
+def main(apk, output, archive=None, samples=36):
     output.mkdir(exist_ok=False)
     report = {
         "scope": "x86 Android SDK host entry and initial rendering",
@@ -263,6 +266,7 @@ def main(apk, output, archive=None):
         }
         require(report["host"] == {"qemu": "1", "abi": "x86_64", "sdk": "37", "selinux": "Enforcing"},
                 "Unexpected SDK emulator identity")
+        report["host_gles_version"] = shell("getprop", "ro.opengles.version")
         installed = adb("install", str(apk), timeout=180).splitlines()
         require(installed and installed[-1] == "Success", "Lab APK installation failed")
         resolved = shell("cmd", "package", "resolve-activity", "--brief",
@@ -299,7 +303,7 @@ def main(apk, output, archive=None):
         print("LAUNCHER_EMBEDDED_VM_HOST_ENTRY_VERIFIED", flush=True)
         save()
         if archive is not None:
-            import_and_start(adb, archive, output, report, save)
+            import_and_start(adb, archive, output, report, save, samples)
     except Exception as exc:
         report["error"] = str(exc)[:500]
         if adb is not None:
@@ -330,5 +334,6 @@ if __name__ == "__main__":
     parser.add_argument("apk", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--samples", type=int, choices=range(1, 37), default=36)
     arguments = parser.parse_args()
-    main(arguments.apk, arguments.output, arguments.archive)
+    main(arguments.apk, arguments.output, arguments.archive, arguments.samples)

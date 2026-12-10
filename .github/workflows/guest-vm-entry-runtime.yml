@@ -62,8 +62,8 @@ jobs:
           ram-size: 8192M
           disk-size: 20G
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 tools/test-guest-vm-host-launch.py installed-input/guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk guest-host-runtime --archive "$RUNNER_TEMP/arm64-lineage.zip"
+          emulator-options: -no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim
+          script: python3 tools/test-guest-vm-host-launch.py installed-input/guest-host-output/DriveBridge-Launcher-Android17-guest-LAB-x86_64.apk guest-host-runtime --archive "$RUNNER_TEMP/arm64-lineage.zip" --samples 6
       - uses: actions/upload-artifact@v4
         if: always()
         with:
