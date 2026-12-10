@@ -102,6 +102,7 @@ jobs:
           arch: x86_64
           channel: stable
           profile: pixel_6
+          cores: 4
           ram-size: 8192M
           disk-size: 20G
           disable-animations: true

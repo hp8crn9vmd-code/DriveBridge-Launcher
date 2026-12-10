@@ -1,5 +1,6 @@
 """Recognize the first two screens of the fresh, offline guest setup."""
 import csv
+import os
 import re
 import subprocess
 
@@ -8,6 +9,7 @@ def visible_lines(frame):
     result = subprocess.run(
         ["tesseract", "stdin", "stdout", "--psm", "11", "tsv"],
         input=frame, capture_output=True, check=True, timeout=15,
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )
     groups = {}
     for row in csv.DictReader(result.stdout.decode().splitlines(), delimiter="\t"):

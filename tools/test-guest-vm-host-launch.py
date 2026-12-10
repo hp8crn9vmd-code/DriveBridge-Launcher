@@ -222,7 +222,11 @@ def import_and_start(adb, archive, output, report, save, samples, guest, verify_
         if frame.startswith(b"\x89PNG\r\n\x1a\n"):
             (output / f"guest-frame-{index:02d}.png").write_bytes(frame)
             if verify_welcome_touch and guest_foreground:
-                lines = visible_lines(frame)
+                try:
+                    lines = visible_lines(frame)
+                except subprocess.TimeoutExpired:
+                    report["guest_ocr_timeout_count"] = report.get("guest_ocr_timeout_count", 0) + 1
+                    lines = {}
                 if start_sent and language_screen(lines):
                     report["guest_welcome_touch_verified"] = True
                     (output / "guest-language-screen.png").write_bytes(frame)
@@ -297,6 +301,7 @@ def main(apk, output, archive=None, samples=36, guest="arm64", verify_welcome_to
         require(report["host"] == {"qemu": "1", "abi": "x86_64", "sdk": "37", "selinux": "Enforcing"},
                 "Unexpected SDK emulator identity")
         report["host_gles_version"] = shell("getprop", "ro.opengles.version")
+        report["host_online_cpus"] = shell("cat", "/sys/devices/system/cpu/online")
         installed = adb("install", str(apk), timeout=180).splitlines()
         require(installed and installed[-1] == "Success", "Lab APK installation failed")
         resolved = shell("cmd", "package", "resolve-activity", "--brief",
