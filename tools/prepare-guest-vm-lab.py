@@ -243,6 +243,8 @@ def configure_x86_guest(preset, java):
         ('"virt".equals(saved.getMachineType())', '"q35".equals(saved.getMachineType())'),
         ('machine.setCpu("cortex-a76");', 'machine.setCpu("SandyBridge");'),
         ('"cortex-a76".equals(saved.getCpu())', '"SandyBridge".equals(saved.getCpu())'),
+        ("machine.setCpuNum(4);", f"machine.setCpuNum({profile['vcpus']});"),
+        ("saved.getCpuNum() != 4", f"saved.getCpuNum() != {profile['vcpus']}"),
         ('machine.setVga("virtio-gpu-pci");', 'machine.setVga("virtio-vga");'),
         ('"virtio-gpu-pci".equals(saved.getVga())', '"virtio-vga".equals(saved.getVga())'),
         ('machine.setArch(Config.Arch.aarch64);', 'machine.setArch(Config.Arch.x86_64);'),

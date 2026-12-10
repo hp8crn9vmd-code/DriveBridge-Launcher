@@ -107,7 +107,7 @@ jobs:
           disk-size: 20G
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime --archive "$RUNNER_TEMP/android17-x86.zip" --guest x86_64 --samples 28 --verify-welcome-touch
+          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime --archive "$RUNNER_TEMP/android17-x86.zip" --guest x86_64 --samples 42 --verify-welcome-touch
       - uses: actions/upload-artifact@v4
         if: always()
         with:

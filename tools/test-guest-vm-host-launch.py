@@ -89,6 +89,7 @@ def import_and_start(adb, archive, output, report, save, samples, guest, verify_
         archive_name = profile["url"].rsplit("/", 1)[-1]
         archive_sha = profile["sha256"]
         disks = {name: spec["sha256"] for name, spec in profile["disks"].items()}
+        report["configured_guest_vcpus"] = profile["vcpus"]
     with archive.open("rb") as guest_source:
         if hashlib.file_digest(guest_source, "sha256").hexdigest() != archive_sha:
             raise RuntimeError("Local Android 17 guest image digest mismatch")
@@ -371,7 +372,7 @@ if __name__ == "__main__":
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--guest", choices=("arm64", "x86_64"), default="arm64")
     parser.add_argument("--verify-welcome-touch", action="store_true")
-    parser.add_argument("--samples", type=int, choices=range(1, 37), default=36)
+    parser.add_argument("--samples", type=int, choices=range(1, 49), default=36)
     arguments = parser.parse_args()
     if arguments.verify_welcome_touch and (arguments.guest != "x86_64" or arguments.archive is None):
         parser.error("--verify-welcome-touch requires the x86_64 guest archive")
