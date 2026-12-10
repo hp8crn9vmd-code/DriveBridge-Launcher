@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/guest-vm-x86-runtime.yml'
       - 'tools/android17-x86-guest.json'
+      - 'tools/guest_setup_screen.py'
       - 'tools/prepare-guest-vm-lab.py'
       - 'tools/test-guest-vm-host-launch.py'
   workflow_dispatch:
@@ -88,6 +89,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Install the guest screen test dependency
+        run: |
+          if ! command -v tesseract; then
+            sudo apt-get update
+            sudo apt-get install -y tesseract-ocr
+          fi
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'
@@ -99,7 +106,7 @@ jobs:
           disk-size: 20G
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime --archive "$RUNNER_TEMP/android17-x86.zip" --guest x86_64 --samples 24
+          script: python3 tools/test-guest-vm-host-launch.py app/build/outputs/apk/debug/app-debug.apk guest-host-runtime --archive "$RUNNER_TEMP/android17-x86.zip" --guest x86_64 --samples 28 --verify-welcome-touch
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -279,6 +279,25 @@ import com.max2idea.android.qube.machine.GraphicsCapabilities;""")
     executor.write_text(source)
 
 
+def default_guest_touchscreen(java):
+    display = java / "main/QubeQGEActivity.java"
+    source = replace_once(display.read_text(), "    public static MouseMode mouseMode = MouseMode.Trackpad;",
+                          "    MouseMode mouseMode = MouseMode.Trackpad;")
+    source = replace_once(source, "QubeQGEActivity.mouseMode", "mouseMode")
+    source = replace_once(source, "import com.max2idea.android.qube.machine.Machine;",
+        """import com.max2idea.android.qube.machine.DriveBridgeLabPreset;
+import com.max2idea.android.qube.machine.Machine;""")
+    display.write_text(replace_once(source, "        setupWidgets();\n        setupListeners();", """        Machine workspace = MachineController.getInstance().getMachine();
+        if (DriveBridgeLabPreset.isPreparedWorkspace(this, workspace) && "usb-tablet".equals(workspace.getMouse())) {
+            mouseMode = MouseMode.TOUCHSCREEN;
+            relativePointerMode = false;
+        }
+        setupWidgets();
+        setupListeners();"""))
+    surface = java / "main/QubeQGESurface.java"
+    surface.write_text(replace_once(surface.read_text(), "QubeQGEActivity.mouseMode", "QGEActivity.mouseMode"))
+
+
 def prepare(upstream, launcher_manifest, guest="arm64"):
     module = upstream / "qube-android-lib"
     frontend = upstream / "qube-android-app" / "src/main"
@@ -292,6 +311,7 @@ def prepare(upstream, launcher_manifest, guest="arm64"):
     add_document_import(preset, java)
     if guest == "x86_64":
         configure_x86_guest(preset, java)
+        default_guest_touchscreen(java)
 
     library_manifest = module / "src/main/AndroidManifest.xml"
     source = replace_once(library_manifest.read_text(),

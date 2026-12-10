@@ -9,6 +9,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+from guest_setup_screen import language_screen, visible_lines, welcome_start
+
 
 PACKAGE = "com.drivebridge.launcher.guestvmlab"
 ACTIVITY = f"{PACKAGE}/com.qubevm.main.QubeEmuActivity"
@@ -80,7 +82,7 @@ def select_control(adb, predicate, timeout, name):
     raise RuntimeError("Expected unique visible control: " + name)
 
 
-def import_and_start(adb, archive, output, report, save, samples, guest):
+def import_and_start(adb, archive, output, report, save, samples, guest, verify_welcome_touch):
     archive_name, archive_sha, disks = ARCHIVE_NAME, ARCHIVE_SHA, DISKS
     if guest == "x86_64":
         profile = json.loads(Path(__file__).with_name("android17-x86-guest.json").read_text())
@@ -199,6 +201,7 @@ def import_and_start(adb, archive, output, report, save, samples, guest):
         time.sleep(2)
     else:
         raise RuntimeError("Guest display activity did not become foreground from the Launcher icon")
+    start_sent = False
     for index in range(samples):
         time.sleep(30)
         if index < 3:
@@ -211,11 +214,27 @@ def import_and_start(adb, archive, output, report, save, samples, guest):
             except (subprocess.SubprocessError, ET.ParseError):
                 pass
         activity = adb("shell", "dumpsys", "activity", "activities")
-        if any("topResumedActivity=" in line and expected_activity in line for line in activity.splitlines()):
+        guest_foreground = any("topResumedActivity=" in line and expected_activity in line
+                               for line in activity.splitlines())
+        if guest_foreground:
             report["guest_display_activity_observed"] = True
         frame = adb("exec-out", "screencap", "-p", binary=True)
         if frame.startswith(b"\x89PNG\r\n\x1a\n"):
             (output / f"guest-frame-{index:02d}.png").write_bytes(frame)
+            if verify_welcome_touch and guest_foreground:
+                lines = visible_lines(frame)
+                if start_sent and language_screen(lines):
+                    report["guest_welcome_touch_verified"] = True
+                    (output / "guest-language-screen.png").write_bytes(frame)
+                    print("LAUNCHER_ANDROID17_SETUP_TOUCH_VERIFIED", flush=True)
+                    break
+                target = welcome_start(lines)
+                if target is not None and not start_sent:
+                    (output / "guest-welcome-before-touch.png").write_bytes(frame)
+                    adb("shell", "input", "tap", *map(str, target))
+                    start_sent = True
+                    report["guest_welcome_touch_sent"] = True
+                    save()
         if index % 6 == 0 or index == samples - 1:
             try:
                 snapshot = adb("shell", "dumpsys", "meminfo", PACKAGE)
@@ -225,6 +244,8 @@ def import_and_start(adb, archive, output, report, save, samples, guest):
         save()
     if not report.get("guest_display_activity_observed"):
         raise RuntimeError("Launcher guest display activity was never observed")
+    if verify_welcome_touch and not report.get("guest_welcome_touch_verified"):
+        raise RuntimeError("Guest welcome screen touch and Language transition were not observed")
     print("LAUNCHER_ANDROID17_GUEST_FRAMES_REQUIRE_REVIEW", flush=True)
 
 
@@ -244,7 +265,7 @@ def copy_guest_serial(adb, output, guest):
         (output / "guest-serial-tail.log").write_bytes(serial)
 
 
-def main(apk, output, archive=None, samples=36, guest="arm64"):
+def main(apk, output, archive=None, samples=36, guest="arm64", verify_welcome_touch=False):
     output.mkdir(exist_ok=False)
     report = {
         "scope": "x86 Android SDK host entry and initial rendering",
@@ -312,7 +333,7 @@ def main(apk, output, archive=None, samples=36, guest="arm64"):
         print("LAUNCHER_EMBEDDED_VM_HOST_ENTRY_VERIFIED", flush=True)
         save()
         if archive is not None:
-            import_and_start(adb, archive, output, report, save, samples, guest)
+            import_and_start(adb, archive, output, report, save, samples, guest, verify_welcome_touch)
     except Exception as exc:
         report["error"] = str(exc)[:500]
         if adb is not None:
@@ -344,6 +365,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--guest", choices=("arm64", "x86_64"), default="arm64")
+    parser.add_argument("--verify-welcome-touch", action="store_true")
     parser.add_argument("--samples", type=int, choices=range(1, 37), default=36)
     arguments = parser.parse_args()
-    main(arguments.apk, arguments.output, arguments.archive, arguments.samples, arguments.guest)
+    if arguments.verify_welcome_touch and (arguments.guest != "x86_64" or arguments.archive is None):
+        parser.error("--verify-welcome-touch requires the x86_64 guest archive")
+    main(arguments.apk, arguments.output, arguments.archive, arguments.samples, arguments.guest,
+         arguments.verify_welcome_touch)
