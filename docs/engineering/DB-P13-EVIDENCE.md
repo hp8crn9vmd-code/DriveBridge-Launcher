@@ -110,7 +110,20 @@ Reparsed all 40 original meminfo files in [artifact 16529355815](https://github.
 
 The larger APK mappings and context counts implicate repeated foreign resource/context creation as a testable hypothesis. These older samples lack verified foreground focus; mmap PSS and App Summary categories overlap and must not be added together. This is not proof of a leak or causation.
 
-[Production fix f768f94](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/f768f949920fc9b273a431f887cb2c67ccce51e3) switches to the public PackageManager localized-resource overload, preserving label precedence, literal labels, and unsupported-operation fallback. [Build 48803599170](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48803599170) SUCCESS. [Isolated before/after run 48804096153](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48804096153) compares bfe3e42 and f768f94 (only AppCatalog production code changes); eight localization/catalog assertions passed as a workflow step, 60-sample memory stage still running at recording. No savings attributed until completed measurements.
+[Production fix f768f94](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/f768f949920fc9b273a431f887cb2c67ccce51e3) switches to the public PackageManager localized-resource overload, preserving label precedence, literal labels, and unsupported-operation fallback. [Build 48803599170](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48803599170) SUCCESS. [Isolated before/after run 48804096153](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48804096153) compares bfe3e42 and f768f94 (only AppCatalog production code changes); SUCCESS: eight localized catalog assertions and 60 foreground-verified memory observations.
+
+| Median metric | Before cold | After cold | Before background | After background | Before retained | After retained |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AppContexts | 41 | 7 | 6 | 6 | 74 | 6 |
+| PSS (KiB) | 88386 | 93996 | 55683 | 54738.5 | 101847.5 | 99626.5 |
+| RSS (KiB) | 259682 | 259738 | 156494 | 156378 | 267342 | 267238 |
+| APK mmap PSS (KiB) | 42137 | 47319.5 | 2832 | 2836 | 48712 | 47310.5 |
+| Code PSS (KiB) | 15022 | 17026 | 8626 | 8928 | 19250 | 16682 |
+| TotalTime (ms) | 1177 | 1136.5 | N/A | N/A | 84 | 79 |
+
+The isolated fix reduces retained AppContexts by 91.9%, but retained PSS improves only 2.18% and cold PSS rises 6.35%. Retained RSS is essentially unchanged. Context allocation overhead is verified; foreign resource mapping remains a plausible source of footprint, not a complete causal explanation. Preserve English labels and do not declare the memory regression resolved. Ten observations per variant/state, same emulator; no physical phone, projection, or competitor claim.
+
+Refreshed [paired regression 48805450325](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48805450325) and [21-assertion standalone UI regression 48806241147](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48806241147) pin 53a3de8 (production code f768f94). Both still running at recording; no release approval.
 
 ## B16 — Cache pressure and hidden settings work
 
