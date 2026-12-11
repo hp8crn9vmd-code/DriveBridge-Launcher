@@ -328,20 +328,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
-        settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
-            @Override public Runnable phoneScreen() {
-                return () -> host.phoneScreen(ok -> { if (!ok) showStatus(R.string.status_rejected); });
-            }
-            @Override public void weatherEnabled(java.util.function.Consumer<Boolean> granted) {
-                // Runtime permissions are requested on the phone, not on the car screen.
-                boolean allowed = Weather.hasPermission(LauncherActivity.this);
-                if (!allowed) showStatus(R.string.status_weather_permission);
-                granted.accept(allowed);
-            }
-        });
         mainArea.addView(home, new FrameLayout.LayoutParams(-1, -1));
         mainArea.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
-        mainArea.addView(settings, new FrameLayout.LayoutParams(-1, -1));
         divider = Ui.text(this,"",18,true,R.color.text);
         divider.setGravity(Gravity.CENTER);
         divider.setContentDescription(getString(R.string.catalog_divider));
@@ -599,13 +587,32 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return new LinearLayout.LayoutParams(0, -1, weight);
     }
 
+    /** Settings are not part of the startup or hidden-page rendering workload. */
+    private void ensureSettings() {
+        if(settings!=null)return;
+        settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
+            @Override public Runnable phoneScreen() {
+                return () -> host.phoneScreen(ok -> { if (!ok) showStatus(R.string.status_rejected); });
+            }
+            @Override public void weatherEnabled(java.util.function.Consumer<Boolean> granted) {
+                // Runtime permissions are requested on the phone, not on the car screen.
+                boolean allowed = Weather.hasPermission(LauncherActivity.this);
+                if (!allowed) showStatus(R.string.status_weather_permission);
+                granted.accept(allowed);
+            }
+        });
+        // Keep the panel above the home and drawer, below transient overlays.
+        mainArea.addView(settings,2,new FrameLayout.LayoutParams(-1,-1));
+    }
+
     private void showPage(Page next) {
         backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
+        if(next==Page.SETTINGS)ensureSettings();
         page = next;
         Ui.visible(home, next == Page.HOME);
         Ui.visible(drawer, next == Page.APPS);
-        Ui.visible(settings, next == Page.SETTINGS);
+        if(settings!=null)Ui.visible(settings, next == Page.SETTINGS);
         Ui.visible(divider, next == Page.APPS && catalogApplied != null);
         status.bringToFront();
         Ui.setActive(dock.home, next == Page.HOME && !target);
@@ -628,7 +635,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (favorites.retainInstalled(catalog.keys())) prefs.setFavorites(favorites);
         refreshFavorites(favorites);
         refreshDrawerFavorites(favorites);
-        settings.rebuild();
+        if(page==Page.SETTINGS&&settings!=null)settings.rebuild();
         maybeAutoLaunch();
     }
 
@@ -713,7 +720,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         autoLaunch.cancel();
         cancelPendingSplit();
         target = false;
-        settings.rebuild();
+        if(settings!=null)settings.rebuild();
         showPage(Page.SETTINGS);
         layoutChanged();
     }
@@ -742,7 +749,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override public void toggleMusic() {
         prefs.setMusicVisible(!prefs.musicVisible());
-        if (page == Page.SETTINGS) settings.rebuild();
+        if (page == Page.SETTINGS && settings!=null) settings.rebuild();
     }
 
     @Override public void notifications() {
