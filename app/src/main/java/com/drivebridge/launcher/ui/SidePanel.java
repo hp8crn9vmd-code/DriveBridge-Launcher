@@ -117,8 +117,8 @@ public final class SidePanel extends LinearLayout {
     }
 
     public void setTime(CharSequence time, CharSequence day) {
-        clock.setText(time);
-        date.setText(day);
+        if(!android.text.TextUtils.equals(clock.getText(),time))clock.setText(time);
+        if(!android.text.TextUtils.equals(date.getText(),day))date.setText(day);
     }
 
     public void setWeather(String line) {

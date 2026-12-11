@@ -210,10 +210,12 @@ public final class DockBar extends LinearLayout {
     public void setMusicActive(boolean active) { musicActive = active; }
 
     public void setNotifications(boolean available, int count) {
+        int normalized = available ? Math.max(0, Math.min(999,count)) : 0;
+        if (notificationsAvailable == available && notificationCount == normalized) return;
         notificationsAvailable = available;
-        notificationCount = Math.max(0, count);
+        notificationCount = normalized;
         more.setContentDescription(getContext().getString(R.string.dock_more)
-                + (available && count > 0 ? ", " + count + " " + getContext().getString(R.string.dock_notifications) : ""));
+                + (normalized > 0 ? ", " + normalized + " " + getContext().getString(R.string.dock_notifications) : ""));
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {

@@ -109,6 +109,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
     private long mediaRevision, mediaPollSequence;
+    private final com.drivebridge.launcher.core.PollGate notificationGate = new com.drivebridge.launcher.core.PollGate();
     private com.drivebridge.launcher.core.HostObservation hostObservation = com.drivebridge.launcher.core.HostObservation.INACTIVE;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
@@ -166,6 +167,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        invalidateNotifications();
         invalidateMedia();
         invalidateSingleLaunch();
         cancelCatalogGesture();
@@ -217,6 +219,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        readNotifications();
         maybeAutoLaunch();
     }
 
@@ -225,11 +228,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         cancelCatalogGesture();
         drawer.cancelCatalogResize();
         resumed = false;
+        invalidateNotifications();
+        host.hideNotificationEntry();
         drawer.dismissSearchInput();
         super.onPause();
     }
 
     @Override protected void onStop() {
+        invalidateNotifications();
         invalidateMedia();
         invalidateSingleLaunch();
         cancelCatalogGesture();
@@ -793,6 +799,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         lastObservation = 0L;
         if (!restoringSplit) prefs.clearSplitResume();
         splitPending = true;
+        invalidateNotifications();
         setHostObservation(com.drivebridge.launcher.core.HostObservation.WAITING);
         invalidateMedia();
         // The split transaction owns layout until its observed stages complete.
@@ -1082,6 +1089,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     /** Any change to the music column, dock or target visibility must be reported again. */
     private void layoutChanged() {
+        invalidateNotifications();
         cancelCatalogGesture();
         invalidateMedia();
         if (splitPending) {
@@ -1393,12 +1401,27 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
+    private boolean notificationsWanted() {
+        return started && resumed && ready && !splitPending && !resetInterruptedSplit && host.canNotifications();
+    }
+
+    private void invalidateNotifications() {
+        notificationGate.invalidate();
+        main.removeCallbacks(notificationPoll);
+        if (dock != null) dock.setNotifications(false, 0);
+    }
+
     private void readNotifications() {
         main.removeCallbacks(notificationPoll);
-        if (!started || !ready || !host.canNotifications()) { dock.setNotifications(false, 0); return; }
-        final int run = session;
+        if (!notificationsWanted()) { invalidateNotifications(); return; }
+        var ticket = notificationGate.begin(session, android.os.SystemClock.elapsedRealtime(), NOTIFICATION_POLL_MS);
+        if (ticket == null) {
+            long delay = notificationGate.remainingDelay(android.os.SystemClock.elapsedRealtime(), NOTIFICATION_POLL_MS);
+            if (delay > 0) main.postDelayed(notificationPoll, delay);
+            return;
+        }
         host.notificationStatus(true, bundle -> {
-            if (!started || run != session) return;
+            if (!notificationGate.complete(ticket, session) || !notificationsWanted()) return;
             boolean enabled = bundle != null && bundle.getBoolean("enabled");
             dock.setNotifications(enabled, bundle == null ? 0 : bundle.getInt("count"));
             main.postDelayed(notificationPoll, NOTIFICATION_POLL_MS);

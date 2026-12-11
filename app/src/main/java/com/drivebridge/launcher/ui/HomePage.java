@@ -166,7 +166,10 @@ public final class HomePage extends ScrollView {
     public void clearMusic(boolean allowed) { music.clear(allowed); }
     public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); }
     public void reloadLayout(){layout=prefs.widgetLayout();renderWidgets();}
-    public void setTime(CharSequence time,CharSequence day){clock.setText(time);date.setText(day);}
+    public void setTime(CharSequence time,CharSequence day){
+        if(!android.text.TextUtils.equals(clock.getText(),time))clock.setText(time);
+        if(!android.text.TextUtils.equals(date.getText(),day))date.setText(day);
+    }
     public void setWeather(String value){weather.setText(value==null||value.isEmpty()?getContext().getString(R.string.widget_weather_unavailable):value);}
     private void renderWidgets(){
         int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
