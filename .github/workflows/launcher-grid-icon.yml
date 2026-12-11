@@ -1,0 +1,46 @@
+name: Launcher grid icon verification
+on:
+  push:
+    branches: [feature/launcher-grid-icon]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify icon resource and build
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          n="{http://schemas.android.com/apk/res/android}"
+          icon=E.parse("app/src/main/res/drawable/ic_launcher.xml").getroot()
+          assert icon.tag=="vector"
+          assert len(icon.findall("path"))==3
+          mark=icon.findall("path")[-1]
+          assert mark.get(n+"strokeColor")=="#FF111111"
+          assert mark.get(n+"pathData").count("M")==4
+          manifest=E.parse("app/src/main/AndroidManifest.xml").getroot()
+          assert manifest.find("application").get(n+"icon")=="@drawable/ic_launcher"
+          print("VERIFIED: four-cell vector and manifest icon reference")
+          PY
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep 'application-icon'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-grid-icon-qa
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
