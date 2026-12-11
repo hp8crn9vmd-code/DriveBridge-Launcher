@@ -6,14 +6,12 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.drivebridge.launcher.core.SessionEpoch;
+import com.drivebridge.launcher.core.HostCommandQueue;
 
 import com.headswap.desk.component.api.ProfileContract;
 import com.headswap.desk.component.api.ProfileNowPlaying;
 import com.headswap.desk.component.api.ProfileSession;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 
 /**
@@ -22,17 +20,23 @@ import java.util.function.Consumer;
  * so answers from a previous USB session or a stopped Activity are dropped.
  */
 public final class HostLink {
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final HostCommandQueue worker = new HostCommandQueue();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SessionEpoch<ProfileSession> lifecycle = new SessionEpoch<>();
 
     /** Replaces the session (null on standalone launch) and invalidates pending results. */
     public int attach(ProfileSession next) {
-        return lifecycle.attach(next);
+        int generation = lifecycle.attach(next);
+        worker.discardStale();
+        return generation;
     }
 
     /** Invalidates pending results without dropping the session, e.g. on onStop. */
-    public int invalidate() { return lifecycle.invalidate(); }
+    public int invalidate() {
+        int generation = lifecycle.invalidate();
+        worker.discardStale();
+        return generation;
+    }
 
     public int generation() { return lifecycle.snapshot().generation(); }
     public boolean connected() { return lifecycle.snapshot().session() != null; }
@@ -102,7 +106,7 @@ public final class HostLink {
             });
             return;
         }
-        submit(() -> {
+        boolean admitted = worker.submit(() -> lifecycle.isCurrent(captured), () -> {
             if (!lifecycle.isCurrent(captured)) return;
             T result;
             try { result = call.run(current); } catch (RuntimeException failed) { result = fallback; }
@@ -110,14 +114,12 @@ public final class HostLink {
             if (done != null) main.post(() -> {
                 if (lifecycle.isCurrent(captured)) done.accept(value);
             });
-        });
-    }
-
-    private void submit(Runnable action) {
-        if (lifecycle.snapshot().closed()) return;
-        try { worker.execute(action); }
-        catch (RejectedExecutionException rejected) {
-            if (!lifecycle.snapshot().closed()) throw rejected;
+        }, false);
+        if (!admitted && lifecycle.isCurrent(captured)) {
+            android.util.Log.w("DriveBridgeHostLink", "Host queue unavailable; request not admitted");
+            if (done != null) main.post(() -> {
+                if (lifecycle.isCurrent(captured)) done.accept(fallback);
+            });
         }
     }
 
@@ -125,12 +127,16 @@ public final class HostLink {
     public void hideNotificationEntry() {
         final ProfileSession current = lifecycle.snapshot().session();
         if (current == null || !current.supports(ProfileContract.CAP_NOTIFICATIONS)) return;
-        submit(() -> { try { current.getNotificationStatus(false); } catch (RuntimeException ignored) { } });
+        boolean admitted = worker.submit(() -> !lifecycle.snapshot().closed(),
+                () -> { try { current.getNotificationStatus(false); } catch (RuntimeException ignored) { } }, true);
+        if (!admitted && !lifecycle.snapshot().closed()) {
+            android.util.Log.w("DriveBridgeHostLink", "Notification cleanup queue full; request not admitted");
+        }
     }
 
     public void close() {
         lifecycle.close();
-        worker.shutdownNow();
+        worker.close();
         main.removeCallbacksAndMessages(null);
     }
 }
