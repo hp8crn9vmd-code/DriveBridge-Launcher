@@ -115,4 +115,12 @@
     <string name="settings_voice_app">Voice app shortcut</string>
     <string name="settings_pick_voice">Choose voice app</string>
     <string name="settings_voice_hint">Choose Gemini or another installed app. Opens the selected app normally; voice features depend on that app and the host.</string>
+    <string name="widget_connection">Host session</string>
+    <string name="connection_inactive">Session inactive</string>
+    <string name="connection_standalone">No projected host session</string>
+    <string name="connection_unsupported">Host layout capability unavailable</string>
+    <string name="connection_waiting">Waiting for host layout response</string>
+    <string name="connection_accepted">Last layout request accepted</string>
+    <string name="connection_unconfirmed">Host layout response not confirmed</string>
+    <string name="connection_scope">Launcher session only. USB, Wi-Fi and vehicle link are not measured here.</string>
 </resources>

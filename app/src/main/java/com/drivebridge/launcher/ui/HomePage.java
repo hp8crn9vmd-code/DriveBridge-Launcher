@@ -28,6 +28,8 @@ public final class HomePage extends ScrollView {
     private final LinearLayout voiceCard;
     private final TextView voiceLabel;
     private final ImageView voiceIcon;
+    private final LinearLayout connectionCard;
+    private final TextView connectionStatus;
     private final com.drivebridge.launcher.settings.Prefs prefs;
     private WidgetLayout layout;
     private final ImageView navigationIcon;
@@ -106,6 +108,13 @@ public final class HomePage extends ScrollView {
         voiceRow.addView(voiceLabel,new LinearLayout.LayoutParams(0,-2,1));
         voiceCard.addView(voiceRow,new LinearLayout.LayoutParams(-1,-2));
         setVoiceApp(null);
+        connectionCard=card(context);
+        connectionCard.addView(Ui.text(context,context.getString(R.string.widget_connection),14,true,R.color.accent));
+        connectionStatus=Ui.text(context,context.getString(R.string.connection_inactive),16,false,R.color.text);
+        connectionStatus.setMaxLines(4);
+        connectionCard.addView(connectionStatus);
+        TextView scope=Ui.text(context,context.getString(R.string.connection_scope),12,false,R.color.text_muted);
+        connectionCard.addView(scope);
         favoritesCard=card(context);
 
         TextView favoritesTitle = Ui.text(context, context.getString(R.string.home_favorites), 12, true, R.color.text_muted);
@@ -132,6 +141,18 @@ public final class HomePage extends ScrollView {
             icons.into(navigationIcon, app.component);
             navigationLabel.setText(getContext().getString(R.string.home_open_map, app.label));
         }
+    }
+
+    public void setConnectionStatus(com.drivebridge.launcher.core.HostObservation state) {
+        int label=switch(state){
+            case INACTIVE->R.string.connection_inactive;
+            case STANDALONE->R.string.connection_standalone;
+            case UNSUPPORTED->R.string.connection_unsupported;
+            case WAITING->R.string.connection_waiting;
+            case ACCEPTED->R.string.connection_accepted;
+            case UNCONFIRMED->R.string.connection_unconfirmed;
+        };
+        if(!connectionStatus.getText().toString().equals(getContext().getString(label)))connectionStatus.setText(label);
     }
 
     public void setVoiceApp(AppEntry app) {
@@ -174,7 +195,7 @@ public final class HomePage extends ScrollView {
         int dp=(int)(inner/getResources().getDisplayMetrics().density);
         WidgetLayout.RenderPlan plan=layout.renderPlan(dp);
         if(plan.equals(renderedWidgets))return;
-        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music,voiceCard}){
+        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music,voiceCard,connectionCard}){
             if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
         }
         widgets.removeAllViews();
@@ -188,7 +209,7 @@ public final class HomePage extends ScrollView {
                 LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=Ui.dp(getContext(),8);
                 widgets.addView(row,rp);lastRow=cell.row();used=0;
             }
-            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;case VOICE->voiceCard;};
+            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;case VOICE->voiceCard;case CONNECTION->connectionCard;};
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
             row.addView(view,p);used+=cell.span();
         }

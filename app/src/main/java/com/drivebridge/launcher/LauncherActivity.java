@@ -109,6 +109,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
     private long mediaRevision, mediaPollSequence;
+    private com.drivebridge.launcher.core.HostObservation hostObservation = com.drivebridge.launcher.core.HostObservation.INACTIVE;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
     private long workspaceTicket, lastWireRevision, choiceEpoch;
@@ -233,6 +234,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         invalidateSingleLaunch();
         cancelCatalogGesture();
         started = false;
+        setHostObservation(com.drivebridge.launcher.core.HostObservation.INACTIVE);
         workspaceTicket++;
         ready = false;
         splitOperation++;
@@ -262,6 +264,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         icons.shutdown();
         background.shutdownNow();
         super.onDestroy();
+    }
+
+    private void setHostObservation(com.drivebridge.launcher.core.HostObservation state) {
+        hostObservation = state;
+        if (home != null) home.setConnectionStatus(state);
     }
 
     private void startSession() {
@@ -297,6 +304,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp);
+        home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() {
@@ -781,6 +789,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         lastObservation = 0L;
         if (!restoringSplit) prefs.clearSplitResume();
         splitPending = true;
+        setHostObservation(com.drivebridge.launcher.core.HostObservation.WAITING);
         invalidateMedia();
         // The split transaction owns layout until its observed stages complete.
         // Invalidate a queued dashboard revision before issuing the first split request.
@@ -1079,6 +1088,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         ready = false;
+        setHostObservation(com.drivebridge.launcher.core.HostObservation.classify(started, host.connected(),
+                getDisplay()!=null && getDisplay().getDisplayId()!=Display.DEFAULT_DISPLAY, host.canChrome()));
         layoutRevision++;
         updateCatalogControl();
         workspaceTicket++;
@@ -1093,6 +1104,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (!started || splitPending) return;
         Display display = getDisplay();
         if (!host.connected() || display == null || display.getDisplayId() == Display.DEFAULT_DISPLAY || !host.canChrome()) {
+            setHostObservation(com.drivebridge.launcher.core.HostObservation.classify(started, host.connected(),
+                    display!=null && display.getDisplayId()!=Display.DEFAULT_DISPLAY, host.canChrome()));
             side.showAccess(false);
             dock.setNotifications(false, 0);
             showStatus(R.string.status_standalone);
@@ -1102,10 +1115,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         requestDashboardGeometry(accepted -> {
             if (!started || splitPending || run != session || revision != layoutRevision) return;
             ready = accepted;
+            setHostObservation(accepted ? com.drivebridge.launcher.core.HostObservation.ACCEPTED
+                    : com.drivebridge.launcher.core.HostObservation.WAITING);
             updateCatalogControl();
             if(accepted) traceCatalogControls();
             if (accepted && resetInterruptedSplit && host.canSplit()) {
                 ready = false;
+                setHostObservation(com.drivebridge.launcher.core.HostObservation.WAITING);
                 // A dashboard update and split reset share the host's layout reservation.
                 // Do not immediately submit a second request into the same busy slot.
                 main.postDelayed(() -> submitSplitReset(run, revision, 0), LAYOUT_RETRY_MS);
@@ -1133,6 +1149,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 showStatus(R.string.dock_placement_fallback);
                 layoutChanged();
             } else {
+                setHostObservation(com.drivebridge.launcher.core.HostObservation.UNCONFIRMED);
                 showStatus(R.string.status_unavailable);
             }
         });
