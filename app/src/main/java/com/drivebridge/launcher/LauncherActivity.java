@@ -558,7 +558,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     showPage(Page.HOME);
                     showStatus(R.string.dock_placement_pending);
                     layoutChanged();
-                }).setNegativeButton(android.R.string.cancel,null).show();
+                }).setNegativeButton(R.string.action_cancel,null).show();
     }
 
     private static LinearLayout.LayoutParams column(int weight) {
@@ -731,7 +731,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 .setItems(names, (dialog, index) -> {
                     if (choiceToken.matches(workspaceChoice()) && host.canSplit())
                         chooseSplitRatio(first, choices.get(index).component, choiceToken);
-                }).setNegativeButton(android.R.string.cancel, null).show();
+                }).setNegativeButton(R.string.action_cancel, null).show();
     }
 
     private void chooseSplitRatio(ComponentName first, ComponentName next, WorkspaceChoice choiceToken) {
@@ -742,12 +742,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         int[] choice = {selected};
         new AlertDialog.Builder(this).setTitle(R.string.split_ratio)
                 .setSingleChoiceItems(labels, selected, (dialog, index) -> choice[0] = index)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                .setPositiveButton(R.string.action_ok, (dialog, which) -> {
                     if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
                         prefs.setSplitRatio(ratios[choice[0]]);
                         requestSplit(first, next);
                     }
-                }).setNegativeButton(android.R.string.cancel, null).show();
+                }).setNegativeButton(R.string.action_cancel, null).show();
     }
 
     private boolean liveSplit(int run, int operation) {

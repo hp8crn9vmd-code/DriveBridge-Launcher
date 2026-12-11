@@ -34,7 +34,7 @@ public final class WidgetEditor {
         var editor=new WidgetEditor(context,current,previewWidthDp);
         ScrollView scroll=new ScrollView(context);scroll.addView(editor.rows);
         AlertDialog dialog=new AlertDialog.Builder(context).setTitle(R.string.widget_edit)
-            .setView(scroll).setNegativeButton(android.R.string.cancel,null)
+            .setView(scroll).setNegativeButton(R.string.action_cancel,null)
             .setNeutralButton(R.string.widget_reset,null)
             .setPositiveButton(R.string.widget_save,(d,which)->save.accept(editor.draft())).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{

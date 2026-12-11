@@ -241,7 +241,7 @@ public final class SettingsPanel extends ScrollView {
                     int index = allowNone ? which - 1 : which;
                     chosen.accept(index < 0 ? null : list.get(index));
                 })
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.action_cancel, null)
                 .show();
     }
 }
