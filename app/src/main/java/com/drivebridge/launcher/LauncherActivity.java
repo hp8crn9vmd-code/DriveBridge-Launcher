@@ -26,6 +26,7 @@ import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.CatalogIndex;
+import com.drivebridge.launcher.core.LaunchRequestGate;
 import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
@@ -72,6 +73,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final ExecutorService background = Executors.newSingleThreadExecutor();
     private final HostLink host = new HostLink();
     private final AutoLaunchGate autoLaunch = new AutoLaunchGate();
+    private final LaunchRequestGate<ComponentName> launchRequests = new LaunchRequestGate<>();
     private final Runnable layoutRetry = this::publishLayout, mediaPoll = this::readMedia,
             notificationPoll = this::readNotifications, weatherRefresh = this::refreshWeather;
 
@@ -160,6 +162,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        invalidateSingleLaunch();
         cancelCatalogGesture();
         drawer.cancelCatalogResize();
         super.onNewIntent(intent);
@@ -222,6 +225,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onStop() {
+        invalidateSingleLaunch();
         cancelCatalogGesture();
         started = false;
         workspaceTicket++;
@@ -405,6 +409,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void toggleCatalog() {
+        if (launchRequests.pending()) return;
         if (!started || !ready || !host.canCatalogWorkspace() || splitPending || resetInterruptedSplit) return;
         if (catalogRequested) { catalogRequested=false; showPage(Page.HOME); layoutChanged(); return; }
         if (!target || current==null || splitRequested) { showStatus(R.string.catalog_unavailable); return; }
@@ -516,7 +521,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private WorkspaceChoice workspaceChoice() {
-        if (!started || !resumed || !ready || splitPending || resetInterruptedSplit) return null;
+        if (!started || !resumed || !ready || splitPending || resetInterruptedSplit || launchRequests.pending()) return null;
         return new WorkspaceChoice(session, workspaceTicket, splitOperation, choiceEpoch,
                 viewportWidth, viewportHeight, page.ordinal());
     }
@@ -609,6 +614,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     // ---------------------------------------------------------------- dock actions
 
     @Override public void home() {
+        invalidateSingleLaunch();
         catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
@@ -628,6 +634,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override @SuppressWarnings("deprecation") public void onBackPressed() { back(); }
 
     @Override public void apps() {
+        invalidateSingleLaunch();
         if (host.canCatalogWorkspace() && target && current!=null && !splitRequested && !splitPending && ready) {
             if (!catalogRequested) toggleCatalog();
             else { drawer.reset(); showPage(Page.APPS); }
@@ -643,6 +650,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void settings() {
+        invalidateSingleLaunch();
         catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
@@ -736,7 +744,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void requestSplit(ComponentName first, ComponentName next) {
-        if (!ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
+        if (launchRequests.pending() || !ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
                 first.getPackageName().equals(next.getPackageName())) return;
         catalogRequested=false;
         autoLaunch.cancel();
@@ -968,12 +976,21 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return true;
     }
 
+    private void invalidateSingleLaunch() {
+        if (launchRequests.invalidate()) {
+            // An issued request may already have reached the host. Do not assume the old task is still current.
+            current = null;
+            target = false;
+        }
+    }
+
     private void launch(ComponentName component) {
+        if (component == null || splitPending) return;
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
         if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
         if (!ready) { showStatus(R.string.status_connecting); layoutChanged(); return; }
-        if (component.equals(current)) {
+        if (!launchRequests.pending() && component.equals(current)) {
             // The host keeps the task while the launcher is shown: reveal it instead of relaunching.
             target = true;
             showPage(page);
@@ -981,8 +998,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         final int run = session;
+        boolean superseding = launchRequests.pending();
+        final var ticket = launchRequests.begin(run, component);
+        if (ticket == null) return;
+        if (superseding) current = null;
         host.launch(component, accepted -> {
-            if (run != session) return;
+            if (!launchRequests.complete(ticket, session) || !started) return;
             if (!accepted) { showStatus(R.string.status_rejected); return; }
             // Accepted means queued; HeadSwap still validates and places the window.
             current = component;
@@ -1271,7 +1292,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void maybeAutoLaunch() {
-        if (!appsLoaded || !ready || !resumed || splitRequested || splitPending || resetInterruptedSplit) return;
+        if (!appsLoaded || !ready || !resumed || splitRequested || splitPending || resetInterruptedSplit || launchRequests.pending()) return;
         if (tryRestoreSplit()) return;
         if (!autoLaunch.shouldFire(connection, ready, resumed)) return;
         ComponentName nav = prefs.navigationApp();
