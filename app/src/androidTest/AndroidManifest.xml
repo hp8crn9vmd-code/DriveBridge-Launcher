@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="@string/fixture_application">
+        <activity android:name="com.drivebridge.launcher.qa.LabelFixtureActivity" android:exported="true" android:label="@string/fixture_activity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity-alias android:name="com.drivebridge.launcher.qa.LiteralLabelFixture" android:targetActivity="com.drivebridge.launcher.qa.LabelFixtureActivity" android:exported="true" android:label="Literal Fixture">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

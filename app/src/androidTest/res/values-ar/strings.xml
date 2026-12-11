@@ -1,0 +1,4 @@
+<resources>
+    <string name="fixture_application">تطبيق الاختبار</string>
+    <string name="fixture_activity">اسم عربي للاختبار</string>
+</resources>
