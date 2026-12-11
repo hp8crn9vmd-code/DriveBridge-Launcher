@@ -18,9 +18,8 @@ import java.util.concurrent.Executors;
 /** Loads activity icons off the main thread and keeps recent ones in memory. */
 public final class IconCache {
     private final Context context;
-    private static final int MAX_ENTRIES = 160;
-    private final LruCache<String, Drawable.ConstantState> cache = new LruCache<>(MAX_ENTRIES);
     private final com.drivebridge.launcher.core.IconRetention retention = new com.drivebridge.launcher.core.IconRetention();
+    private final LruCache<String, Drawable.ConstantState> cache = new LruCache<>(com.drivebridge.launcher.core.IconRetention.NORMAL_CAPACITY);
     private final ExecutorService loader = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PendingIconLoads<ImageView> pending = new PendingIconLoads<>();
@@ -73,17 +72,23 @@ public final class IconCache {
         if (closed) return;
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             retention.trim(false);
-            cache.evictAll();
+            applyCapacity();
         } else if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             retention.trim(true);
-            cache.trimToSize(MAX_ENTRIES / 4);
+            applyCapacity();
         }
     }
 
     public void foreground(boolean visible) {
         if (closed) return;
         retention.foreground(visible);
-        if (!visible) cache.evictAll();
+        applyCapacity();
+    }
+
+    private void applyCapacity(){
+        int capacity=retention.capacity();
+        if(capacity==0)cache.evictAll();
+        else if(cache.maxSize()!=capacity)cache.resize(capacity);
     }
 
     /** Called on the UI thread. Late worker completions cannot update destroyed views. */
