@@ -155,6 +155,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onNewIntent(Intent intent) {
         cancelCatalogGesture();
+        drawer.cancelCatalogResize();
         super.onNewIntent(intent);
         setIntent(intent);
         connection = session = host.attach(ProfileSession.from(intent));
@@ -207,6 +208,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onPause() {
         cancelCatalogGesture();
+        drawer.cancelCatalogResize();
         resumed = false;
         drawer.dismissSearchInput();
         super.onPause();
@@ -495,8 +497,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void updateCatalogControl() {
-        drawer.setCatalogResize(catalogApplied!=null,ready&&catalogRequested,catalogRatio,ratio -> {
-            if (!started||!ready||!catalogRequested) return;
+        final int run = session;
+        final long ticket = workspaceTicket;
+        final CatalogConfirmation.Applied bounds = catalogApplied;
+        drawer.setCatalogResize(bounds!=null,ready&&catalogRequested,catalogRatio,ratio -> {
+            if (!liveWorkspace(run,ticket) || !ready || !catalogRequested || page!=Page.APPS ||
+                    bounds==null || !bounds.equals(catalogApplied) || ratio==catalogRatio) return;
             catalogRatio=ratio;
             layoutChanged();
         });

@@ -20,6 +20,7 @@ import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AppSearch;
+import com.drivebridge.launcher.core.CatalogResizeGate;
 import com.drivebridge.launcher.core.DashboardGeometry;
 
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ public final class AppDrawer extends LinearLayout {
     private final LinearLayout resizeControls;
     private final android.widget.SeekBar ratioSlider;
     private final TextView ratioLabel;
+    private final CatalogResizeGate resizeGate = new CatalogResizeGate();
     private java.util.function.IntConsumer resizeCommit = ignored -> {};
     private final GridView grid;
     private final TextView empty;
@@ -72,12 +74,23 @@ public final class AppDrawer extends LinearLayout {
         resizeControls.addView(ratioSlider,new LayoutParams(-1,Ui.dp(context,48)));
         addView(resizeControls,new LayoutParams(-1,-2));
         Ui.visible(resizeControls,false);
+        ratioSlider.setOnTouchListener((view,event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_CANCEL ||
+                    action == android.view.MotionEvent.ACTION_POINTER_DOWN)
+                cancelCatalogResize();
+            return false;
+        });
         ratioSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){
                 ratioLabel.setText(context.getString(R.string.catalog_ratio_value,(progress+250)/10.0));
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar b){}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar b){resizeCommit.accept(b.getProgress()+250);}
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b){resizeGate.start();}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b){
+                int next = resizeGate.finish(b.getProgress() + 250);
+                if (next >= 0) resizeCommit.accept(next);
+                else b.setProgress(resizeGate.baseline() - 250);
+            }
         });
         search = new EditText(context);
         search.setHint(R.string.apps_search_hint);
@@ -137,9 +150,15 @@ public final class AppDrawer extends LinearLayout {
 
     public void setCatalogResize(boolean active, boolean enabled, int ratio, java.util.function.IntConsumer commit) {
         resizeCommit=commit;
-        ratioSlider.setProgress(Math.max(0,Math.min(500,ratio-250)));
-        ratioSlider.setEnabled(enabled);
+        resizeGate.configure(active && enabled, ratio);
+        ratioSlider.setProgress(resizeGate.baseline() - 250);
+        ratioSlider.setEnabled(active && enabled);
         Ui.visible(resizeControls,active);
+    }
+
+    public void cancelCatalogResize() {
+        resizeGate.cancel();
+        ratioSlider.setProgress(resizeGate.baseline() - 250);
     }
 
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
