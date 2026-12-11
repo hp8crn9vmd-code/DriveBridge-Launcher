@@ -39,6 +39,8 @@ public final class AppDrawer extends LinearLayout {
     private final IconCache icons;
     private final Adapter adapter = new Adapter();
     private List<AppEntry> all = List.of();
+    private record IndexedApp(AppEntry app, String text) {}
+    private List<IndexedApp> searchIndex = List.of();
     private Predicate<AppEntry> isFavorite = app -> false;
 
     public AppDrawer(Context context, IconCache icons, Consumer<AppEntry> open, Consumer<AppEntry> toggleFavorite) {
@@ -141,7 +143,13 @@ public final class AppDrawer extends LinearLayout {
     }
 
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
-        all = apps;
+        if (!all.equals(apps)) {
+            all = List.copyOf(apps);
+            List<IndexedApp> indexed = new ArrayList<>(all.size());
+            for (AppEntry app : all)
+                indexed.add(new IndexedApp(app, AppSearch.index(app.label, app.component.getPackageName())));
+            searchIndex = List.copyOf(indexed);
+        }
         isFavorite = favorite;
         filter();
     }
@@ -164,10 +172,10 @@ public final class AppDrawer extends LinearLayout {
     }
 
     private void filter() {
-        String query = search.getText().toString();
+        AppSearch.Query query = AppSearch.compile(search.getText().toString());
         List<AppEntry> matches = new ArrayList<>();
-        for (AppEntry app : all)
-            if (AppSearch.matches(app.label, app.component.getPackageName(), query)) matches.add(app);
+        for (IndexedApp entry : searchIndex)
+            if (query.matchesIndexed(entry.text())) matches.add(entry.app());
         adapter.items = matches;
         adapter.notifyDataSetChanged();
         Ui.visible(empty, matches.isEmpty() && !all.isEmpty());

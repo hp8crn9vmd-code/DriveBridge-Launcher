@@ -18,14 +18,31 @@ public final class AppSearch {
         return out.toString().toLowerCase(Locale.ROOT).trim();
     }
 
+    /** Prepare searchable text once per catalog entry, not once per keystroke. */
+    public static String index(String label, String packageName) {
+        return normalize(label) + " " + normalize(packageName);
+    }
+
+    public static final class Query {
+        private final String[] tokens;
+
+        private Query(String query) {
+            String normalized = normalize(query);
+            tokens = normalized.isEmpty() ? new String[0] : normalized.split("\\s+");
+        }
+
+        public boolean matchesIndexed(String indexed) {
+            for (String token : tokens) {
+                if (!indexed.contains(token)) return false;
+            }
+            return true;
+        }
+    }
+
+    public static Query compile(String query) { return new Query(query); }
+
     /** Every whitespace-separated query token must appear in the label or the package name. */
     public static boolean matches(String label, String packageName, String query) {
-        String q = normalize(query);
-        if (q.isEmpty()) return true;
-        String haystack = normalize(label) + " " + normalize(packageName);
-        for (String token : q.split("\\s+")) {
-            if (!haystack.contains(token)) return false;
-        }
-        return true;
+        return compile(query).matchesIndexed(index(label, packageName));
     }
 }
