@@ -123,4 +123,9 @@
     <string name="connection_accepted">Last layout request accepted</string>
     <string name="connection_unconfirmed">Host layout response not confirmed</string>
     <string name="connection_scope">Launcher session only. USB, Wi-Fi and vehicle link are not measured here.</string>
+    <string name="widget_phone">Phone app</string>
+    <string name="widget_phone_unset">Choose a phone app in Settings</string>
+    <string name="settings_phone_app">Phone app shortcut</string>
+    <string name="settings_pick_phone">Choose phone app</string>
+    <string name="settings_phone_app_hint">Opens your chosen installed phone app through DriveBridge. Calls and call audio depend on the app and host.</string>
 </resources>

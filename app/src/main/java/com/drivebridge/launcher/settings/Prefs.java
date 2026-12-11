@@ -67,6 +67,16 @@ public final class Prefs {
         else prefs.edit().putString("voice_app", value.flattenToString()).apply();
     }
 
+    public ComponentName phoneApp() {
+        String value = prefs.getString("phone_app", null);
+        return value == null ? null : ComponentName.unflattenFromString(value);
+    }
+
+    public void setPhoneApp(ComponentName value) {
+        if (value == null) prefs.edit().remove("phone_app").apply();
+        else prefs.edit().putString("phone_app", value.flattenToString()).apply();
+    }
+
     public int splitRatio() {
         return Math.max(250, Math.min(750, prefs.getInt("split_ratio", 500)));
     }

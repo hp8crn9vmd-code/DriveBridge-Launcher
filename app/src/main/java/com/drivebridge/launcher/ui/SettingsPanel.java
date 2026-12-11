@@ -117,6 +117,17 @@ public final class SettingsPanel extends ScrollView {
         TextView voiceHint = Ui.text(context,context.getString(R.string.settings_voice_hint),13,false,R.color.text_muted);
         content.addView(voiceHint);
 
+        section(R.string.settings_phone_app);
+        var phoneComponent = prefs.phoneApp();
+        AppEntry phoneApp = AppCatalog.find(apps.get(), phoneComponent == null ? null : phoneComponent.flattenToString());
+        LinearLayout phoneRow = row(phoneApp, phoneApp == null ? context.getString(R.string.settings_none) : phoneApp.label);
+        phoneRow.setOnClickListener(v -> pick(R.string.settings_pick_phone, true, choice -> {
+            prefs.setPhoneApp(choice == null ? null : choice.component);
+            rebuild();
+        }));
+        content.addView(phoneRow);
+        content.addView(Ui.text(context,context.getString(R.string.settings_phone_app_hint),13,false,R.color.text_muted));
+
         section(R.string.settings_favorites);
         TextView hint = Ui.text(context, context.getString(R.string.settings_favorites_hint, Favorites.MAX), 14, false, R.color.text_muted);
         hint.setMaxLines(3);

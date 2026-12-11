@@ -303,7 +303,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp);
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
@@ -623,6 +623,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         home.setNavigation(nav == null ? null : catalog.find(nav.flattenToString()));
         ComponentName voice = prefs.voiceApp();
         home.setVoiceApp(voice == null ? null : catalog.find(voice.flattenToString()));
+        ComponentName phone = prefs.phoneApp();
+        home.setPhoneApp(phone == null ? null : catalog.find(phone.flattenToString()));
     }
 
     private void updateClock() {
@@ -684,14 +686,16 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         layoutChanged();
     }
 
-    private void openVoiceApp() {
-        ComponentName selected = prefs.voiceApp();
+    private void openVoiceApp() { openConfiguredShortcut(prefs.voiceApp()); }
+    private void openPhoneApp() { openConfiguredShortcut(prefs.phoneApp()); }
+
+    private void openConfiguredShortcut(ComponentName selected) {
         AppEntry entry = selected == null ? null : catalog.find(selected.flattenToString());
         if (entry == null) {
             settings();
             return;
         }
-        // Ordinary app launch through the public host API, not microphone or private assistant control.
+        // Ordinary launcher activity only; never initiate a call or use a private assistant API.
         open(entry);
     }
 
@@ -1437,6 +1441,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             }
             case "navigation_app":
             case "voice_app":
+            case "phone_app":
                 refreshFavorites();
                 break;
             case "weather":

@@ -41,8 +41,8 @@ public class WidgetLayoutTest{
         var migrated=WidgetLayout.decode("v1;FAVORITES,1,0;CLOCK,0,1;NAVIGATION,1,1;WEATHER,1,0");
         assertEquals(java.util.List.of(new WidgetLayout.Widget(FAVORITES,true,false),
             new WidgetLayout.Widget(CLOCK,false,true),new WidgetLayout.Widget(NAVIGATION,true,true),
-            new WidgetLayout.Widget(WEATHER,true,false),new WidgetLayout.Widget(MUSIC,false,true),new WidgetLayout.Widget(VOICE,false,false),new WidgetLayout.Widget(CONNECTION,false,false)),migrated.widgets());
-        assertTrue(migrated.encode().startsWith("v4;"));
+            new WidgetLayout.Widget(WEATHER,true,false),new WidgetLayout.Widget(MUSIC,false,true),new WidgetLayout.Widget(VOICE,false,false),new WidgetLayout.Widget(CONNECTION,false,false),new WidgetLayout.Widget(PHONE,false,false)),migrated.widgets());
+        assertTrue(migrated.encode().startsWith("v5;"));
         assertEquals(migrated.widgets(),WidgetLayout.decode(migrated.encode()).widgets());
     }
     @Test public void musicVisibilityIsOptionalAndPersists(){
@@ -69,9 +69,17 @@ public class WidgetLayoutTest{
         assertEquals(CONNECTION,draft.cells(800).get(0).kind());
         assertEquals(draft.widgets(),WidgetLayout.decode(draft.encode()).widgets());
     }
+    @Test public void v4MigrationPreservesConnectionAndAddsDisabledPhone(){
+        var migrated=WidgetLayout.decode("v4;CONNECTION,1,1;VOICE,1,0;MUSIC,1,0;CLOCK,0,0;NAVIGATION,1,0;FAVORITES,1,1;WEATHER,0,0");
+        assertEquals(new WidgetLayout.Widget(CONNECTION,true,true),migrated.widgets().get(0));
+        assertEquals(new WidgetLayout.Widget(PHONE,false,false),migrated.widgets().get(7));
+        var draft=migrated.change(PHONE,true,true).move(PHONE,-7);
+        assertEquals(PHONE,draft.cells(800).get(0).kind());
+        assertEquals(draft.widgets(),WidgetLayout.decode(draft.encode()).widgets());
+    }
     @Test public void allVisibilityWidthAndScreenCombinationsDoNotOverlap(){
         int count=0;
-        for(int visible=1;visible<128;visible++)for(int wide=0;wide<128;wide++)for(int dp:new int[]{240,480,639,640,800,1280}){
+        for(int visible=1;visible<256;visible++)for(int wide=0;wide<256;wide++)for(int dp:new int[]{240,480,639,640,800,1280}){
             var model=WidgetLayout.defaults();
             // Enable all first so the last-visible invariant cannot distort the intended combination.
             for(var kind:WidgetLayout.Kind.values())model=model.change(kind,true,false);
@@ -86,6 +94,6 @@ public class WidgetLayoutTest{
             assertEquals(model.widgets(),WidgetLayout.decode(model.encode()).widgets());
             count++;
         }
-        assertEquals(97536,count);
+        assertEquals(391680,count);
     }
 }
