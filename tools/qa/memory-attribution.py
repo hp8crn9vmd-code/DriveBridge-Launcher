@@ -31,7 +31,7 @@ def foreground(label,expected):
     deadline=time.monotonic()+20
     while time.monotonic()<deadline:
         activities=shell("dumpsys","activity","activities")
-        windows=shell("dumpsys","window","windows")
+        windows=shell("dumpsys","window")
         top=[line for line in activities.splitlines() if "topResumedActivity=" in line]
         focus=[line for line in windows.splitlines() if "mCurrentFocus=" in line]
         if len(top)==1 and len(focus)==1:
@@ -81,19 +81,32 @@ def run():
         assert "Success" in adb("install",str(apk)).stdout.decode()
         assert "Success" in shell("pm","clear",PKG)
         launch(f"{block}-{variant}-warmup")
-        # The clean emulator may show immersive education once. Dismiss only its exact SystemUI control.
-        time.sleep(2)
-        shell("uiautomator","dump","/sdcard/memory-probe.xml")
+        # Wait for a valid, freshly dumped hierarchy and the actual Launcher UI.
         import xml.etree.ElementTree as ET
-        raw=adb("exec-out","cat","/sdcard/memory-probe.xml").stdout
-        nodes=list(ET.fromstring(raw).iter("node"))
+        deadline=time.monotonic()+45
         sysui="com.android.systemui"
-        if any(n.get("resource-id")==sysui+":id/immersive_cling_title" and n.get("package")==sysui for n in nodes):
-            buttons=[n for n in nodes if n.get("resource-id")==sysui+":id/ok" and n.get("package")==sysui and n.get("enabled")=="true"]
-            assert len(buttons)==1
-            bounds=list(map(int,re.findall(r"\d+",buttons[0].get("bounds",""))))
-            assert len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]
-            shell("input","tap",str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2))
+        ready=False
+        while time.monotonic()<deadline:
+            try:
+                shell("rm","-f","/sdcard/memory-probe.xml")
+                dump=shell("uiautomator","dump","/sdcard/memory-probe.xml")
+                raw=adb("exec-out","cat","/sdcard/memory-probe.xml").stdout
+                (OUT/(f"{block}-{variant}-warmup-ui.raw")).write_bytes(raw)
+                (OUT/(f"{block}-{variant}-warmup-dump.txt")).write_text(dump)
+                nodes=list(ET.fromstring(raw).iter("node"))
+                if any(n.get("resource-id")==sysui+":id/immersive_cling_title" and n.get("package")==sysui for n in nodes):
+                    buttons=[n for n in nodes if n.get("resource-id")==sysui+":id/ok" and n.get("package")==sysui and n.get("enabled")=="true" and n.get("clickable")=="true"]
+                    assert len(buttons)==1
+                    bounds=list(map(int,re.findall(r"\d+",buttons[0].get("bounds",""))))
+                    assert len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]
+                    shell("input","tap",str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2))
+                elif any(n.get("package")==PKG and n.get("text","").casefold()=="edit workspace" and n.get("enabled")=="true" for n in nodes):
+                    ready=True
+                    break
+            except (ET.ParseError,subprocess.SubprocessError):
+                pass
+            time.sleep(.75)
+        assert ready,"Valid visible Launcher hierarchy was not observed"
         foreground(f"{block}-{variant}-warmup",True)
         time.sleep(5)
         for i in range(1,6):
