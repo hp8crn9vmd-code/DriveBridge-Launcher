@@ -33,6 +33,15 @@ public final class Ui {
         return shape;
     }
 
+    /** Static glass-like material: bounded gradient and edge highlight, no live blur or frame loop. */
+    public static Drawable glass(Context context, float radiusDp) {
+        GradientDrawable material = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff263443, 0xff19232f, 0xff151d27});
+        material.setCornerRadius(dp(context, radiusDp));
+        material.setStroke(Math.max(1, dp(context, 1)), 0xff394959);
+        return material;
+    }
+
     /** Background with a touch ripple; mask matches the rounded shape. */
     public static Drawable pressable(Context context, int fillColor, float radiusPx) {
         return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.accent_dim)),

@@ -3,7 +3,6 @@ package com.drivebridge.launcher.settings;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.text.format.DateFormat;
 
 import com.drivebridge.launcher.core.Favorites;
 
@@ -24,13 +23,22 @@ public final class Prefs {
 
     public SharedPreferences raw() { return prefs; }
 
-    public boolean musicVisible() { return prefs.getBoolean(MUSIC_VISIBLE, true); }
+    /** -1 preserves the legacy bottom layout; 0–3 are confirmed edge workspace preferences. */
+    public int dockEdge() {
+        int value = prefs.getInt("dock_edge", -1);
+        return value >= 0 && value <= 3 ? value : -1;
+    }
+    public void setDockEdge(int edge) {
+        if (edge >= -1 && edge <= 3) prefs.edit().putInt("dock_edge",edge).apply();
+    }
+
+    public boolean musicVisible() { return prefs.getBoolean(MUSIC_VISIBLE, false); }
     public void setMusicVisible(boolean value) { prefs.edit().putBoolean(MUSIC_VISIBLE, value).apply(); }
 
     public boolean musicOnRight() { return prefs.getBoolean(MUSIC_RIGHT, false); }
     public void setMusicOnRight(boolean value) { prefs.edit().putBoolean(MUSIC_RIGHT, value).apply(); }
 
-    public boolean clock24h() { return prefs.getBoolean(CLOCK_24H, DateFormat.is24HourFormat(context)); }
+    public boolean clock24h() { return prefs.getBoolean(CLOCK_24H, false); }
     public void setClock24h(boolean value) { prefs.edit().putBoolean(CLOCK_24H, value).apply(); }
 
     public boolean autoMap() { return prefs.getBoolean(AUTO_MAP, true); }
@@ -68,6 +76,13 @@ public final class Prefs {
     public long resumeObservedAt() { return prefs.getLong("resume_observed_at", 0L); }
     public void clearSplitResume() {
         prefs.edit().remove("resume_first").remove("resume_second").remove("resume_ratio").remove("resume_observed_at").apply();
+    }
+
+    public com.drivebridge.launcher.core.WidgetLayout widgetLayout() {
+        return com.drivebridge.launcher.core.WidgetLayout.decode(prefs.getString("home_widget_layout",null));
+    }
+    public void setWidgetLayout(com.drivebridge.launcher.core.WidgetLayout layout) {
+        prefs.edit().putString("home_widget_layout",layout.encode()).apply();
     }
 
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }

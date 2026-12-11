@@ -1,0 +1,139 @@
+package com.drivebridge.launcher.ui;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.ClipData;
+import android.view.DragEvent;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import com.drivebridge.launcher.R;
+import com.drivebridge.launcher.core.WidgetLayout;
+import java.util.function.Consumer;
+
+/** Explicit edit transaction. Cancel discards draft; Save writes once. */
+public final class WidgetEditor {
+    private WidgetLayout draft;
+    private final Context context;
+    private final LinearLayout rows;
+    private final int previewWidthDp;
+    private final java.util.ArrayDeque<WidgetLayout> history=new java.util.ArrayDeque<>();
+    private record DragToken(WidgetEditor owner,WidgetLayout.Kind kind){}
+    private WidgetEditor(Context context,WidgetLayout current,int previewWidthDp){
+        this.context=context;draft=current;this.previewWidthDp=Math.max(1,previewWidthDp);
+        rows=new LinearLayout(context);rows.setOrientation(LinearLayout.VERTICAL);
+        int pad=Ui.dp(context,16);rows.setPadding(pad,pad,pad,pad);
+        render();
+    }
+    public static void open(Context context,WidgetLayout current,int previewWidthDp,Consumer<WidgetLayout> save){
+        var editor=new WidgetEditor(context,current,previewWidthDp);
+        ScrollView scroll=new ScrollView(context);scroll.addView(editor.rows);
+        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(R.string.widget_edit)
+            .setView(scroll).setNegativeButton(android.R.string.cancel,null)
+            .setNeutralButton(R.string.widget_reset,null)
+            .setPositiveButton(R.string.widget_save,(d,which)->save.accept(editor.draft)).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            editor.apply(WidgetLayout.defaults());
+        }));
+        dialog.show();
+    }
+    private void apply(WidgetLayout next){
+        if(next.widgets().equals(draft.widgets()))return;
+        if(history.size()==20)history.removeFirst();
+        history.addLast(draft);draft=next;render();
+    }
+    private void render(){
+        rows.removeAllViews();
+        renderPreview();
+        int index=0;
+        for(var widget:draft.widgets()){
+            LinearLayout card=new LinearLayout(context);card.setOrientation(LinearLayout.VERTICAL);
+            int pad=Ui.dp(context,8);card.setPadding(pad,pad,pad,pad);
+            card.setBackground(Ui.glass(context,12));
+            CheckBox visible=new CheckBox(context);visible.setText(label(widget.kind()));visible.setChecked(widget.visible());
+            visible.setEnabled(!widget.visible()||draft.widgets().stream().filter(WidgetLayout.Widget::visible).count()>1);
+            visible.setOnCheckedChangeListener((button,on)->apply(draft.change(widget.kind(),on,widget.wide())));
+            card.addView(visible);
+            LinearLayout tools=new LinearLayout(context);
+            Button up=new Button(context);up.setText(R.string.widget_up);up.setEnabled(index>0);
+            up.setOnClickListener(v->apply(draft.move(widget.kind(),-1)));
+            Button down=new Button(context);down.setText(R.string.widget_down);down.setEnabled(index<draft.widgets().size()-1);
+            down.setOnClickListener(v->apply(draft.move(widget.kind(),1)));
+            Button size=new Button(context);size.setText(widget.wide()?R.string.widget_wide:R.string.widget_compact);
+            size.setOnClickListener(v->apply(draft.change(widget.kind(),widget.visible(),!widget.wide())));
+            for(Button b:new Button[]{up,down,size})tools.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+            card.addView(tools);
+            installDragTarget(card,widget.kind(),false);
+            TextView grip=Ui.pill(context,context.getString(R.string.widget_drag));
+            grip.setOnLongClickListener(v->beginDrag(v,widget.kind()));
+            card.addView(grip,new LinearLayout.LayoutParams(-2,-2));
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=pad;rows.addView(card,p);
+            index++;
+        }
+    }
+    private void renderPreview(){
+        TextView heading=Ui.text(context,context.getString(R.string.widget_preview),18,true,R.color.text);
+        rows.addView(heading);
+        TextView hint=Ui.text(context,context.getString(R.string.widget_preview_hint),13,false,R.color.text_muted);
+        rows.addView(hint);
+        int columns=previewWidthDp>=640?2:1;
+        LinearLayout row=null;int used=0,last=-1;
+        for(var cell:draft.cells(previewWidthDp)){
+            if(cell.row()!=last){
+                if(row!=null&&used<columns)row.addView(new View(context),new LinearLayout.LayoutParams(0,1,columns-used));
+                row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);
+                rows.addView(row,new LinearLayout.LayoutParams(-1,-2));used=0;last=cell.row();
+            }
+            TextView tile=Ui.text(context,context.getString(label(cell.kind())),14,true,R.color.text);
+            tile.setGravity(Gravity.CENTER);tile.setBackground(Ui.glass(context,12));
+            tile.setContentDescription(context.getString(R.string.widget_preview_tile,context.getString(label(cell.kind()))));
+            tile.setOnLongClickListener(v->beginDrag(v,cell.kind()));
+            tile.setOnClickListener(v->{
+                for(var widget:draft.widgets())if(widget.kind()==cell.kind()){
+                    apply(draft.change(widget.kind(),widget.visible(),!widget.wide()));break;
+                }
+            });
+            installDragTarget(tile,cell.kind(),columns>1);
+            var p=new LinearLayout.LayoutParams(0,Ui.dp(context,76),cell.span());int gap=Ui.dp(context,4);
+            p.setMargins(gap,gap,gap,gap);row.addView(tile,p);used+=cell.span();
+        }
+        if(row!=null&&used<columns)row.addView(new View(context),new LinearLayout.LayoutParams(0,1,columns-used));
+        Button undo=new Button(context);undo.setText(R.string.widget_undo);undo.setEnabled(!history.isEmpty());
+        undo.setOnClickListener(v->{if(!history.isEmpty()){draft=history.removeLast();render();}});
+        rows.addView(undo,new LinearLayout.LayoutParams(-2,-2));
+    }
+
+    private boolean beginDrag(View view,WidgetLayout.Kind kind){
+        return view.startDragAndDrop(ClipData.newPlainText("workspace-widget",""),new View.DragShadowBuilder(view),
+            new DragToken(this,kind),0);
+    }
+    private void installDragTarget(View view,WidgetLayout.Kind target,boolean horizontal){
+        view.setOnDragListener((v,event)->{
+            if(!(event.getLocalState() instanceof DragToken token)||token.owner()!=this)return false;
+            switch(event.getAction()){
+                case DragEvent.ACTION_DRAG_STARTED:return true;
+                case DragEvent.ACTION_DRAG_ENTERED:
+                    v.setAlpha(.65f);return true;
+                case DragEvent.ACTION_DRAG_EXITED:
+                case DragEvent.ACTION_DRAG_ENDED:
+                    v.setAlpha(1f);return true;
+                case DragEvent.ACTION_DROP:
+                    v.setAlpha(1f);
+                    boolean after=horizontal?event.getX()>=v.getWidth()/2f:event.getY()>=v.getHeight()/2f;
+                    // Rebuild only after Android finishes dispatching the drop.
+                    rows.post(()->{if(rows.isAttachedToWindow())apply(draft.drop(token.kind(),target,after));});
+                    return true;
+                default:return true;
+            }
+        });
+    }
+
+    public static int label(WidgetLayout.Kind kind){
+        return switch(kind){case CLOCK->R.string.widget_clock;case NAVIGATION->R.string.home_navigation;
+            case FAVORITES->R.string.home_favorites;case WEATHER->R.string.widget_weather;};
+    }
+}

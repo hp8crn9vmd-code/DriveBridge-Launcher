@@ -5,6 +5,22 @@
 
     <!-- Dock -->
     <string name="dock_home">Home</string>
+    <string name="dock_more">More controls</string>
+    <string name="catalog_workspace">App beside catalog</string>
+    <string name="catalog_ratio">Application width or height</string>
+    <string name="catalog_divider">Drag to resize application and catalog</string>
+    <string name="catalog_ratio_value">App space: %1$.1f%%</string>
+    <string name="catalog_unavailable">Open an app first and exit two-app mode.</string>
+    <string name="catalog_fallback">Catalog layout not confirmed. Restoring normal view.</string>
+    <string name="dock_placement">Dock placement</string>
+    <string name="dock_placement_bottom">Bottom</string>
+    <string name="dock_placement_top">Top</string>
+    <string name="dock_placement_left">Left</string>
+    <string name="dock_placement_right">Right</string>
+    <string name="dock_placement_legacy">Classic bottom layout</string>
+    <string name="dock_placement_pending">Checking dock placement…</string>
+    <string name="dock_placement_confirmed">Dock placement confirmed</string>
+    <string name="dock_placement_fallback">Dock placement not confirmed. Returning to the classic bottom layout.</string>
     <string name="dock_back">Back</string>
     <string name="dock_apps">Apps</string>
     <string name="dock_map">Map</string>
@@ -71,4 +87,19 @@
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>
+    <string name="widget_edit">Edit workspace</string>
+    <string name="widget_save">Save layout</string>
+    <string name="widget_reset">Reset</string>
+    <string name="widget_up">Up</string>
+    <string name="widget_down">Down</string>
+    <string name="widget_wide">Wide</string>
+    <string name="widget_compact">Compact</string>
+    <string name="widget_clock">Clock</string>
+    <string name="widget_weather">Weather</string>
+    <string name="widget_weather_unavailable">Weather unavailable. Enable weather in settings.</string>
+    <string name="widget_preview">Layout preview</string>
+    <string name="widget_preview_hint">Hold and drag to reorder. Tap a preview card to change its width.</string>
+    <string name="widget_preview_tile">%1$s. Hold to move; tap to change width.</string>
+    <string name="widget_drag">Hold to move</string>
+    <string name="widget_undo">Undo</string>
 </resources>

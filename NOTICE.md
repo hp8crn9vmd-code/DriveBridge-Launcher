@@ -6,7 +6,7 @@ Copyright © 2026 hp8crn9vmd-code and contributors. Licensed under the GNU Gener
 
 ## HeadSwap Desktop Profile SDK v1
 
-The `profile-sdk/src` directory is copied unchanged from the HeadSwap Desktop sources (`sdk/desktop-panel-v1`, commit `a421819dcbebd4992057820b1b8dc17f54d1ff8e`). HeadSwap Desktop is by Ildar Sadykov and is distributed under the GNU General Public License v3.0. Upstream: https://github.com/SadykovIV/headswap_desk
+The `profile-sdk/src` directory originated from the HeadSwap Desktop sources (`sdk/desktop-panel-v1`, commit `a421819dcbebd4992057820b1b8dc17f54d1ff8e`). DriveBridge and DriveBridge Launcher contributors subsequently extended the shared SDK, including negotiated edge and catalog workspaces. The two repositories maintain an identical shared contract; original upstream attribution and GPL v3 licensing remain in force. HeadSwap Desktop is by Ildar Sadykov and is distributed under the GNU General Public License v3.0. Upstream: https://github.com/SadykovIV/headswap_desk
 
 ## Independence from DriveDeck
 

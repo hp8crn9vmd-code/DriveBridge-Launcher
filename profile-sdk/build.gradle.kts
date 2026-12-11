@@ -1,5 +1,5 @@
-// HeadSwap Desktop Profile SDK v1, vendored unchanged from the HeadSwap Desktop
-// sources (GPL-3.0). See NOTICE.md. Only the Gradle wrapper around it is local.
+// HeadSwap Desktop Profile SDK v1, derived from upstream sources (GPL-3.0).
+// Jointly extended by DriveBridge and DriveBridge Launcher. See NOTICE.md.
 plugins { id("com.android.library") }
 
 android {

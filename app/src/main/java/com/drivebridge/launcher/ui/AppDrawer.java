@@ -30,6 +30,10 @@ import java.util.function.Predicate;
 /** Searchable grid of every app the host can open. Long-press adds or removes a favorite. */
 public final class AppDrawer extends LinearLayout {
     private final EditText search;
+    private final LinearLayout resizeControls;
+    private final android.widget.SeekBar ratioSlider;
+    private final TextView ratioLabel;
+    private java.util.function.IntConsumer resizeCommit = ignored -> {};
     private final GridView grid;
     private final TextView empty;
     private final IconCache icons;
@@ -41,6 +45,9 @@ public final class AppDrawer extends LinearLayout {
         super(context);
         this.icons = icons;
         setOrientation(VERTICAL);
+        // The drawer itself owns initial focus. The editor is entered only by a deliberate tap.
+        setFocusableInTouchMode(true);
+        setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
         setBackgroundColor(Ui.color(context, R.color.bg));
         int pad = Ui.dp(context, 16);
         setPadding(pad, pad, pad, 0);
@@ -53,12 +60,40 @@ public final class AppDrawer extends LinearLayout {
         glass.setImageResource(R.drawable.ic_search);
         glass.setImageTintList(ColorStateList.valueOf(Ui.color(context, R.color.text_muted)));
         bar.addView(glass, new LayoutParams(Ui.dp(context, 22), Ui.dp(context, 22)));
+        resizeControls = new LinearLayout(context);
+        resizeControls.setOrientation(VERTICAL);
+        ratioLabel = Ui.text(context,"",14,false,R.color.text);
+        ratioSlider = new android.widget.SeekBar(context);
+        ratioSlider.setMax(500);
+        ratioSlider.setContentDescription(context.getString(R.string.catalog_ratio));
+        resizeControls.addView(ratioLabel,new LayoutParams(-1,-2));
+        resizeControls.addView(ratioSlider,new LayoutParams(-1,Ui.dp(context,48)));
+        addView(resizeControls,new LayoutParams(-1,-2));
+        Ui.visible(resizeControls,false);
+        ratioSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+            @Override public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){
+                ratioLabel.setText(context.getString(R.string.catalog_ratio_value,(progress+250)/10.0));
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b){}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b){resizeCommit.accept(b.getProgress()+250);}
+        });
         search = new EditText(context);
         search.setHint(R.string.apps_search_hint);
         search.setHintTextColor(Ui.color(context, R.color.text_muted));
         search.setTextColor(Ui.color(context, R.color.text));
         search.setTextSize(17);
         search.setSingleLine();
+        search.setShowSoftInputOnFocus(false);
+        search.setOnClickListener(v -> {
+            search.requestFocus();
+            android.view.inputmethod.InputMethodManager ime = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (ime != null) ime.showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+        search.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            dismissSearchInput();
+            return true;
+        });
         search.setBackground(null);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -80,7 +115,10 @@ public final class AppDrawer extends LinearLayout {
         grid.setClipToPadding(false);
         grid.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 12));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
-        grid.setOnItemClickListener((parent, view, position, id) -> open.accept(adapter.getItem(position)));
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            dismissSearchInput();
+            open.accept(adapter.getItem(position));
+        });
         grid.setOnItemLongClickListener((parent, view, position, id) -> {
             toggleFavorite.accept(adapter.getItem(position));
             adapter.notifyDataSetChanged();
@@ -95,14 +133,32 @@ public final class AppDrawer extends LinearLayout {
         });
     }
 
+    public void setCatalogResize(boolean active, boolean enabled, int ratio, java.util.function.IntConsumer commit) {
+        resizeCommit=commit;
+        ratioSlider.setProgress(Math.max(0,Math.min(500,ratio-250)));
+        ratioSlider.setEnabled(enabled);
+        Ui.visible(resizeControls,active);
+    }
+
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
         all = apps;
         isFavorite = favorite;
         filter();
     }
 
-    /** Clears the query when the drawer is opened again. */
+    /** Only hide the keyboard belonging to this editor, never another app's IME. */
+    public void dismissSearchInput() {
+        if (!search.hasFocus()) return;
+        android.view.inputmethod.InputMethodManager ime = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+        if (ime != null && search.getWindowToken() != null) ime.hideSoftInputFromWindow(search.getWindowToken(), 0);
+        requestFocus();
+        search.clearFocus();
+    }
+
+    /** Clears the query when the drawer is opened again without opening the keyboard. */
     public void reset() {
+        dismissSearchInput();
+        requestFocus();
         if (search.length() > 0) search.setText("");
         grid.setSelection(0);
     }
