@@ -79,6 +79,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final HostLink host = new HostLink();
     private final AutoLaunchGate autoLaunch = new AutoLaunchGate();
     private final LaunchRequestGate<ComponentName> launchRequests = new LaunchRequestGate<>();
+    private final com.drivebridge.launcher.core.BackFallbackGate backFallback = new com.drivebridge.launcher.core.BackFallbackGate();
     private final Runnable layoutRetry = this::publishLayout, mediaPoll = this::readMedia,
             notificationPoll = this::readNotifications, weatherRefresh = this::refreshWeather;
 
@@ -229,6 +230,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onPause() {
+        backFallback.invalidate();
         choiceEpoch++;
         cancelCatalogGesture();
         drawer.cancelCatalogResize();
@@ -598,6 +600,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void showPage(Page next) {
+        backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
         page = next;
         Ui.visible(home, next == Page.HOME);
@@ -671,8 +674,16 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void back() {
+        restoreEligible = false;
+        autoLaunch.cancel();
         if (target) {
-            host.back(ok -> { if (!ok) home(); });
+            if (!started || !resumed || launchRequests.pending() || splitPending || resetInterruptedSplit) return;
+            var ticket = backFallback.begin(session, workspaceTicket, splitOperation);
+            if (ticket == null) return;
+            host.back(ok -> {
+                boolean live = backFallback.complete(ticket,session,workspaceTicket,splitOperation);
+                if (live && !ok && started && resumed && target && !launchRequests.pending() && !splitPending) home();
+            });
         } else if (page != Page.HOME) {
             showPage(Page.HOME);
         }
@@ -929,6 +940,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void launchSplitApp(int pane, ComponentName app) {
+        backFallback.invalidate();
         if (!ready || splitPending || resetInterruptedSplit || !host.canSplit()) return;
         ComponentName other = pane == ProfileContract.PANE_FIRST ? second : current;
         if (other != null && other.getPackageName().equals(app.getPackageName())) {
@@ -986,7 +998,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     lastObservation = android.os.SystemClock.elapsedRealtime();
                     splitConfirmed = true;
                     long now = System.currentTimeMillis();
-                    if (lastResumeWrite == 0L || now < lastResumeWrite || now - lastResumeWrite >= 15000L) {
+                    if (SplitResumePolicy.shouldRefreshObservedRecord(state.getBoolean(ProfileContract.SPLIT_VISIBLE),
+                            target,lastResumeWrite,now)) {
                         prefs.saveObservedSplit(current, second, prefs.splitRatio(), now);
                         lastResumeWrite = now;
                         restoringSplit = false;
@@ -1040,6 +1053,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void invalidateSingleLaunch() {
+        backFallback.invalidate();
         if (launchRequests.invalidate()) {
             // An issued request may already have reached the host. Do not assume the old task is still current.
             current = null;
@@ -1048,6 +1062,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void launch(ComponentName component) {
+        backFallback.invalidate();
         if (component == null || splitPending) return;
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
@@ -1104,6 +1119,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     /** Any change to the music column, dock or target visibility must be reported again. */
     private void layoutChanged() {
+        backFallback.invalidate();
         invalidateNotifications();
         cancelCatalogGesture();
         invalidateMedia();

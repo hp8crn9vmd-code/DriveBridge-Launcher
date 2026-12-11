@@ -83,6 +83,8 @@ public final class Prefs {
     public void setSplitRatio(int ratio) { prefs.edit().putInt("split_ratio", Math.max(250, Math.min(750, ratio))).apply(); }
 
     public void saveObservedSplit(ComponentName first, ComponentName second, int ratio, long observedAt) {
+        if (first == null || second == null || !com.drivebridge.launcher.core.SplitResumePolicy.eligible(
+                observedAt,observedAt,ratio,first.getPackageName(),second.getPackageName())) return;
         prefs.edit().putString("resume_first", first.flattenToString()).putString("resume_second", second.flattenToString())
                 .putInt("resume_ratio", ratio).putLong("resume_observed_at", observedAt).apply();
     }
