@@ -9,6 +9,8 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
 
+import com.drivebridge.launcher.core.PendingIconLoads;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -18,25 +20,41 @@ public final class IconCache {
     private final LruCache<String, Drawable> cache = new LruCache<>(160);
     private final ExecutorService loader = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final PendingIconLoads<ImageView> pending = new PendingIconLoads<>();
+    private boolean closed;
 
     public IconCache(Context context) { this.context = context.getApplicationContext(); }
 
+    /** Called on the UI thread; one worker request serves all current views of a component. */
     public void into(ImageView view, ComponentName component) {
+        if (closed) return;
         String key = component.flattenToString();
         view.setTag(key);
         Drawable cached = cache.get(key);
         if (cached != null) { view.setImageDrawable(copy(cached)); return; }
         view.setImageDrawable(null);
+        if (!pending.add(key, view)) return;
         loader.execute(() -> {
-            Drawable icon;
+            Drawable icon = null;
             try {
                 icon = context.getPackageManager().getActivityIcon(component);
             } catch (PackageManager.NameNotFoundException | RuntimeException gone) {
-                icon = context.getPackageManager().getDefaultActivityIcon();
+                try {
+                    icon = context.getPackageManager().getDefaultActivityIcon();
+                } catch (RuntimeException unavailable) {
+                    // Leave the icon empty and allow a later request to retry.
+                }
             }
             Drawable result = icon;
-            cache.put(key, result);
-            main.post(() -> { if (key.equals(view.getTag())) view.setImageDrawable(copy(result)); });
+            main.post(() -> {
+                if (closed) return;
+                var waiting = pending.complete(key);
+                if (result == null) return;
+                cache.put(key, result);
+                for (ImageView target : waiting) {
+                    if (key.equals(target.getTag())) target.setImageDrawable(copy(result));
+                }
+            });
         });
     }
 
@@ -46,5 +64,13 @@ public final class IconCache {
         return state == null ? drawable : state.newDrawable().mutate();
     }
 
-    public void shutdown() { loader.shutdownNow(); }
+    /** Called on the UI thread. Late worker completions cannot update destroyed views. */
+    public void shutdown() {
+        if (closed) return;
+        closed = true;
+        pending.clear();
+        cache.evictAll();
+        loader.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+    }
 }
