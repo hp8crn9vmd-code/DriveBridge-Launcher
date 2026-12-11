@@ -21,6 +21,7 @@ android {
         targetSdk = 37
         versionCode = 2
         versionName = "0.2.0"
+        testInstrumentationRunner = "com.drivebridge.launcher.qa.IconPressureProbe"
     }
 
     signingConfigs {
