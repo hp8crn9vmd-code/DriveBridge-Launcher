@@ -162,6 +162,7 @@ public final class HomePage extends ScrollView {
         view.setBackground(Ui.glass(context,18));int pad=Ui.dp(context,16);view.setPadding(pad,pad,pad,pad);
         return view;
     }
+    public boolean weatherEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.WEATHER && w.visible()); }
     public boolean musicEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.MUSIC && w.visible()); }
     public void clearMusic(boolean allowed) { music.clear(allowed); }
     public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); }

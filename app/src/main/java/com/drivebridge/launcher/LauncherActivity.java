@@ -72,6 +72,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
+    private final Handler weatherMain = new Handler(Looper.getMainLooper());
+    private final com.drivebridge.launcher.core.WeatherWork weatherWork = new com.drivebridge.launcher.core.WeatherWork();
+    private boolean weatherDemand;
     private final HostLink host = new HostLink();
     private final AutoLaunchGate autoLaunch = new AutoLaunchGate();
     private final LaunchRequestGate<ComponentName> launchRequests = new LaunchRequestGate<>();
@@ -214,7 +218,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         registerReceiver(clockTick, clockEvents);
         updateClock();
         startSession();
-        refreshWeather();
+        syncWeather();
     }
 
     @Override protected void onResume() {
@@ -241,6 +245,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         invalidateSingleLaunch();
         cancelCatalogGesture();
         started = false;
+        syncWeather();
         icons.foreground(false);
         setHostObservation(com.drivebridge.launcher.core.HostObservation.INACTIVE);
         workspaceTicket++;
@@ -276,6 +281,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         host.close();
         icons.shutdown();
         background.shutdownNow();
+        weatherWorker.shutdownNow();
+        weatherMain.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
@@ -426,6 +433,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         updateCatalogControl();
         dock.setMusicActive(next.music());
         dock.showClock(!next.music());
+        syncWeather();
     }
 
     private void positionDock() {
@@ -599,7 +607,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         status.bringToFront();
         Ui.setActive(dock.home, next == Page.HOME && !target);
         Ui.setActive(dock.apps, next == Page.APPS && !target);
-
+        syncWeather();
         refreshSplitControl();
     }
 
@@ -1099,6 +1107,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         invalidateNotifications();
         cancelCatalogGesture();
         invalidateMedia();
+        syncWeather();
         if (splitPending) {
             // Insets, viewport or widget changes must not cancel the active split ticket.
             // Completion/reset republishes geometry using the latest measured viewport.
@@ -1435,15 +1444,42 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
+    private boolean weatherWanted() {
+        return started && prefs.weather() && Weather.hasPermission(this)
+                && ((page == Page.HOME && !target && home.weatherEnabled())
+                    || (renderedWorkspace != null && renderedWorkspace.music()));
+    }
+
+    private void syncWeather() {
+        boolean wanted = weatherWanted();
+        if (weatherDemand == wanted) return;
+        weatherDemand = wanted;
+        weatherWork.invalidate();
+        weatherMain.removeCallbacks(weatherRefresh);
+        if (wanted) refreshWeather();
+        else { side.setWeather(null); home.setWeather(null); }
+    }
+
     private void refreshWeather() {
-        main.removeCallbacks(weatherRefresh);
-        if (!started || !prefs.weather()) { side.setWeather(null); home.setWeather(null); return; }
-        final int run = session;
-        background.execute(() -> {
-            String line = Weather.fetch(this);
-            main.post(() -> { if (started && run == session && prefs.weather()) {side.setWeather(line);home.setWeather(line);} });
+        weatherMain.removeCallbacks(weatherRefresh);
+        if (!weatherWanted()) { syncWeather(); return; }
+        var ticket = weatherWork.begin();
+        if (ticket == null) return;
+        weatherWorker.execute(() -> {
+            String fetched;
+            try { fetched = Weather.fetch(getApplicationContext()); }
+            catch (RuntimeException unavailable) { fetched = null; }
+            final String line = fetched;
+            weatherMain.post(() -> {
+                if (isDestroyed()) return;
+                boolean current = weatherWork.complete(ticket);
+                if (!weatherWanted()) { syncWeather(); return; }
+                if (!current) { refreshWeather(); return; }
+                side.setWeather(line);
+                home.setWeather(line);
+                weatherMain.postDelayed(weatherRefresh, WEATHER_REFRESH_MS);
+            });
         });
-        main.postDelayed(weatherRefresh, WEATHER_REFRESH_MS);
     }
 
     // ---------------------------------------------------------------- settings changes
@@ -1458,6 +1494,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 break;
             case "home_widget_layout":
                 home.reloadLayout();
+                syncWeather();
                 readMedia();
                 break;
             case "clock_24h":
@@ -1475,7 +1512,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 refreshFavorites();
                 break;
             case "weather":
-                refreshWeather();
+                syncWeather();
                 break;
             default:
                 break;
