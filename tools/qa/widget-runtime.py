@@ -10,8 +10,10 @@ from pathlib import Path
 PKG = "com.drivebridge.launcher"
 OUT = Path("widget-runtime-evidence")
 OUT.mkdir(exist_ok=True)
-DEFAULT = "v1;CLOCK,1,0;NAVIGATION,1,0;FAVORITES,1,1;WEATHER,0,0"
-REORDERED = "v1;FAVORITES,1,1;CLOCK,1,0;NAVIGATION,1,0;WEATHER,0,0"
+DEFAULT = "v2;CLOCK,1,0;NAVIGATION,1,0;FAVORITES,1,1;WEATHER,0,0;MUSIC,0,1"
+REORDERED = "v2;FAVORITES,1,1;CLOCK,1,0;NAVIGATION,1,0;WEATHER,0,0;MUSIC,0,1"
+LEGACY = "v1;FAVORITES,1,1;CLOCK,1,0;NAVIGATION,1,0;WEATHER,0,0"
+MUSIC = REORDERED.replace("MUSIC,0,1", "MUSIC,1,1")
 STEPS = []
 
 
@@ -210,6 +212,80 @@ def run():
     tap("Save layout")
     expect_layout(DEFAULT)
     mark("reset_save_restored_defaults")
+
+    # Verify responsive geometry from actual accessibility bounds on three viewports.
+    # Do not infer physical screen support from the emulator's logical size.
+    for name, size, wide in [
+        ("portrait", "600x1100", False),
+        ("landscape", "1280x900", True),
+        ("square", "900x900", True),
+    ]:
+        shell("am", "force-stop", PKG)
+        shell("wm", "size", size)
+        time.sleep(1)
+        open_launcher()
+        expect_layout(DEFAULT)
+        shot("04-" + name + "-home")
+        open_editor()
+        clock = find(preview("Clock"), desc=True)
+        nav = find(preview("Navigation"), desc=True)
+        fav = find(preview("Favorites"), desc=True)
+        if wide:
+            assert abs(clock[1] - nav[1]) <= 2 and clock[2] <= nav[0], (name, clock, nav)
+            assert fav[1] >= max(clock[3], nav[3]), (name, fav)
+        else:
+            assert clock[3] <= nav[1] and nav[3] <= fav[1], (name, clock, nav, fav)
+        shot("05-" + name + "-editor")
+        tap("Cancel")
+        expect_layout(DEFAULT)
+        mark("responsive_" + name + "_layout_and_persistence")
+
+
+    # Seed the exact prior production schema as a test fixture, not a UI action.
+    shell("am","force-stop",PKG)
+    shell("wm","size","1280x900")
+    data=('<map><string name="home_widget_layout">'+LEGACY+'</string></map>').encode()
+    proc=subprocess.run(["adb","shell","run-as "+PKG+" sh -c 'mkdir -p shared_prefs; cat > shared_prefs/launcher.xml'"],
+        input=data,capture_output=True,timeout=30)
+    assert proc.returncode==0,proc.stderr.decode(errors="replace")
+    expect_layout(LEGACY)
+    open_launcher()
+    open_editor()
+    fav=find(preview("Favorites"),desc=True)
+    clock=find(preview("Clock"),desc=True)
+    assert fav[1]<clock[1] or (fav[1]==clock[1] and fav[0]<clock[0]),(fav,clock)
+    expect_layout(LEGACY)
+    tap("Save layout")
+    expect_layout(REORDERED)
+    mark("legacy_v1_migrates_on_save_without_losing_order")
+
+    open_editor()
+    # The new optional fifth item lies below the fold; use actual swipes.
+    def reveal(label):
+        for _ in range(7):
+            try:
+                return find(label,wait=2)
+            except AssertionError as exc:
+                if "not found" not in str(exc): raise
+                shell("input","swipe","640","740","640","300","500")
+        return find(label,wait=5)
+    x,y=point(reveal("Music"))
+    shell("input","tap",str(x),str(y))
+    time.sleep(.6)
+    expect_layout(REORDERED)
+    tap("Save layout")
+    expect_layout(MUSIC)
+    mark("music_enabled_through_editor_and_saved")
+    shell("am","force-stop",PKG)
+    open_launcher()
+    expect_layout(MUSIC)
+    reveal("Music requires an active DriveBridge session with music access.")
+    visible=list(tree().iter("node"))
+    assert not any(n.get("package")==PKG and n.get("content-desc") in
+        ("Previous track","Play or pause","Next track") and n.get("enabled")=="true" for n in visible), "Standalone media controls must not be exposed"
+    shot("06-music-widget-no-host")
+    mark("music_persists_and_no_host_controls_are_hidden")
+
 
 
 try:
