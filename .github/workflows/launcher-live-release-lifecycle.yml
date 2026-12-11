@@ -1,0 +1,176 @@
+name: DB-P14 live official release and signed Settings lifecycle
+on:
+  push:
+    branches: [qa/db-p14-live-release-lifecycle]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned signed candidate and real stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence candidate published
+          gh run download 48816731494 --repo "$GITHUB_REPOSITORY" --name DriveBridge-Launcher-v0.2.1-signed --dir candidate
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+          test "$(cat candidate/SOURCE-COMMIT.txt)" = b7951f973ae1ec86d84a83d96141b643e71bc57f
+          echo "b20858a0eaaf67ed192c95514caee897a689ff26cbd0a6c9a29e5b1fa6bcd436  candidate/DriveBridge-Launcher-v0.2.1.apk" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > evidence/latest.json
+          jq -e '.tag_name == "v0.2.0" and .draft == false and .prerelease == false' evidence/latest.json
+          jq -e '[.assets[] | select(.state=="uploaded" and .name=="DriveBridge-Launcher-v0.2.0.apk")] | length==1' evidence/latest.json
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.0.apk' --dir published
+          test "$(stat -c%s published/DriveBridge-Launcher-v0.2.0.apk)" = "$(jq -r '.assets[] | select(.name=="DriveBridge-Launcher-v0.2.0.apk") | .size' evidence/latest.json)"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          for item in candidate/*.apk published/*.apk; do
+            "$signer" verify --verbose --print-certs "$item" > "evidence/$(basename "$item").signature.txt"
+            grep -F '75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9' "evidence/$(basename "$item").signature.txt"
+          done
+          echo 'VERIFIED actual published APK download, size and official signing certificate' | tee evidence/asset-result.txt
+          if jq -e '[.assets[] | select(.state=="uploaded" and .name=="SHA256SUMS.txt")] | length==1' evidence/latest.json >/dev/null; then
+            gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt --dir published
+            python3 - <<'PY'
+          import hashlib,re
+          from pathlib import Path
+          root=Path("published")
+          apk=root/"DriveBridge-Launcher-v0.2.0.apk"
+          rows=re.findall(r"^([0-9a-fA-F]{64})[ \t]+\*?DriveBridge-Launcher-v0\.2\.0\.apk\s*$",(root/"SHA256SUMS.txt").read_text(),re.M)
+          assert len(rows)==1 and rows[0].lower()==hashlib.sha256(apk.read_bytes()).hexdigest()
+          print("VERIFIED live published checksum")
+          Path("evidence/manifest-result.txt").write_text("PASS: published APK checksum matches\n")
+          PY
+          else
+            echo 'OPEN: published stable release has no unique uploaded SHA256SUMS.txt' | tee evidence/manifest-result.txt
+          fi
+      - name: Enable acceleration
+        run: |
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Create signed lifecycle probe
+        run: |
+          cat > /tmp/db-live.py <<'PY'
+          import subprocess,time,re,json,xml.etree.ElementTree as ET
+          from pathlib import Path
+          OUT=Path("evidence")
+          PKG="com.drivebridge.launcher"
+          ACT=PKG+"/.PhoneSettingsActivity"
+          MARKS=[]
+          def adb(*args):
+              p=subprocess.run(["adb",*args],capture_output=True,timeout=60,check=True)
+              return p.stdout
+          def shell(*args): return adb("shell",*args).decode(errors="replace")
+          def mark(name):
+              MARKS.append(name)
+              print("VERIFIED",name,flush=True)
+              (OUT/"lifecycle-result.json").write_text(json.dumps({"verified":MARKS},indent=2))
+          def tree():
+              shell("rm","-f","/sdcard/db-live.xml")
+              shell("uiautomator","dump","/sdcard/db-live.xml")
+              data=adb("exec-out","cat","/sdcard/db-live.xml")
+              return ET.fromstring(data),data
+          def find(label,wait=65):
+              deadline=time.monotonic()+wait
+              while time.monotonic()<deadline:
+                  try:
+                      root,data=tree()
+                      nodes=[n for n in root.iter("node") if n.get("package")==PKG and n.get("text","").casefold()==label.casefold()]
+                      if len(nodes)==1:
+                          b=list(map(int,re.findall(r"\d+",nodes[0].get("bounds",""))))
+                          if len(b)==4 and b[2]>b[0] and b[3]>b[1]: return nodes[0],b,data
+                  except (ET.ParseError,subprocess.SubprocessError): pass
+                  time.sleep(.5)
+              raise AssertionError("Missing visible UI label: "+label)
+          def shot(label):
+              png=adb("exec-out","screencap","-p")
+              assert png.startswith(bytes.fromhex("89504e470d0a1a0a")) and png.endswith(bytes.fromhex("49454e44ae426082"))
+              (OUT/(label+".png")).write_bytes(png)
+          def open_phone():
+              assert "Status: ok" in shell("am","start","-W","-n",ACT)
+              time.sleep(1)
+          def scroll(up):
+              for _ in range(7):
+                  shell("input","swipe","640","250" if up else "740","640","740" if up else "250","300")
+          def status(label):
+              scroll(False)
+              _,_,data=find("No newer stable release found.")
+              root=ET.fromstring(data)
+              prohibited={"verify update package","prepare verified update","continue to android installer","open android confirmation"}
+              assert not any(n.get("package")==PKG and n.get("text","").casefold() in prohibited for n in root.iter("node"))
+              (OUT/(label+".xml")).write_bytes(data)
+              shot(label)
+          def clock():
+              scroll(True)
+              for _ in range(10):
+                  try:
+                      return find("24-hour clock",wait=4)
+                  except AssertionError:
+                      shell("input","swipe","640","740","640","350","400")
+              raise AssertionError("Clock switch missing")
+          def identity():
+              dump=shell("dumpsys","package",PKG)
+              assert re.search(r"versionCode=4\b",dump)
+              uid=re.search(r"\b(?:userId|appId)=(\d+)",dump)
+              assert uid
+              return uid[1]
+          try:
+              assert shell("getprop","ro.build.version.sdk").strip()=="36"
+              shell("wm","size","1280x900")
+              shell("wm","density","160")
+              shell("input","keyevent","KEYCODE_WAKEUP")
+              shell("wm","dismiss-keyguard")
+              assert b"Success" in adb("install","candidate/DriveBridge-Launcher-v0.2.1.apk")
+              uid=identity()
+              open_phone()
+              status("01-current")
+              mark("official_metadata_current_no_downgrade_controls")
+              n,b,_=clock()
+              assert n.get("checked") in ("true","false")
+              expected="false" if n.get("checked")=="true" else "true"
+              shell("input","tap",str((b[0]+b[2])//2),str((b[1]+b[3])//2))
+              time.sleep(.5)
+              assert clock()[0].get("checked")==expected
+              shell("input","keyevent","KEYCODE_HOME")
+              time.sleep(2)
+              open_phone()
+              assert clock()[0].get("checked")==expected
+              status("02-resumed")
+              mark("background_resume_preserves_clock_and_current_release")
+              shell("input","keyevent","KEYCODE_BACK")
+              time.sleep(1)
+              open_phone()
+              assert clock()[0].get("checked")==expected
+              status("03-reopened")
+              mark("back_reopen_preserves_clock_and_current_release")
+              shell("am","force-stop",PKG)
+              open_phone()
+              assert clock()[0].get("checked")==expected
+              status("04-restarted")
+              assert identity()==uid
+              mark("process_restart_same_uid_version_and_settings")
+              assert len(MARKS)==4
+          finally:
+              (OUT/"logcat.txt").write_bytes(adb("logcat","-d","-t","2500"))
+          PY
+      - name: Exercise unmodified signed candidate on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -wipe-data
+          script: python3 /tmp/db-live.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: db-p14-live-release-lifecycle-evidence
+          path: evidence/
+          if-no-files-found: error
