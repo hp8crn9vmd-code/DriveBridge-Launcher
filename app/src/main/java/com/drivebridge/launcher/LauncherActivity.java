@@ -108,7 +108,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
-    private long mediaRevision;
+    private long mediaRevision, mediaPollSequence;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
     private long workspaceTicket, lastWireRevision, choiceEpoch;
@@ -1342,14 +1342,17 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void readMedia() {
         main.removeCallbacks(mediaPoll);
-        final long revision = ++mediaRevision;
+        final long revision = mediaRevision;
+        final long poll = ++mediaPollSequence;
         if (!mediaWanted()) {
             home.clearMusic(false);
+            side.showAccess(false);
             return;
         }
+        side.showAccess(true);
         final int run = session;
         host.nowPlaying(track -> {
-            if (run != session || revision != mediaRevision || !mediaWanted()) return;
+            if (run != session || revision != mediaRevision || poll != mediaPollSequence || !mediaWanted()) return;
             side.showTrack(track);
             home.setMusic(track);
             main.postDelayed(mediaPoll, MEDIA_POLL_MS);
