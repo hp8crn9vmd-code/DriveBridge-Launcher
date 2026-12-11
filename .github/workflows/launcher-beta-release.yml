@@ -48,17 +48,63 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
           "$signer" verify --verbose --print-certs "$apk" > signed-assets/APK-SIGNATURE.txt
-          ! grep -qi 'CN=Android Debug' signed-assets/APK-SIGNATURE.txt
+          if grep -qi 'CN=Android Debug' signed-assets/APK-SIGNATURE.txt; then echo "::error::Debug certificate"; exit 1; fi
           "$aapt" dump badging "$apk" > signed-assets/APK-METADATA.txt
           grep -F "package: name='com.drivebridge.launcher' versionCode='3' versionName='0.2.1-beta.1'" signed-assets/APK-METADATA.txt
-          ! grep -q '^application-debuggable' signed-assets/APK-METADATA.txt
+          if grep -q '^application-debuggable' signed-assets/APK-METADATA.txt; then echo "::error::Debuggable release"; exit 1; fi
+          echo "Download previous published APK"
           gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.0.apk' --dir prior-release
-          "$signer" verify --print-certs prior-release/DriveBridge-Launcher-v0.2.0.apk > prior-release/signature.txt
-          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' prior-release/signature.txt | sort > prior-release/certs.txt
-          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' signed-assets/APK-SIGNATURE.txt | sort > signed-assets/certs.tmp
-          test -s prior-release/certs.txt
-          cmp prior-release/certs.txt signed-assets/certs.tmp
-          rm signed-assets/certs.tmp
+          echo "Verify previous APK signature"
+          "$signer" verify --verbose --print-certs prior-release/DriveBridge-Launcher-v0.2.0.apk > prior-release/signature.txt
+          echo "Compare verified signer certificate digests"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def certificates(path):
+              report = Path(path).read_text()
+              print(path, report, sep="\n")
+              # Newer apksigner versions may add SDK range information to signer labels.
+              lines = [line for line in report.splitlines() if re.match(r'^\s*Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
+              digests = []
+              for line in lines:
+                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*
+          printf '%s\n' "$GITHUB_SHA" > signed-assets/SOURCE-COMMIT.txt
+          (cd signed-assets && sha256sum *.apk APK-*.txt SOURCE-COMMIT.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-beta.1-signed
+          path: signed-assets/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-beta.1-signed
+          path: signed-assets
+      - name: Publish signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd signed-assets && sha256sum -c SHA256SUMS.txt)
+          gh release create v0.2.1-beta.1 signed-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "DriveBridge Launcher 0.2.1 Beta 1" --notes "Signed test release under the original Master Plan 1.0. Includes DB-P09–DB-P11 reliability improvements. Previous source candidate 012ebda4 passed nine standalone Android 16 widget/viewport checks. This release runs unit tests and verifies the signing certificate against v0.2.0. Paired projection, vehicle/OEM and full phase acceptance remain outstanding. Not a stable release. No DriveBridge or shared SDK changes."
+, line, re.I)
+                  if not match:
+                      raise SystemExit("Malformed signer certificate SHA-256 digest: " + line)
+                  digests.append(match.group(1).lower())
+              if not digests:
+                  raise SystemExit("No verified signer SHA-256 digest found in " + path)
+              return sorted(digests)
+          old = certificates("prior-release/signature.txt")
+          new = certificates("signed-assets/APK-SIGNATURE.txt")
+          if old != new:
+              raise SystemExit("Signer certificate mismatch; refusing publication")
+          print("VERIFIED: identical published and candidate signer certificates")
+          PY
           printf '%s\n' "$GITHUB_SHA" > signed-assets/SOURCE-COMMIT.txt
           (cd signed-assets && sha256sum *.apk APK-*.txt SOURCE-COMMIT.txt > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
