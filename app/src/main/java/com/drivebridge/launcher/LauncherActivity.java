@@ -72,6 +72,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private final com.drivebridge.launcher.core.CatalogLabelCache catalogLabels = new com.drivebridge.launcher.core.CatalogLabelCache(256,120000L);
     private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
     private final Handler weatherMain = new Handler(Looper.getMainLooper());
     private final com.drivebridge.launcher.core.WeatherWork weatherWork = new com.drivebridge.launcher.core.WeatherWork();
@@ -129,6 +130,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
     };
 
+    private final BroadcastReceiver catalogChanges=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){catalogLabels.clear();}
+    };
+
     // ---------------------------------------------------------------- lifecycle
 
     @Override protected void attachBaseContext(Context base) {
@@ -159,6 +164,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         restoreEligible = state == null;
         autoLaunch.arm(connection, state == null && prefs.autoMap(), prefs.navigationApp() != null);
         prefs.raw().registerOnSharedPreferenceChangeListener(this);
+        IntentFilter packages=new IntentFilter();
+        packages.addAction(Intent.ACTION_PACKAGE_ADDED);
+        packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        packages.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        packages.addDataScheme("package");
+        registerReceiver(catalogChanges,packages,Context.RECEIVER_EXPORTED);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -279,6 +291,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onDestroy() {
         prefs.raw().unregisterOnSharedPreferenceChangeListener(this);
+        unregisterReceiver(catalogChanges);
+        catalogLabels.clear();
         main.removeCallbacksAndMessages(null);
         host.close();
         icons.shutdown();
@@ -303,7 +317,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         arrange();
         background.execute(() -> {
-            List<AppEntry> loaded = AppCatalog.load(this);
+            List<AppEntry> loaded = AppCatalog.load(this,catalogLabels);
             main.post(() -> { if (started && run == session) setApps(loaded); });
         });
         refreshSplitControl();
