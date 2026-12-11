@@ -63,36 +63,10 @@ jobs:
           def certificates(path):
               report = Path(path).read_text()
               print(path, report, sep="\n")
-              # Newer apksigner versions may add SDK range information to signer labels.
               lines = [line for line in report.splitlines() if re.match(r'^\s*Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
               digests = []
               for line in lines:
-                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*
-          printf '%s\n' "$GITHUB_SHA" > signed-assets/SOURCE-COMMIT.txt
-          (cd signed-assets && sha256sum *.apk APK-*.txt SOURCE-COMMIT.txt > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DriveBridge-Launcher-v0.2.1-beta.1-signed
-          path: signed-assets/
-          if-no-files-found: error
-  publish:
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: DriveBridge-Launcher-v0.2.1-beta.1-signed
-          path: signed-assets
-      - name: Publish signed prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          (cd signed-assets && sha256sum -c SHA256SUMS.txt)
-          gh release create v0.2.1-beta.1 signed-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "DriveBridge Launcher 0.2.1 Beta 1" --notes "Signed test release under the original Master Plan 1.0. Includes DB-P09–DB-P11 reliability improvements. Previous source candidate 012ebda4 passed nine standalone Android 16 widget/viewport checks. This release runs unit tests and verifies the signing certificate against v0.2.0. Paired projection, vehicle/OEM and full phase acceptance remain outstanding. Not a stable release. No DriveBridge or shared SDK changes."
-, line, re.I)
+                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$', line, re.I)
                   if not match:
                       raise SystemExit("Malformed signer certificate SHA-256 digest: " + line)
                   digests.append(match.group(1).lower())
