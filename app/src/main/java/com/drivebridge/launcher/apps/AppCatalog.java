@@ -4,6 +4,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
+import android.os.LocaleList;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Resources;
@@ -35,6 +38,9 @@ public final class AppCatalog {
         List<AppEntry> entries = new ArrayList<>(matches.size());
         Set<String> seen = new HashSet<>();
         Map<String, Resources> englishResources = new HashMap<>();
+        Configuration english = new Configuration();
+        english.setLocales(new LocaleList(Locale.ENGLISH));
+        english.setLayoutDirection(Locale.ENGLISH);
         for (ResolveInfo match : matches) {
             ActivityInfo info = match.activityInfo;
             if (info == null || !info.exported || !info.enabled || info.applicationInfo == null ||
@@ -42,7 +48,7 @@ public final class AppCatalog {
                     info.packageName.equals(context.getPackageName()) || EXCLUDED.contains(info.packageName)) continue;
             ComponentName component = new ComponentName(info.packageName, info.name);
             if (!seen.add(component.flattenToString())) continue;
-            CharSequence label = englishLabel(context, pm, match, englishResources);
+            CharSequence label = englishLabel(context, pm, match, englishResources, english);
             entries.add(new AppEntry(component, label == null ? info.packageName : label.toString()));
         }
         Collator collator = Collator.getInstance(Locale.ENGLISH);
@@ -53,27 +59,35 @@ public final class AppCatalog {
 
     /** Prefer the app author's English label resource; preserve literal and unavailable labels. */
     private static CharSequence englishLabel(Context context, PackageManager pm, ResolveInfo match,
-                                            Map<String, Resources> resources) {
+                                            Map<String, Resources> resources, Configuration english) {
         ActivityInfo info = match.activityInfo;
         if (match.nonLocalizedLabel != null) return match.nonLocalizedLabel;
-        CharSequence label = englishText(context, resources,
+        CharSequence label = englishText(context, pm, resources, english, info.applicationInfo,
                 match.resolvePackageName != null ? match.resolvePackageName : info.packageName, match.labelRes);
         if (!TextUtils.isEmpty(label)) return label;
         if (info.nonLocalizedLabel != null) return info.nonLocalizedLabel;
-        label = englishText(context, resources, info.packageName, info.labelRes);
+        label = englishText(context, pm, resources, english, info.applicationInfo, info.packageName, info.labelRes);
         if (!TextUtils.isEmpty(label)) return label;
         if (info.applicationInfo.nonLocalizedLabel != null) return info.applicationInfo.nonLocalizedLabel;
-        label = englishText(context, resources, info.packageName, info.applicationInfo.labelRes);
+        label = englishText(context, pm, resources, english, info.applicationInfo, info.packageName, info.applicationInfo.labelRes);
         return !TextUtils.isEmpty(label) ? label : match.loadLabel(pm);
     }
 
-    private static CharSequence englishText(Context context, Map<String, Resources> cache,
-                                           String packageName, int id) {
+    private static CharSequence englishText(Context context, PackageManager pm, Map<String, Resources> cache,
+                                           Configuration english, ApplicationInfo owner, String packageName, int id) {
         if (id == 0 || packageName == null) return null;
         try {
             Resources resources = cache.get(packageName);
             if (resources == null) {
-                resources = EnglishUi.wrap(context.createPackageContext(packageName, 0)).getResources();
+                // API 31+: localized resources without creating two Context objects per package.
+                // Preserve a narrow fallback for vendor implementations lacking the public overload.
+                try {
+                    ApplicationInfo app = packageName.equals(owner.packageName) ? owner :
+                            pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0));
+                    resources = pm.getResourcesForApplication(app, new Configuration(english));
+                } catch (UnsupportedOperationException unavailable) {
+                    resources = EnglishUi.wrap(context.createPackageContext(packageName, 0)).getResources();
+                }
                 cache.put(packageName, resources);
             }
             return resources.getText(id);
