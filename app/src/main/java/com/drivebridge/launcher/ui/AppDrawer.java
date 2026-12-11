@@ -52,13 +52,13 @@ public final class AppDrawer extends LinearLayout {
         // The drawer itself owns initial focus. The editor is entered only by a deliberate tap.
         setFocusableInTouchMode(true);
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
-        setBackgroundColor(Ui.color(context, R.color.bg));
+        setBackground(Ui.workspaceBackdrop(context));
         int pad = Ui.dp(context, 16);
         setPadding(pad, pad, pad, 0);
 
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(Ui.rounded(Ui.color(context, R.color.surface_high), Ui.dp(context, 24)));
+        bar.setBackground(Ui.glass(context,24));
         bar.setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 8), 0);
         ImageView glass = new ImageView(context);
         glass.setImageResource(R.drawable.ic_search);
@@ -214,7 +214,7 @@ public final class AppDrawer extends LinearLayout {
 
         @Override public View getView(int position, View convertView, ViewGroup parent) {
             AppEntry app = getItem(position);
-            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 52);
+            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 44);
             if (tile.entry != app) tile.bind(app);
             tile.label.setTextColor(Ui.color(getContext(), isFavorite.test(app) ? R.color.accent : R.color.text));
             return tile;

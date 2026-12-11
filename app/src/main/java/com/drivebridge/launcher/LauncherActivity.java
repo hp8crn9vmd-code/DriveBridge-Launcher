@@ -294,7 +294,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void buildViews() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.color(this, R.color.bg));
+        root.setBackground(Ui.workspaceBackdrop(this));
 
         workspace = new LinearLayout(this);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);

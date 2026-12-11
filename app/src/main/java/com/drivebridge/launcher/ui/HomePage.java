@@ -46,7 +46,7 @@ public final class HomePage extends ScrollView {
         prefs=new com.drivebridge.launcher.settings.Prefs(context);
         layout=prefs.widgetLayout();
         setFillViewport(true);
-        setBackgroundColor(Ui.color(context, R.color.bg));
+        setBackground(Ui.workspaceBackdrop(context));
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(context, 20);
@@ -65,13 +65,15 @@ public final class HomePage extends ScrollView {
 
         navigation = new LinearLayout(context);
         navigation.setGravity(Gravity.CENTER_VERTICAL);
-        navigation.setBackground(Ui.pressable(context, Ui.color(context, R.color.surface_high), Ui.dp(context, 20)));
+        navigation.setBackground(Ui.glassPressable(context,20));
+        navigation.setFocusable(true);
         int np = Ui.dp(context, 18);
         navigation.setPadding(np, np, np, np);
         navigation.setOnClickListener(v -> onNavigation.run());
         navigationIcon = new ImageView(context);
         int iconSize = Ui.dp(context, 48);
         navigation.addView(navigationIcon, new LinearLayout.LayoutParams(iconSize, iconSize));
+        Ui.iconFeedback(navigationIcon);
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(Ui.dp(context, 16), 0, 0, 0);
@@ -84,7 +86,9 @@ public final class HomePage extends ScrollView {
         texts.addView(navigationLabel);
         navigation.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         clockCard=card(context);
-        clock=Ui.text(context,"",36,false,R.color.text);clock.setSingleLine();clockCard.addView(clock);
+        clock=Ui.text(context,"",30,false,R.color.text);
+        clock.setTypeface(android.graphics.Typeface.create("sans-serif-light",android.graphics.Typeface.NORMAL));
+        clock.setFontFeatureSettings("tnum");clock.setSingleLine();clockCard.addView(clock);
         date=Ui.text(context,"",14,false,R.color.text_muted);clockCard.addView(date);
         weatherCard=card(context);
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
@@ -103,7 +107,7 @@ public final class HomePage extends ScrollView {
 
         TextView favoritesTitle = Ui.text(context, context.getString(R.string.home_favorites), 12, true, R.color.text_muted);
         favoritesTitle.setLetterSpacing(0.08f);
-        favoritesTitle.setPadding(Ui.dp(context, 4), Ui.dp(context, 24), 0, Ui.dp(context, 10));
+        favoritesTitle.setPadding(Ui.dp(context, 4), Ui.dp(context, 4), 0, Ui.dp(context, 10));
         favoritesCard.addView(favoritesTitle);
         favoritesEmpty = Ui.text(context, context.getString(R.string.home_favorites_empty), 15, false, R.color.text_muted);
         favoritesEmpty.setPadding(Ui.dp(context, 4), 0, 0, 0);
@@ -202,7 +206,7 @@ public final class HomePage extends ScrollView {
         grid.setColumnCount(next.columns());
         int cell = next.cellWidth();
         for (AppEntry app : shown) {
-            AppTile tile = new AppTile(getContext(), icons, app, 56);
+            AppTile tile = new AppTile(getContext(), icons, app, 44);
             tile.setOnClickListener(v -> open.accept(app));
             GridLayout.LayoutParams params = new GridLayout.LayoutParams();
             params.width = cell;

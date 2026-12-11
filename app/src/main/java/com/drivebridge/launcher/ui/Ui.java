@@ -33,6 +33,32 @@ public final class Ui {
         return shape;
     }
 
+    /** A quiet opaque canvas that remains readable under every local card, without blur capture. */
+    public static Drawable workspaceBackdrop(Context context) {
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff192630,0xff121b24,0xff101720});
+    }
+
+    /** Finite icon feedback only. The parent's hit rectangle never moves.
+     * Framework animators honor the system animation duration scale. */
+    public static void iconFeedback(View icon) {
+        android.animation.StateListAnimator states = new android.animation.StateListAnimator();
+        states.addState(new int[]{android.R.attr.state_enabled,android.R.attr.state_pressed},
+                scaleAnimator(icon,.94f,90));
+        states.addState(new int[]{},scaleAnimator(icon,1f,140));
+        icon.setDuplicateParentStateEnabled(true);
+        icon.setStateListAnimator(states);
+    }
+
+    private static android.animation.Animator scaleAnimator(View icon,float scale,long millis) {
+        var animation=android.animation.ObjectAnimator.ofPropertyValuesHolder(icon,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X,scale),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y,scale));
+        animation.setDuration(millis);
+        animation.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        return animation;
+    }
+
     /** Static glass-like material: bounded gradient and edge highlight, no live blur or frame loop. */
     public static Drawable glass(Context context, float radiusDp) {
         GradientDrawable material = new GradientDrawable(GradientDrawable.Orientation.TL_BR,

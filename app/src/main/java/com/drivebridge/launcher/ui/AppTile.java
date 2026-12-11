@@ -24,16 +24,25 @@ public final class AppTile extends LinearLayout {
         setGravity(Gravity.CENTER_HORIZONTAL);
         int pad = Ui.dp(context, 10);
         setPadding(pad, pad, pad, pad);
-        setBackground(Ui.pressable(context, 0, Ui.dp(context, 16)));
+        setBackground(Ui.glassPressable(context,16));
+        setFocusable(true);
+        setMinimumHeight(Ui.dp(context,48));
         icon = new ImageView(context);
         int size = Ui.dp(context, iconDp);
         addView(icon, new LayoutParams(size, size));
+        Ui.iconFeedback(icon);
         label = Ui.text(context, "", 14, false, R.color.text);
         label.setGravity(Gravity.CENTER_HORIZONTAL);
         label.setMaxLines(2);
         label.setPadding(0, Ui.dp(context, 8), 0, 0);
         addView(label, new LayoutParams(-1, -2));
         bind(entry);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        icon.jumpDrawablesToCurrentState();
+        if (icon.getStateListAnimator()!=null) icon.getStateListAnimator().jumpToCurrentState();
+        super.onDetachedFromWindow();
     }
 
     public void bind(AppEntry app) {

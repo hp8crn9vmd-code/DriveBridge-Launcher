@@ -52,7 +52,7 @@ public final class SettingsPanel extends ScrollView {
         this.icons = icons;
         this.apps = apps;
         this.hooks = hooks;
-        setBackgroundColor(Ui.color(context, R.color.bg));
+        setBackground(Ui.workspaceBackdrop(context));
         setFillViewport(true);
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
