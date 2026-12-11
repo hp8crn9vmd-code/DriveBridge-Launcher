@@ -32,6 +32,9 @@ public final class PhoneSettingsActivity extends Activity {
     private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
     private boolean updateStarted, verificationRunning, phoneResumed, committed;
     private int installSession=-1;
+    private final com.drivebridge.launcher.core.InstallHandoff installHandoff=new com.drivebridge.launcher.core.InstallHandoff();
+    private long commitDeadline;
+    private boolean consentOpened;
     private volatile boolean destroyed;
     private final Runnable installPoll=this::refreshInstallState;
     private com.drivebridge.launcher.core.ReleaseVersion.Result discovered;
@@ -99,7 +102,7 @@ public final class PhoneSettingsActivity extends Activity {
     }
 
     private void verifyAvailableUpdate() {
-        if (verificationRunning || discovered==null ||
+        if (!phoneResumed || destroyed || installSession>=0 || verificationRunning || discovered==null ||
                 discovered.status()!=com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE) return;
         verificationRunning=true;
         panel.setVerificationState(R.string.update_verifying,true);
@@ -140,16 +143,18 @@ public final class PhoneSettingsActivity extends Activity {
                     com.drivebridge.launcher.settings.UpdateResultReceiver.track(installSession);
                     com.drivebridge.launcher.settings.UpdateInstaller.commit(this,installSession);
                     committed=true;
+                    commitDeadline=android.os.SystemClock.elapsedRealtime()+30000;
                     refreshInstallState();
                 }catch(Exception failed){
                     discardInstall();
-                    panel.setInstallState(R.string.update_install_failed,R.string.update_install,false);
+                    panel.setInstallState(R.string.update_install_failed,R.string.update_install,true);
                 }
             }else{
                 Intent confirmation=com.drivebridge.launcher.settings.UpdateResultReceiver.takeConfirmation(installSession);
                 if(confirmation!=null){
                     try{
                         startActivity(confirmation);
+                        consentOpened=true;
                         panel.setInstallState(R.string.update_install_waiting,R.string.update_install,false);
                     }catch(RuntimeException failed){
                         discardInstall();
@@ -174,11 +179,15 @@ public final class PhoneSettingsActivity extends Activity {
         String tag=discovered.version();
         updateWorker.execute(()->{
             var result=com.drivebridge.launcher.settings.UpdateInstaller.prepare(getApplicationContext(),tag);
-            if(destroyed){com.drivebridge.launcher.settings.UpdateInstaller.abandon(getApplicationContext(),result.sessionId());return;}
+            int staged=result.sessionId();
+            if(staged>=0&&!installHandoff.offer(staged)){
+                com.drivebridge.launcher.settings.UpdateInstaller.abandon(getApplicationContext(),staged);
+                return;
+            }
             main.post(()->{
-                if(destroyed){com.drivebridge.launcher.settings.UpdateInstaller.abandon(getApplicationContext(),result.sessionId());return;}
+                if(destroyed)return;
                 verificationRunning=false;
-                installSession=result.sessionId();
+                installSession=installHandoff.take();
                 committed=false;
                 panel.setVerificationState(0,false);
                 panel.setInstallState(installSession>=0?R.string.update_install_ready:R.string.update_install_failed,
@@ -192,8 +201,20 @@ public final class PhoneSettingsActivity extends Activity {
         if(!phoneResumed||installSession<0||!committed)return;
         int status=com.drivebridge.launcher.settings.UpdateResultReceiver.status(installSession);
         if(status==android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION){
-            panel.setInstallState(R.string.update_install_confirm,R.string.update_install_confirm_button,true);
+            boolean available=com.drivebridge.launcher.settings.UpdateResultReceiver.hasConfirmation(installSession);
+            if(available&&!consentOpened)panel.setInstallState(R.string.update_install_confirm,R.string.update_install_confirm_button,true);
+            else panel.setInstallState(R.string.update_install_waiting,R.string.update_install,false);
+            if(!available&&!consentOpened&&android.os.SystemClock.elapsedRealtime()>=commitDeadline){
+                discardInstall();
+                panel.setInstallState(R.string.update_install_failed,R.string.update_install,true);
+                return;
+            }
         }else if(status==Integer.MIN_VALUE){
+            if(!consentOpened&&android.os.SystemClock.elapsedRealtime()>=commitDeadline){
+                discardInstall();
+                panel.setInstallState(R.string.update_install_failed,R.string.update_install,true);
+                return;
+            }
             panel.setInstallState(R.string.update_install_waiting,R.string.update_install,false);
         }else{
             discardInstall();
@@ -206,7 +227,7 @@ public final class PhoneSettingsActivity extends Activity {
 
     private void discardInstall(){
         int id=installSession;
-        installSession=-1;committed=false;
+        installSession=-1;committed=false;consentOpened=false;commitDeadline=0;
         main.removeCallbacks(installPoll);
         com.drivebridge.launcher.settings.UpdateResultReceiver.forget(id);
         com.drivebridge.launcher.settings.UpdateInstaller.abandon(this,id);
@@ -224,6 +245,7 @@ public final class PhoneSettingsActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed=true;
+        com.drivebridge.launcher.settings.UpdateInstaller.abandon(this,installHandoff.close());
         discardInstall();
         main.removeCallbacksAndMessages(null);
         pendingLocation = null;

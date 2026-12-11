@@ -17,6 +17,9 @@ public final class UpdateResultReceiver extends BroadcastReceiver {
         owner=id;status=Integer.MIN_VALUE;confirmation=null;
     }
     public static synchronized int status(int id){return id==owner?status:Integer.MIN_VALUE;}
+    public static synchronized boolean hasConfirmation(int id){
+        return id==owner&&status==PackageInstaller.STATUS_PENDING_USER_ACTION&&confirmation!=null;
+    }
     public static synchronized Intent takeConfirmation(int id){
         if(id!=owner||status!=PackageInstaller.STATUS_PENDING_USER_ACTION||confirmation==null)return null;
         Intent result=confirmation;confirmation=null;return result;
@@ -27,7 +30,7 @@ public final class UpdateResultReceiver extends BroadcastReceiver {
         int id=intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1);
         if(id<0||!Integer.toString(id).equals(intent.getData().getLastPathSegment()))return;
         synchronized(UpdateResultReceiver.class){
-            if(id!=owner)return;
+            if(id!=owner||(status!=Integer.MIN_VALUE&&status!=PackageInstaller.STATUS_PENDING_USER_ACTION))return;
             status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
             confirmation=status==PackageInstaller.STATUS_PENDING_USER_ACTION?
                     intent.getParcelableExtra(Intent.EXTRA_INTENT,Intent.class):null;

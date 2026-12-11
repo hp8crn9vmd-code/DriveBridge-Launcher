@@ -68,6 +68,10 @@ public final class UpdateInstaller {
 
     public static void abandon(Context context,int id){
         if(id<0)return;
+        Intent intent=new Intent(context,UpdateResultReceiver.class).setAction(UpdateResultReceiver.ACTION)
+                .setData(android.net.Uri.parse("drivebridge-update://session/"+id));
+        PendingIntent pending=PendingIntent.getBroadcast(context,id,intent,PendingIntent.FLAG_MUTABLE|PendingIntent.FLAG_NO_CREATE);
+        if(pending!=null)pending.cancel();
         try{context.getPackageManager().getPackageInstaller().abandonSession(id);}catch(RuntimeException ignored){}
     }
 
