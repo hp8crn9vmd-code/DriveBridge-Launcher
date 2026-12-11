@@ -23,7 +23,7 @@ def wait(predicate, seconds=120):
     while time.monotonic() < end:
         try:
             value = predicate()
-            if value:
+            if value is not None and value is not False:
                 return value
         except (subprocess.SubprocessError, ET.ParseError):
             pass
@@ -39,7 +39,10 @@ def find(label, desc=False):
         key = "content-desc" if desc else "text"
         matches = [n for n in nodes() if n.get("package") == PKG and n.get(key) == label]
         return matches[0] if len(matches) == 1 else None
-    return wait(locate, 35)
+    try:
+        return wait(locate, 35)
+    except AssertionError as exc:
+        raise AssertionError('Visible control not found: ' + label) from exc
 
 def bounds(node):
     return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
@@ -120,6 +123,8 @@ except BaseException as exc:
     (OUT/"result.json").write_text(json.dumps({"status":"FAIL","verified":checks,"error":str(exc)},indent=2))
     try:
         shot("failure")
+        shell("uiautomator", "dump", "/sdcard/english-ui.xml")
+        (OUT / "failure-ui.xml").write_text(adb("exec-out", "cat", "/sdcard/english-ui.xml"))
     except Exception:
         pass
     raise
