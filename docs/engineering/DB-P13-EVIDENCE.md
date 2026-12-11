@@ -4,7 +4,7 @@ Date: 2026-12-11. Authority: Master Engineering Plan revision 1.0, sections 12â€
 
 ## Pinned inputs
 
-- Paired-tested Launcher revision: `856cb1496e144744f6b67b5eb30f421fd4dd6ae0`; newer production fbeb1fd passed paired run 48808098305 using the recorded QA-only settled-frame patch; its isolated memory benchmark remains pending.
+- Paired-tested Launcher revision: `856cb1496e144744f6b67b5eb30f421fd4dd6ae0`; newer production fbeb1fd passed paired run 48808098305 using the recorded QA-only settled-frame patch; its isolated memory benchmark 48808501113 passed as recorded below.
 - Paired host: `014c5f01a7e1b565e5703685c82b0364508a1325` (previously verified, not latest host main).
 - Historical paired Launcher: `d86cc5e1e9b48afbb25cd9288fc3c16ef39f9401`.
 - Historical paired run: [47896934261](https://github.com/hp8crn9vmd-code/DriveBridge/actions/runs/47896934261), success.
@@ -127,7 +127,17 @@ Refreshed [paired regression 48805450325](https://github.com/hp8crn9vmd-code/Dri
 
 ### Bounded label cache
 
-Production [fbeb1fd](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/fbeb1fd25eb4eb1c95762bbc5e6aa6411276476d) adds per-Launcher bounded plain-string cache: 256 entries, 120s TTL, package identity/version/update/path/configuration keys, package broadcast generation invalidation, no cached launch eligibility or foreign Resources. [Build 48807363168](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48807363168) SUCCESS. [Isolated run 48808501113](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48808501113) passed the 15-assertion localization and cache correctness workflow step; 60-sample memory stage still running. This test exercises explicit clear/reload, not package replacement delivery or runtime overlay changes. The previous UI evidence predates this cache change. No release approval.
+Production [fbeb1fd](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/fbeb1fd25eb4eb1c95762bbc5e6aa6411276476d) adds per-Launcher bounded plain-string cache: 256 entries, 120s TTL, package identity/version/update/path/configuration keys, package broadcast generation invalidation, no cached launch eligibility or foreign Resources. [Build 48807363168](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48807363168) SUCCESS. [Isolated run 48808501113](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48808501113) SUCCESS: 15 actual localization/cache assertions and 60 foreground-verified samples. Exact before 02c0cfe and after fbeb1fd, same API 36 emulator, balanced ABBA order, ten observations per state and variant.
+
+| Median metric | Before cold | After cold | Before background | After background | Before retained | After retained |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PSS (KiB) | 99538 | 103440.5 | 53978 | 55002 | 104793.5 | 53209.5 |
+| RSS (KiB) | 259088 | 259688 | 155894 | 156962 | 266142 | 155382 |
+| APK mmap PSS (KiB) | 53333 | 56493.5 | 2899 | 2908 | 54296 | 2907.5 |
+| AppContexts | 7 | 7 | 6 | 6 | 6 | 6 |
+| TotalTime (ms) | 898 | 863 | N/A | N/A | 77 | 68.5 |
+
+Retained PSS decreased 49.2%, retained RSS 41.6%, and APK mmap PSS 94.6% in the isolated comparison. Median cold PSS increased 3.9%, background PSS increased 1.9%. Cold and retained TotalTime improved 3.9% and 11.0%. This supports repeated resource loading as a major contributor to the retained-foreground regression; it does not prove all cold memory, leak, thermal or real-device issues resolved. Cache lifetime is 120 seconds; the benchmark exercises short returns, not expiry or a long soak. No physical phone or car comparison. This test exercises explicit clear/reload, not package replacement delivery or runtime overlay changes. The previous UI evidence predates this cache change. No release approval.
 
 ## B16 â€” Cache pressure and hidden settings work
 
