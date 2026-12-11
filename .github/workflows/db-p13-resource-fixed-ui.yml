@@ -1,0 +1,56 @@
+name: DB-P13 resource-fixed Launcher eight-widget regression
+on:
+  push:
+    branches: [qa/db-p13-resource-fixed-ui]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: db-p13-resource-fixed-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  widget-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install SDK 37
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+          mkdir -p widget-runtime-evidence
+          "$SDKM" --list > widget-runtime-evidence/sdk-packages.txt 2>&1
+          PLAT=$(grep -o 'platforms;android-37[0-9A-Za-z.-]*' widget-runtime-evidence/sdk-packages.txt | sort -uV | head -1)
+          "$SDKM" --install "${PLAT:?No SDK 37 platform available}"
+          git rev-parse HEAD > widget-runtime-evidence/launcher-sha.txt
+      - name: Check harness and build
+        run: |
+          python3 -m py_compile tools/qa/widget-runtime.py
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Enable emulator acceleration
+        run: |
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Run actual UI gestures and persistence checks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: python3 tools/qa/widget-runtime.py
+      - name: Upload widget runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-p13-resource-fixed-ui-evidence
+          path: widget-runtime-evidence/
