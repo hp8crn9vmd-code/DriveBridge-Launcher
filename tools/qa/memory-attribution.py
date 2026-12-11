@@ -26,14 +26,40 @@ def launch(label):
     assert wait,raw
     return {"total_ms":int(total.group(1)) if total else None,
             "wait_ms":int(wait.group(1)),"launch_state":state.group(1) if state else "UNREPORTED"}
+def dismiss_immersive(label):
+    import xml.etree.ElementTree as ET
+    system="com.android.systemui"
+    try:
+        shell("rm","-f","/sdcard/memory-probe.xml")
+        dump=shell("uiautomator","dump","/sdcard/memory-probe.xml")
+        raw=adb("exec-out","cat","/sdcard/memory-probe.xml").stdout
+        (OUT/(label+"-education.raw")).write_bytes(raw)
+        (OUT/(label+"-education-dump.txt")).write_text(dump)
+        nodes=list(ET.fromstring(raw).iter("node"))
+        titles=[n for n in nodes if n.get("package")==system and n.get("resource-id")==system+":id/immersive_cling_title"]
+        buttons=[n for n in nodes if n.get("package")==system and n.get("resource-id")==system+":id/ok" and n.get("enabled")=="true" and n.get("clickable")=="true"]
+        if not titles:return False
+        assert len(titles)==1 and len(buttons)==1,"Ambiguous immersive education controls"
+        bounds=list(map(int,re.findall(r"\d+",buttons[0].get("bounds",""))))
+        assert len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]
+        shell("input","tap",str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2))
+        print("Dismissed exact SystemUI immersive education",label,flush=True)
+        return True
+    except (ET.ParseError,subprocess.SubprocessError):
+        return False
+
 def foreground(label,expected):
     # Verify the top-resumed activity AND focused window, not merely process survival.
-    deadline=time.monotonic()+20
+    deadline=time.monotonic()+45
     while time.monotonic()<deadline:
         activities=shell("dumpsys","activity","activities")
         windows=shell("dumpsys","window")
         top=[line for line in activities.splitlines() if "topResumedActivity=" in line]
         focus=[line for line in windows.splitlines() if "mCurrentFocus=" in line]
+        if expected and any("ImmersiveModeConfirmation" in line for line in focus):
+            dismiss_immersive(label)
+            time.sleep(.75)
+            continue
         if len(top)==1 and len(focus)==1:
             launcher=PKG+"/.LauncherActivity"
             is_top=launcher in top[0] or PKG+"/"+PKG+".LauncherActivity" in top[0]
@@ -118,17 +144,20 @@ def run():
             assert process,"Launcher process missing"
             foreground(label+"-cold",True)
             time.sleep(5)
+            foreground(label+"-cold-sample",True)
             cold.update(memory(label+"-cold"))
             rows.append(dict(block=block,variant=variant,sample=i,phase="process_cold",**cold))
             shell("input","keyevent","KEYCODE_HOME")
             foreground(label+"-background",False)
             time.sleep(5)
+            foreground(label+"-background-sample",False)
             assert pid()==process,"Retained-process test lost its process"
             rows.append(dict(block=block,variant=variant,sample=i,phase="background",total_ms=None,wait_ms=None,launch_state="BACKGROUND",**memory(label+"-background")))
             warm=launch(label+"-retained")
             assert pid()==process,"Retained-process launch restarted"
             foreground(label+"-retained",True)
             time.sleep(5)
+            foreground(label+"-retained-sample",True)
             warm.update(memory(label+"-retained"))
             rows.append(dict(block=block,variant=variant,sample=i,phase="process_retained",**warm))
             print("SAMPLE",*(json.dumps(row) for row in rows[-3:]),flush=True)
