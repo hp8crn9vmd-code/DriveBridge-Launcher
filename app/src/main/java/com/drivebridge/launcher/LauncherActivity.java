@@ -31,6 +31,7 @@ import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
 import com.drivebridge.launcher.core.WorkspaceChoice;
+import com.drivebridge.launcher.core.WorkspaceRenderPlan;
 import com.drivebridge.launcher.core.CatalogConfirmation;
 import com.drivebridge.launcher.core.CatalogDrag;
 import android.view.MotionEvent;
@@ -114,6 +115,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private boolean catalogRequested;
     private int catalogRatio = 650;
     private CatalogConfirmation.Applied catalogApplied;
+    private WorkspaceRenderPlan renderedWorkspace;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -369,28 +371,37 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void arrange() {
         updateWorkspacePolicy();
         dock.setEdgeAvailable(host.canEdgeWorkspace(), appliedEdge >= 0);
-        workspace.removeAllViews();
-        workspace.setOrientation(LinearLayout.HORIZONTAL);
         dock.setCatalogAvailable(host.canCatalogWorkspace(), catalogApplied != null);
-        if (catalogApplied != null) {
-            var bounds=catalogApplied;
-            var params=new LinearLayout.LayoutParams(bounds.width(),bounds.height());
-            params.leftMargin=bounds.left(); params.topMargin=bounds.top();
-            workspace.addView(mainArea,params);
-            dock.setMusicActive(false); dock.showClock(true);
-            updateCatalogControl();
-            positionCatalogDivider();
-            return;
+        WorkspaceRenderPlan next = WorkspaceRenderPlan.measure(viewportMusic, splitRequested,
+                prefs.musicOnRight(), catalogApplied);
+        // Reparent only if the composition or verified catalog rectangle actually changes.
+        // A repeated host acknowledgment must not detach the active search/editor views.
+        if (!next.equals(renderedWorkspace)) {
+            workspace.removeAllViews();
+            workspace.setOrientation(LinearLayout.HORIZONTAL);
+            switch (next.kind()) {
+                case CATALOG -> {
+                    var bounds = next.catalog();
+                    var params = new LinearLayout.LayoutParams(bounds.width(), bounds.height());
+                    params.leftMargin = bounds.left();
+                    params.topMargin = bounds.top();
+                    workspace.addView(mainArea, params);
+                }
+                case MUSIC_LEFT, MUSIC_RIGHT -> {
+                    int musicWeight = DashboardGeometry.MUSIC_NUMERATOR;
+                    int mainWeight = DashboardGeometry.MUSIC_DENOMINATOR - musicWeight;
+                    if (next.kind() == WorkspaceRenderPlan.Kind.MUSIC_LEFT) workspace.addView(side, column(musicWeight));
+                    workspace.addView(mainArea, column(mainWeight));
+                    if (next.kind() == WorkspaceRenderPlan.Kind.MUSIC_RIGHT) workspace.addView(side, column(musicWeight));
+                }
+                case MAIN_ONLY -> workspace.addView(mainArea, column(DashboardGeometry.MUSIC_DENOMINATOR));
+            }
+            renderedWorkspace = next;
         }
         positionCatalogDivider();
         updateCatalogControl();
-        boolean music = viewportMusic && !splitRequested;
-        if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
-        workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
-                : DashboardGeometry.MUSIC_DENOMINATOR));
-        if (music && prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
-        dock.setMusicActive(music);
-        dock.showClock(!music);
+        dock.setMusicActive(next.music());
+        dock.showClock(!next.music());
     }
 
     private void positionDock() {
