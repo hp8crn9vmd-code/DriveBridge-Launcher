@@ -10,7 +10,15 @@ public final class HostCallTiming {
 
     public record Snapshot(long completed, long rejected, long exceptions,
                            long slowWaits, long slowExecutions, long maxWaitMs,
-                           long maxExecutionMs, long inFlightMs) {}
+                           long maxExecutionMs, long inFlightMs) {
+        /** Numeric aggregates only; no request, package, session or user identity. */
+        public String diagnosticLine() {
+            return "completed=" + completed + "; rejected=" + rejected + "; exceptions=" + exceptions
+                    + "; slowWaits=" + slowWaits + "; slowExecutions=" + slowExecutions
+                    + "; maxWaitMs=" + maxWaitMs + "; maxExecutionMs=" + maxExecutionMs
+                    + "; inFlightMs=" + inFlightMs;
+        }
+    }
     public record Sample(long waitMs, long executionMs, boolean warn) {}
 
     private final LongSupplier clock;
