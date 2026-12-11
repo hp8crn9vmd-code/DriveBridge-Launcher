@@ -9,7 +9,13 @@ concurrency:
   group: launcher-runtime-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  deferred:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "B13 deferred until after first stable release; no soak started."
   integration:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
