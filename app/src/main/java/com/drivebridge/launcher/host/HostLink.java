@@ -7,6 +7,7 @@ import android.os.Looper;
 
 import com.drivebridge.launcher.core.SessionEpoch;
 import com.drivebridge.launcher.core.HostCommandQueue;
+import com.drivebridge.launcher.core.HostCallTiming;
 
 import com.headswap.desk.component.api.ProfileContract;
 import com.headswap.desk.component.api.ProfileNowPlaying;
@@ -21,6 +22,10 @@ import java.util.function.Consumer;
  */
 public final class HostLink {
     private final HostCommandQueue worker = new HostCommandQueue();
+    private final HostCallTiming timing = new HostCallTiming(android.os.SystemClock::elapsedRealtime);
+
+    /** Local aggregate measurements; never includes commands, app identities or payloads. */
+    public HostCallTiming.Snapshot timingSnapshot() { return timing.snapshot(); }
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SessionEpoch<ProfileSession> lifecycle = new SessionEpoch<>();
 
@@ -106,16 +111,22 @@ public final class HostLink {
             });
             return;
         }
+        long submittedAt = timing.submitted();
         boolean admitted = worker.submit(() -> lifecycle.isCurrent(captured), () -> {
             if (!lifecycle.isCurrent(captured)) return;
             T result;
-            try { result = call.run(current); } catch (RuntimeException failed) { result = fallback; }
+            long startedAt = timing.started();
+            boolean exception = false;
+            try { result = call.run(current); }
+            catch (RuntimeException failed) { exception = true; result = fallback; }
+            finally { reportTiming(submittedAt, startedAt, exception); }
             final T value = result;
             if (done != null) main.post(() -> {
                 if (lifecycle.isCurrent(captured)) done.accept(value);
             });
         }, false);
         if (!admitted && lifecycle.isCurrent(captured)) {
+            timing.rejected();
             android.util.Log.w("DriveBridgeHostLink", "Host queue unavailable; request not admitted");
             if (done != null) main.post(() -> {
                 if (lifecycle.isCurrent(captured)) done.accept(fallback);
@@ -127,11 +138,24 @@ public final class HostLink {
     public void hideNotificationEntry() {
         final ProfileSession current = lifecycle.snapshot().session();
         if (current == null || !current.supports(ProfileContract.CAP_NOTIFICATIONS)) return;
-        boolean admitted = worker.submit(() -> !lifecycle.snapshot().closed(),
-                () -> { try { current.getNotificationStatus(false); } catch (RuntimeException ignored) { } }, true);
+        long submittedAt = timing.submitted();
+        boolean admitted = worker.submit(() -> !lifecycle.snapshot().closed(), () -> {
+            long startedAt = timing.started();
+            boolean exception = false;
+            try { current.getNotificationStatus(false); }
+            catch (RuntimeException ignored) { exception = true; }
+            finally { reportTiming(submittedAt, startedAt, exception); }
+        }, true);
         if (!admitted && !lifecycle.snapshot().closed()) {
+            timing.rejected();
             android.util.Log.w("DriveBridgeHostLink", "Notification cleanup queue full; request not admitted");
         }
+    }
+
+    private void reportTiming(long submittedAt, long startedAt, boolean exception) {
+        var sample = timing.finished(submittedAt, startedAt, exception);
+        if (sample.warn()) android.util.Log.w("DriveBridgeHostLink",
+                "Slow host call: queueMs=" + sample.waitMs() + "; executionMs=" + sample.executionMs());
     }
 
     public void close() {
