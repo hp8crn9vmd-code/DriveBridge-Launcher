@@ -1,0 +1,69 @@
+name: DB-P13 foreground-verified memory attribution
+on:
+  push:
+    branches: [qa/db-p13-memory-attribution]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d86cc5e1e9b48afbb25cd9288fc3c16ef39f9401
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 214319e11268ce69ea23cd1628ca04e3571f7e56
+          path: current
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Record identities and install SDK 37
+        run: |
+          mkdir -p benchmark-evidence
+          git -C baseline rev-parse HEAD | tee benchmark-evidence/baseline-sha.txt
+          git -C current rev-parse HEAD | tee benchmark-evidence/current-sha.txt
+          test "$(cat benchmark-evidence/baseline-sha.txt)" = "d86cc5e1e9b48afbb25cd9288fc3c16ef39f9401"
+          test "$(cat benchmark-evidence/current-sha.txt)" = "214319e11268ce69ea23cd1628ca04e3571f7e56"
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --list > benchmark-evidence/sdk-packages.txt 2>&1
+          PLAT=$(grep -o 'platforms;android-37[0-9A-Za-z.-]*' benchmark-evidence/sdk-packages.txt | sort -uV | head -1)
+          "$SDKM" --install "${PLAT:?No SDK 37 platform available}"
+      - name: Build both exact source revisions
+        run: |
+          (cd baseline && ./gradlew --no-daemon :app:assembleDebug)
+          (cd current && ./gradlew --no-daemon :app:assembleDebug)
+          sha256sum baseline/app/build/outputs/apk/debug/app-debug.apk current/app/build/outputs/apk/debug/app-debug.apk > benchmark-evidence/apk-sha256.txt
+          python3 -m py_compile tools/qa/memory-attribution.py
+      - name: Enable emulator acceleration
+        run: |
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Run balanced same-emulator comparison
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: python3 tools/qa/memory-attribution.py
+      - name: Save raw evidence and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-p13-memory-attribution-evidence
+          path: benchmark-evidence/
+          if-no-files-found: error
