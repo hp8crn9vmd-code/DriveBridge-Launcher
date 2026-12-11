@@ -25,6 +25,7 @@ import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
+import com.drivebridge.launcher.core.CatalogIndex;
 import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
@@ -88,7 +89,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private boolean dividerHorizontal;
     private CatalogDrag.Gesture catalogGesture;
 
-    private List<AppEntry> apps = new ArrayList<>();
+    private CatalogIndex<AppEntry> catalog = CatalogIndex.of(List.of(), app -> app.key);
     private Page page = Page.HOME;
     private boolean started, resumed, ready, target;
     private ComponentName current;
@@ -288,7 +289,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
-        settings = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
+        settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() {
                 return () -> host.phoneScreen(ok -> { if (!ok) showStatus(R.string.status_rejected); });
             }
@@ -570,10 +571,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void hideStatus() { Ui.visible(status, false); }
 
     private void setApps(List<AppEntry> loaded) {
-        apps = loaded;
+        catalog = CatalogIndex.of(loaded, app -> app.key);
         appsLoaded = true;
         Favorites favorites = prefs.favorites();
-        if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
+        if (favorites.retainInstalled(catalog.keys())) prefs.setFavorites(favorites);
         refreshFavorites(favorites);
         refreshDrawerFavorites(favorites);
         settings.rebuild();
@@ -582,21 +583,17 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void refreshDrawerFavorites(Favorites favorites) {
         var membership = favorites.membershipSnapshot();
-        drawer.setApps(apps, app -> membership.contains(app.key));
+        drawer.setApps(catalog.entries(), app -> membership.contains(app.key));
     }
 
     private void refreshFavorites() { refreshFavorites(prefs.favorites()); }
 
     private void refreshFavorites(Favorites favorites) {
-        List<AppEntry> list = new ArrayList<>();
-        for (String key : favorites.items()) {
-            AppEntry app = AppCatalog.find(apps, key);
-            if (app != null) list.add(app);
-        }
+        List<AppEntry> list = catalog.resolve(favorites.items());
         dock.setFavorites(list);
         home.setFavorites(list);
         ComponentName nav = prefs.navigationApp();
-        home.setNavigation(nav == null ? null : AppCatalog.find(apps, nav.flattenToString()));
+        home.setNavigation(nav == null ? null : catalog.find(nav.flattenToString()));
     }
 
     private void updateClock() {
@@ -659,7 +656,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         restoreEligible = false;
         ComponentName nav = prefs.navigationApp();
         if (nav == null) { settings(); return; }
-        AppEntry entry = AppCatalog.find(apps, nav.flattenToString());
+        AppEntry entry = catalog.find(nav.flattenToString());
         if (splitRequested) launchSplitApp(ProfileContract.PANE_FIRST, nav);
         else open(entry != null ? entry : new AppEntry(nav, nav.getPackageName()));
     }
@@ -706,7 +703,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         List<AppEntry> choices = new ArrayList<>();
-        for (AppEntry app : apps) {
+        for (AppEntry app : catalog.entries()) {
             if (!app.component.getPackageName().equals(first.getPackageName())) choices.add(app);
         }
         if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
@@ -959,8 +956,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         ComponentName a = prefs.resumeFirst(), b = prefs.resumeSecond();
         boolean validRecord = a != null && b != null && SplitResumePolicy.eligible(prefs.resumeObservedAt(), System.currentTimeMillis(),
                 prefs.resumeRatio(), a.getPackageName(), b.getPackageName());
-        boolean firstAvailable = validRecord && AppCatalog.find(apps, a.flattenToString()) != null;
-        boolean secondAvailable = validRecord && AppCatalog.find(apps, b.flattenToString()) != null;
+        boolean firstAvailable = validRecord && catalog.find(a.flattenToString()) != null;
+        boolean secondAvailable = validRecord && catalog.find(b.flattenToString()) != null;
         splitTrace("restore-record=" + validRecord + "; first-available=" + firstAvailable + "; second-available=" + secondAvailable);
         if (!validRecord) { prefs.clearSplitResume(); return false; }
         if (!firstAvailable || !secondAvailable) return false;
