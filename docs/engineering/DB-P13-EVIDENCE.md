@@ -60,7 +60,7 @@ The direct framework display-owner getter was unavailable on API 36; authenticat
 | B13 | Two-hour soak | Not run |
 | B14 | Eight-hour soak | Not run |
 | B15 | Orientation/aspect and all dock edges | Standalone three aspect ratios; current left-edge paired evidence; all-edge current test incomplete |
-| B16 | Thermal/memory pressure | Sticky cache capacity fix 214319e passed unit/build; controlled Android cache trim regression running; no OS-wide pressure test |
+| B16 | Thermal/memory pressure | Sticky cache cap 214319e passed unit/build and nine actual Android cache checks; no OS-wide pressure test |
 | B17 | Widget edit/save/cancel/undo/restore | Actual standalone pass on pre-installer candidate |
 | B18 | OEM/reverse priority and recovery | Physical vehicle gate outstanding |
 
@@ -80,6 +80,13 @@ The direct framework display-owner getter was unavailable on API 36; authenticat
 The candidate exhibits higher median memory and launch time; slower tail samples improved in this run. With n=10 nearest-rank p95 is the maximum. Baseline cold timing differs substantially between first and last blocks; runner warmup/order confounding remains. Before attributing hot memory divergence to cache retention, verify equivalent visible foreground activity, view state and process importance and compare memory categories. PID continuity alone does not prove equivalent rendering workload. No causal attribution to specific code or superiority claim. Do not mix these results with physical CarLife first-video target.
 
 Priority: diagnose retained-process memory regression. [Sticky cache capacity fix](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/214319e11268ce69ea23cd1628ca04e3571f7e56) is separately built and tested at unit level. QA-only `0e9cc047d52efa982db856e817f3f17f0a583084` checks actual Android LruCache and fallback icon worker pipeline with controlled trim calls, not system-wide pressure or measured memory savings.
+
+## B16 — Cache pressure and hidden settings work
+
+- [48799087621](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799087621) SUCCESS, [evidence artifact](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799087621/artifacts/16530235173). QA 0e9cc04 tested production 214319e on API 36: nine assertions passed, including actual LruCache 160/40/0 admission, new requests under pressure, hidden-state rejection, recovery and shutdown. Synthetic missing-component fallback icons and controlled callbacks, not an OS-wide memory pressure test or RAM savings measurement.
+- [14eef8b](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/14eef8b9e639fe7c7a9e83bc0bef75b08e69659a) eliminates eager projected SettingsPanel creation and hidden catalog-triggered settings rebuilds; [build 48800173481](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48800173481) SUCCESS. [Targeted lifecycle/control QA 48801665136](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801665136) still pending at recording. No measured savings attributed to this change.
+- Memory attribution attempt [48799630883](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799630883) failed before sampling on invalid UI XML. Rerun [48800423564](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48800423564) failed before sampling because ImmersiveModeConfirmation owned window focus despite Launcher being top resumed. Neither run supplies new measurements. [48801544555](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801544555) retries exact education dismissal and verifies foreground/focus before and after settling. It measures 214319e, not the later lazy settings fix.
+- Keep performance investigation gated on equivalent visible UI and process state. Do not reduce features or bypass runtime gates to improve measured memory. No additional optimization is justified by the failed attribution runs.
 
 ## Competitive interpretation
 
