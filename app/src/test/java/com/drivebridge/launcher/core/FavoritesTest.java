@@ -46,6 +46,25 @@ public class FavoritesTest {
         assertFalse(f.move("missing/X", 1));
     }
 
+    @Test public void extremeMovesClampWithoutOverflow() {
+        Favorites f = Favorites.decode("a/A\nb/B\nc/C");
+        assertTrue(f.move("b/B", Integer.MAX_VALUE));
+        assertEquals(List.of("a/A", "c/C", "b/B"), f.items());
+        assertTrue(f.move("b/B", Integer.MIN_VALUE));
+        assertEquals(List.of("b/B", "a/A", "c/C"), f.items());
+        assertFalse(f.move("b/B", Integer.MIN_VALUE));
+        assertEquals(f.items(), Favorites.decode(f.encode()).items());
+    }
+
+    @Test public void rejectsInvisibleSeparatorsAndControlCharacters() {
+        Favorites f = new Favorites();
+        assertFalse(f.add("a\u00a0b/C"));
+        assertFalse(f.add("a/b\u2007c"));
+        assertFalse(f.add("a/b\u0000c"));
+        assertFalse(f.add("a/b\u007fc"));
+        assertEquals(List.of("a/A"), Favorites.decode("a/A\nb\u00a0b/C\nb/b\u0000c").items());
+    }
+
     @Test public void retainInstalledRemovesUninstalled() {
         Favorites f = Favorites.decode("a/A\nb/B");
         assertTrue(f.retainInstalled(Set.of("b/B")));
