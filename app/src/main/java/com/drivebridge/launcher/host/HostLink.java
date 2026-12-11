@@ -5,12 +5,15 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.drivebridge.launcher.core.SessionEpoch;
+
 import com.headswap.desk.component.api.ProfileContract;
 import com.headswap.desk.component.api.ProfileNowPlaying;
 import com.headswap.desk.component.api.ProfileSession;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 
 /**
@@ -21,32 +24,30 @@ import java.util.function.Consumer;
 public final class HostLink {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private volatile ProfileSession session;
-    private volatile int generation;
+    private final SessionEpoch<ProfileSession> lifecycle = new SessionEpoch<>();
 
     /** Replaces the session (null on standalone launch) and invalidates pending results. */
     public int attach(ProfileSession next) {
-        session = next;
-        return ++generation;
+        return lifecycle.attach(next);
     }
 
     /** Invalidates pending results without dropping the session, e.g. on onStop. */
-    public int invalidate() { return ++generation; }
+    public int invalidate() { return lifecycle.invalidate(); }
 
-    public int generation() { return generation; }
-    public boolean connected() { return session != null; }
+    public int generation() { return lifecycle.snapshot().generation(); }
+    public boolean connected() { return lifecycle.snapshot().session() != null; }
 
-    public boolean canLaunch() { ProfileSession s = session; return s != null && s.canLaunchApps(); }
-    public boolean canChrome() { ProfileSession s = session; return s != null && s.canUseProfileChrome(); }
-    public boolean canSplit() { ProfileSession s = session; return s != null && s.canReadSplitStatus(); }
-    public boolean canEdgeWorkspace() { ProfileSession s = session; return s != null && s.canUseEdgeWorkspace(); }
+    public boolean canLaunch() { ProfileSession s = lifecycle.snapshot().session(); return s != null && s.canLaunchApps(); }
+    public boolean canChrome() { ProfileSession s = lifecycle.snapshot().session(); return s != null && s.canUseProfileChrome(); }
+    public boolean canSplit() { ProfileSession s = lifecycle.snapshot().session(); return s != null && s.canReadSplitStatus(); }
+    public boolean canEdgeWorkspace() { ProfileSession s = lifecycle.snapshot().session(); return s != null && s.canUseEdgeWorkspace(); }
 
     public void requestWorkspace(int edge, int thickness, boolean visible, boolean split, int ratio, long revision, Consumer<Boolean> done) {
         call(s -> s.requestWorkspace(edge, thickness, visible, split, ratio, revision), false, done);
     }
 
     public boolean canCatalogWorkspace() {
-        ProfileSession s = session;
+        ProfileSession s = lifecycle.snapshot().session();
         return s != null && s.canUseCatalogWorkspace();
     }
 
@@ -57,9 +58,9 @@ public final class HostLink {
 
     public void workspaceStatus(Consumer<Bundle> done) { call(ProfileSession::getWorkspaceStatus, null, done); }
 
-    public boolean canMedia() { ProfileSession s = session; return s != null && s.canUseMedia(); }
+    public boolean canMedia() { ProfileSession s = lifecycle.snapshot().session(); return s != null && s.canUseMedia(); }
     public boolean canNotifications() {
-        ProfileSession s = session; return s != null && s.supports(ProfileContract.CAP_NOTIFICATIONS);
+        ProfileSession s = lifecycle.snapshot().session(); return s != null && s.supports(ProfileContract.CAP_NOTIFICATIONS);
     }
 
     public void setLayout(boolean music, boolean right, boolean target, int dockPx, Consumer<Boolean> done) {
@@ -92,31 +93,43 @@ public final class HostLink {
     private interface Call<T> { T run(ProfileSession session); }
 
     private <T> void call(Call<T> call, T fallback, Consumer<T> done) {
-        final ProfileSession current = session;
-        final int run = generation;
+        final var captured = lifecycle.snapshot();
+        if (captured.closed()) return;
+        final ProfileSession current = captured.session();
         if (current == null) {
-            if (done != null) main.post(() -> { if (run == generation) done.accept(fallback); });
+            if (done != null) main.post(() -> {
+                if (lifecycle.isCurrent(captured)) done.accept(fallback);
+            });
             return;
         }
-        worker.execute(() -> {
-            if (run != generation) return;
+        submit(() -> {
+            if (!lifecycle.isCurrent(captured)) return;
             T result;
             try { result = call.run(current); } catch (RuntimeException failed) { result = fallback; }
             final T value = result;
-            if (done != null) main.post(() -> { if (run == generation && current == session) done.accept(value); });
+            if (done != null) main.post(() -> {
+                if (lifecycle.isCurrent(captured)) done.accept(value);
+            });
         });
+    }
+
+    private void submit(Runnable action) {
+        if (lifecycle.snapshot().closed()) return;
+        try { worker.execute(action); }
+        catch (RejectedExecutionException rejected) {
+            if (!lifecycle.snapshot().closed()) throw rejected;
+        }
     }
 
     /** Tells the host the native notification entry is hidden. Sent even after invalidate(). */
     public void hideNotificationEntry() {
-        final ProfileSession current = session;
+        final ProfileSession current = lifecycle.snapshot().session();
         if (current == null || !current.supports(ProfileContract.CAP_NOTIFICATIONS)) return;
-        worker.execute(() -> { try { current.getNotificationStatus(false); } catch (RuntimeException ignored) { } });
+        submit(() -> { try { current.getNotificationStatus(false); } catch (RuntimeException ignored) { } });
     }
 
     public void close() {
-        generation++;
-        session = null;
+        lifecycle.close();
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
     }
