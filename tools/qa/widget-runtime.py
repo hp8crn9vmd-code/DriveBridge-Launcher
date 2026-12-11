@@ -10,8 +10,12 @@ from pathlib import Path
 PKG = "com.drivebridge.launcher"
 OUT = Path("widget-runtime-evidence")
 OUT.mkdir(exist_ok=True)
-DEFAULT = "v1;CLOCK,1,0;NAVIGATION,1,0;FAVORITES,1,1;WEATHER,0,0"
-REORDERED = "v1;FAVORITES,1,1;CLOCK,1,0;NAVIGATION,1,0;WEATHER,0,0"
+DEFAULT = "v5;CLOCK,1,0;NAVIGATION,1,0;FAVORITES,1,1;WEATHER,0,0;MUSIC,0,1;VOICE,0,0;CONNECTION,0,0;PHONE,0,0"
+REORDERED = "v5;FAVORITES,1,1;CLOCK,1,0;NAVIGATION,1,0;WEATHER,0,0;MUSIC,0,1;VOICE,0,0;CONNECTION,0,0;PHONE,0,0"
+LEGACY = "v1;FAVORITES,1,1;CLOCK,1,0;NAVIGATION,1,0;WEATHER,0,0"
+MUSIC = REORDERED.replace("MUSIC,0,1", "MUSIC,1,1")
+LEGACY_V2 = MUSIC.replace("v5;", "v2;", 1).split(";VOICE,")[0]
+VOICE = MUSIC.replace("VOICE,0,0", "VOICE,1,0")
 STEPS = []
 
 
@@ -210,6 +214,225 @@ def run():
     tap("Save layout")
     expect_layout(DEFAULT)
     mark("reset_save_restored_defaults")
+
+    # Verify responsive geometry from actual accessibility bounds on three viewports.
+    # Do not infer physical screen support from the emulator's logical size.
+    for name, size, wide in [
+        ("portrait", "600x1100", False),
+        ("landscape", "1280x900", True),
+        ("square", "900x900", True),
+    ]:
+        shell("am", "force-stop", PKG)
+        shell("wm", "size", size)
+        time.sleep(1)
+        open_launcher()
+        expect_layout(DEFAULT)
+        shot("04-" + name + "-home")
+        open_editor()
+        clock = find(preview("Clock"), desc=True)
+        nav = find(preview("Navigation"), desc=True)
+        fav = find(preview("Favorites"), desc=True)
+        if wide:
+            assert abs(clock[1] - nav[1]) <= 2 and clock[2] <= nav[0], (name, clock, nav)
+            assert fav[1] >= max(clock[3], nav[3]), (name, fav)
+        else:
+            assert clock[3] <= nav[1] and nav[3] <= fav[1], (name, clock, nav, fav)
+        shot("05-" + name + "-editor")
+        tap("Cancel")
+        expect_layout(DEFAULT)
+        mark("responsive_" + name + "_layout_and_persistence")
+
+
+    # Seed the exact prior production schema as a test fixture, not a UI action.
+    shell("am","force-stop",PKG)
+    shell("wm","size","1280x900")
+    data=('<map><string name="home_widget_layout">'+LEGACY+'</string></map>').encode()
+    proc=subprocess.run(["adb","shell","run-as "+PKG+" sh -c 'mkdir -p shared_prefs; cat > shared_prefs/launcher.xml'"],
+        input=data,capture_output=True,timeout=30)
+    assert proc.returncode==0,proc.stderr.decode(errors="replace")
+    expect_layout(LEGACY)
+    open_launcher()
+    open_editor()
+    fav=find(preview("Favorites"),desc=True)
+    clock=find(preview("Clock"),desc=True)
+    assert fav[1]<clock[1] or (fav[1]==clock[1] and fav[0]<clock[0]),(fav,clock)
+    expect_layout(LEGACY)
+    tap("Save layout")
+    expect_layout(REORDERED)
+    mark("legacy_v1_migrates_on_save_without_losing_order")
+
+    open_editor()
+    # The new optional fifth item lies below the fold; use actual swipes.
+    def reveal(label):
+        for _ in range(7):
+            try:
+                return find(label,wait=2)
+            except AssertionError as exc:
+                if "not found" not in str(exc): raise
+                shell("input","swipe","640","740","640","300","500")
+        return find(label,wait=5)
+    x,y=point(reveal("Music"))
+    shell("input","tap",str(x),str(y))
+    time.sleep(.6)
+    expect_layout(REORDERED)
+    tap("Save layout")
+    expect_layout(MUSIC)
+    mark("music_enabled_through_editor_and_saved")
+    shell("am","force-stop",PKG)
+    open_launcher()
+    expect_layout(MUSIC)
+    reveal("Music requires an active DriveBridge session with music access.")
+    visible=list(tree().iter("node"))
+    assert not any(n.get("package")==PKG and n.get("content-desc") in
+        ("Previous track","Play or pause","Next track") and n.get("enabled")=="true" for n in visible), "Standalone media controls must not be exposed"
+    shot("06-music-widget-no-host")
+    mark("music_persists_and_no_host_controls_are_hidden")
+
+
+    # Preserve an enabled music widget when upgrading a real v2 preference fixture.
+    shell("am","force-stop",PKG)
+    data=('<map><string name="home_widget_layout">'+LEGACY_V2+'</string></map>').encode()
+    proc=subprocess.run(["adb","shell","run-as "+PKG+" sh -c 'cat > shared_prefs/launcher.xml'"],
+        input=data,capture_output=True,timeout=30)
+    assert proc.returncode==0,proc.stderr.decode(errors="replace")
+    expect_layout(LEGACY_V2)
+    open_launcher()
+    open_editor()
+    find(preview("Music"),desc=True)
+    tap("Save layout")
+    expect_layout(MUSIC)
+    mark("legacy_v2_music_configuration_preserved")
+
+    open_editor()
+    x,y=point(reveal("Voice app"))
+    shell("input","tap",str(x),str(y))
+    time.sleep(.6)
+    expect_layout(MUSIC)
+    tap("Save layout")
+    expect_layout(VOICE)
+    mark("voice_widget_enabled_through_editor")
+    shell("am","force-stop",PKG)
+    open_launcher()
+    expect_layout(VOICE)
+    x,y=point(reveal("Choose a voice app in Settings"))
+    shell("input","tap",str(x),str(y))
+    find("Settings")
+    heading=reveal("Voice app shortcut")
+    # Locate the unconfigured row between the exact voice heading and its explanatory text.
+    candidates=[n for n in tree().iter("node") if n.get("package")==PKG and n.get("text")=="None"]
+    rows=[]
+    for n in candidates:
+        b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+        if len(b)==4 and b[1]>=heading[3] and b[3]>b[1]:
+            rows.append(b)
+    assert rows,"Voice app row not visible"
+    x,y=point(min(rows,key=lambda b:b[1]))
+    shell("input","tap",str(x),str(y))
+    find("Choose voice app")
+    # Use an actual installed app visible in the chooser; not a fake Gemini fixture.
+    options=[n for n in tree().iter("node") if n.get("package")==PKG
+             and n.get("resource-id")=="android:id/text1"
+             and n.get("text") not in ("","None",None) and n.get("enabled")=="true"]
+    assert options,"No installed launchable app in chooser"
+    chosen=options[0].get("text")
+    b=list(map(int,re.findall(r"\d+",options[0].get("bounds",""))))
+    assert len(b)==4 and b[3]>b[1]
+    x,y=point(b)
+    shell("input","tap",str(x),str(y))
+    time.sleep(.75)
+    root=ET.fromstring(adb("shell","run-as "+PKG+" cat shared_prefs/launcher.xml").stdout)
+    selected=root.find("./string[@name='voice_app']")
+    assert selected is not None and "/" in selected.text, "No saved component"
+    assert "No activity found" not in shell("cmd","package","resolve-activity","--brief","-n",selected.text)
+    expect_layout(VOICE)
+    shell("am","force-stop",PKG)
+    open_launcher()
+    expect_layout(VOICE)
+    x,y=point(reveal("Open "+chosen))
+    shot("07-selected-voice-app")
+    mark("real_voice_app_selection_and_persistence")
+    shell("input","tap",str(x),str(y))
+    find("Open this launcher from DriveBridge: Profile, then DriveBridge Launcher.")
+    mark("voice_shortcut_refuses_unconnected_host")
+
+
+    # Upgrade legacy schemas while retaining the actual chosen voice component.
+    def seed_layout(value):
+        shell("am","force-stop",PKG)
+        root=ET.fromstring(adb("shell","run-as "+PKG+" cat shared_prefs/launcher.xml").stdout)
+        root.find("./string[@name='home_widget_layout']").text=value
+        proc=subprocess.run(["adb","shell","run-as "+PKG+" sh -c 'cat > shared_prefs/launcher.xml'"],
+            input=ET.tostring(root),capture_output=True,timeout=30)
+        assert proc.returncode==0,proc.stderr.decode(errors="replace")
+        expect_layout(value)
+
+    seed_layout(VOICE.replace("v5;","v3;",1).split(";CONNECTION,")[0])
+    open_launcher()
+    open_editor()
+    tap("Save layout")
+    expect_layout(VOICE)
+    mark("legacy_v3_preserves_voice_and_music")
+
+    connection=VOICE.replace("CONNECTION,0,0","CONNECTION,1,0")
+    seed_layout(connection.replace("v5;","v4;",1).split(";PHONE,")[0])
+    open_launcher()
+    reveal("No projected host session")
+    shot("08-host-session-disconnected")
+    open_editor()
+    tap("Save layout")
+    expect_layout(connection)
+    mark("legacy_v4_preserves_connection_without_false_link_claim")
+
+    phone=connection.replace("PHONE,0,0","PHONE,1,0")
+    open_editor()
+    x,y=point(reveal("Phone app"))
+    shell("input","tap",str(x),str(y))
+    time.sleep(.6)
+    expect_layout(connection)
+    tap("Save layout")
+    expect_layout(phone)
+    mark("phone_widget_enabled_through_editor")
+    shell("am","force-stop",PKG)
+    open_launcher()
+    expect_layout(phone)
+    x,y=point(reveal("Choose a phone app in Settings"))
+    shell("input","tap",str(x),str(y))
+    find("Settings")
+    heading=reveal("Phone app shortcut")
+    rows=[]
+    for n in tree().iter("node"):
+        if n.get("package")==PKG and n.get("text")=="None":
+            b=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+            if len(b)==4 and b[1]>=heading[3] and b[3]>b[1]: rows.append(b)
+    assert rows,"Phone shortcut row not visible"
+    x,y=point(min(rows,key=lambda b:b[1]))
+    shell("input","tap",str(x),str(y))
+    find("Choose phone app")
+    options=[n for n in tree().iter("node") if n.get("package")==PKG
+        and n.get("resource-id")=="android:id/text1" and n.get("enabled")=="true"
+        and n.get("text") not in ("","None",None,chosen)]
+    assert options,"No second installed launchable app available"
+    phone_label=options[0].get("text")
+    x,y=point(list(map(int,re.findall(r"\d+",options[0].get("bounds","")))))
+    shell("input","tap",str(x),str(y))
+    time.sleep(.75)
+    root=ET.fromstring(adb("shell","run-as "+PKG+" cat shared_prefs/launcher.xml").stdout)
+    actual_phone=root.find("./string[@name='phone_app']")
+    actual_voice=root.find("./string[@name='voice_app']")
+    assert actual_phone is not None and "/" in actual_phone.text
+    assert actual_voice is not None and actual_voice.text==selected.text and actual_voice.text!=actual_phone.text
+    assert "No activity found" not in shell("cmd","package","resolve-activity","--brief","-n",actual_phone.text)
+    shell("am","force-stop",PKG)
+    open_launcher()
+    expect_layout(phone)
+    x,y=point(reveal("Open "+phone_label))
+    shot("09-phone-shortcut")
+    mark("phone_selection_persists_independently_of_voice")
+    shell("input","tap",str(x),str(y))
+    find("Open this launcher from DriveBridge: Profile, then DriveBridge Launcher.")
+    mark("phone_shortcut_refuses_unconnected_host")
+    (OUT/"standalone-meminfo.txt").write_text(shell("dumpsys","meminfo",PKG))
+
 
 
 try:
