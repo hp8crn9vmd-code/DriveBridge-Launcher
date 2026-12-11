@@ -17,6 +17,20 @@ public class WidgetLayoutTest{
         assertEquals(java.util.List.of(new WidgetLayout.Cell(CLOCK,0,0,1),
             new WidgetLayout.Cell(NAVIGATION,1,0,1),new WidgetLayout.Cell(FAVORITES,2,0,1)),p.cells(400));
     }
+    @Test public void equivalentVisiblePlansAvoidReparenting(){
+        var layout=WidgetLayout.defaults();
+        assertEquals(layout.renderPlan(320),layout.renderPlan(639));
+        assertEquals(layout.renderPlan(640),layout.renderPlan(1280));
+        assertEquals(layout.renderPlan(800),layout.change(WEATHER,false,true).renderPlan(800));
+        assertNotEquals(layout.renderPlan(639),layout.renderPlan(640));
+        assertNotEquals(layout.renderPlan(800),layout.change(WEATHER,true,false).renderPlan(800));
+        assertNotEquals(layout.renderPlan(800),layout.move(FAVORITES,-2).renderPlan(800));
+    }
+    @Test public void columnCountRemainsPartOfPlanEvenWithOneCompactCard(){
+        var layout=WidgetLayout.defaults().change(NAVIGATION,false,false).change(FAVORITES,false,false);
+        assertEquals(layout.cells(639),layout.cells(640));
+        assertNotEquals(layout.renderPlan(639),layout.renderPlan(640));
+    }
     @Test public void corruptUnknownDuplicateAndEmptyLayoutsRecover(){
         var d=WidgetLayout.defaults().widgets();
         for(String raw:new String[]{null,"","v2","v1;CLOCK,1,0;CLOCK,1,0;FAVORITES,1,1;WEATHER,0,0",

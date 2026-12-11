@@ -33,6 +33,7 @@ public final class HomePage extends ScrollView {
     private final Consumer<AppEntry> open;
     private List<AppEntry> shown = List.of();
     private FavoriteGridPlan renderedGrid;
+    private WidgetLayout.RenderPlan renderedWidgets;
 
     public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open) {
         super(context);
@@ -101,6 +102,7 @@ public final class HomePage extends ScrollView {
 
     public void setNavigation(AppEntry app) {
         if (app == null) {
+            navigationIcon.setTag(null); // Invalidate any pending icon load.
             navigationIcon.setImageResource(R.drawable.ic_map);
             navigationIcon.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.color(getContext(), R.color.text_muted)));
             navigationLabel.setText(R.string.home_navigation_unset);
@@ -131,15 +133,18 @@ public final class HomePage extends ScrollView {
     public void setTime(CharSequence time,CharSequence day){clock.setText(time);date.setText(day);}
     public void setWeather(String value){weather.setText(value==null||value.isEmpty()?getContext().getString(R.string.widget_weather_unavailable):value);}
     private void renderWidgets(){
+        int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
+        int dp=(int)(inner/getResources().getDisplayMetrics().density);
+        WidgetLayout.RenderPlan plan=layout.renderPlan(dp);
+        if(plan.equals(renderedWidgets))return;
         for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard}){
             if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
         }
         widgets.removeAllViews();
-        int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
-        int dp=(int)(inner/getResources().getDisplayMetrics().density);
-        int columns=dp>=640?2:1;
+        renderedWidgets=plan;
+        int columns=plan.columns();
         LinearLayout row=null;int lastRow=-1,used=0;
-        for(var cell:layout.cells(dp)){
+        for(var cell:plan.cells()){
             if(cell.row()!=lastRow){
                 if(row!=null&&used<columns)row.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,columns-used));
                 row=new LinearLayout(getContext());

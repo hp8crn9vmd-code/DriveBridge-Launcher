@@ -9,6 +9,9 @@ public final class WidgetLayout {
     public enum Kind { CLOCK, NAVIGATION, FAVORITES, WEATHER }
     public record Widget(Kind kind, boolean visible, boolean wide) {}
     public record Cell(Kind kind,int row,int column,int span) {}
+    public record RenderPlan(int columns, List<Cell> cells) {
+        public RenderPlan { cells = List.copyOf(cells); }
+    }
     private final List<Widget> widgets;
 
     private WidgetLayout(List<Widget> widgets) { this.widgets=List.copyOf(widgets); }
@@ -48,6 +51,9 @@ public final class WidgetLayout {
             return result.equals(widgets)?this:new WidgetLayout(result);
         }
         return this;
+    }
+    public RenderPlan renderPlan(int availableDp) {
+        return new RenderPlan(availableDp >= 640 ? 2 : 1, cells(availableDp));
     }
     public List<Cell> cells(int availableDp){
         int columns=availableDp>=640?2:1;
