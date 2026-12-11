@@ -26,3 +26,7 @@ Launcher owns the user experience, dock, workspace, widgets, profiles and editor
 ## Launcher competitive improvement workstream
 
 [Owner-approved Launcher v0.3.0 competitive plan](LAUNCHER_COMPETITIVE_PLAN.md) — ordered implementation under DB-P01–DB-P14. OBD deferred. No competitive superiority claim or phase closure.
+
+## Honda e:NS1 display investigation
+
+[Honda e:NS1 CarLife full-screen investigation and implementation plan](HONDA_ENS1_FULLSCREEN_PLAN.md) — critical DB-P05 sub-workstream, phone-side negotiation and native portrait first; physical receiver allocation and OEM priority must be verified. HF01–HF10; status PLANNED. Host owns protocol and encoding; Launcher owns layout. No OBD or firmware changes.
