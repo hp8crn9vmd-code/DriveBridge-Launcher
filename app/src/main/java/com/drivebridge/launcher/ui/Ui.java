@@ -42,6 +42,26 @@ public final class Ui {
         return material;
     }
 
+    /** Static, low-contrast dock material; no blur capture or continuously running animation. */
+    public static Drawable dockGlass(Context context, boolean vertical) {
+        GradientDrawable glass = new GradientDrawable(vertical ? GradientDrawable.Orientation.LEFT_RIGHT
+                : GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff25323d,0xff1b2732,0xff18212b});
+        glass.setCornerRadius(dp(context,14));
+        glass.setStroke(Math.max(1,dp(context,1)),0xff35434f);
+        return glass;
+    }
+
+    public static Drawable dockControl(Context context) {
+        float radius=dp(context,12);
+        android.graphics.drawable.StateListDrawable fill=new android.graphics.drawable.StateListDrawable();
+        fill.addState(new int[]{android.R.attr.state_selected},rounded(0x2497b6d0,radius));
+        fill.addState(new int[]{android.R.attr.state_focused},rounded(0x3297b6d0,radius));
+        fill.addState(new int[]{},rounded(0x00000000,radius));
+        return new RippleDrawable(ColorStateList.valueOf(color(context,R.color.accent_dim)),
+                fill,rounded(0xffffffff,radius));
+    }
+
     public static Drawable glassPressable(Context context, float radiusDp) {
         return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.accent_dim)),
                 glass(context, radiusDp), rounded(0xffffffff, dp(context, radiusDp)));
