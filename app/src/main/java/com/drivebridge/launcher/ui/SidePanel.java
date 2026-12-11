@@ -99,11 +99,7 @@ public final class SidePanel extends LinearLayout {
         controls.addView(next, new LayoutParams(size, size, 1));
         card.addView(controls, new LayoutParams(-1, -2));
         previous.setOnClickListener(v -> onCommand.accept(ProfileContract.MEDIA_PREVIOUS));
-        playPause.setOnClickListener(v -> {
-            playing = !playing; // Optimistic; the next poll corrects it.
-            playPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-            onCommand.accept(ProfileContract.MEDIA_PLAY_PAUSE);
-        });
+        playPause.setOnClickListener(v -> onCommand.accept(ProfileContract.MEDIA_PLAY_PAUSE));
         next.setOnClickListener(v -> onCommand.accept(ProfileContract.MEDIA_NEXT));
         showAccess(false);
     }
@@ -121,8 +117,8 @@ public final class SidePanel extends LinearLayout {
     }
 
     public void setTime(CharSequence time, CharSequence day) {
-        clock.setText(time);
-        date.setText(day);
+        if(!android.text.TextUtils.equals(clock.getText(),time))clock.setText(time);
+        if(!android.text.TextUtils.equals(date.getText(),day))date.setText(day);
     }
 
     public void setWeather(String line) {
@@ -133,8 +129,11 @@ public final class SidePanel extends LinearLayout {
     /** Without music permission the card explains how to grant it and hides the controls. */
     public void showAccess(boolean allowed) {
         Ui.visible(controls, allowed);
-        Ui.visible(artwork, allowed);
         if (!allowed) {
+            Ui.visible(artwork, false);
+            artwork.setImageDrawable(null);
+            playing = false;
+            playPause.setImageResource(R.drawable.ic_play);
             title.setText("");
             artist.setText("");
             hint.setText(R.string.music_no_access);

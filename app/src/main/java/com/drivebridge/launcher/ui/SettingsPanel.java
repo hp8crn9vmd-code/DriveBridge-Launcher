@@ -31,6 +31,8 @@ public final class SettingsPanel extends ScrollView {
         Runnable phoneScreen();
         /** Called when weather is switched on; the phone screen asks for location there. */
         void weatherEnabled(Consumer<Boolean> granted);
+        default void verifyUpdate() {}
+        default void installUpdate() {}
     }
 
     private final Prefs prefs;
@@ -38,14 +40,27 @@ public final class SettingsPanel extends ScrollView {
     private final Supplier<List<AppEntry>> apps;
     private final Hooks hooks;
     private final LinearLayout content;
+    private final boolean phoneMode;
+    private TextView updateStatus, updateLink, verifyButton, verificationStatus, installButton, installStatus;
+    private int installLabel, installAction=R.string.update_install;
+    private boolean installEnabled=true;
+    private int verificationLabel;
+    private boolean verificationRunning;
+    private com.drivebridge.launcher.core.ReleaseVersion.Result updateResult;
 
     public SettingsPanel(Context context, Prefs prefs, IconCache icons, Supplier<List<AppEntry>> apps, Hooks hooks) {
+        this(context, prefs, icons, apps, hooks, false);
+    }
+
+    public SettingsPanel(Context context, Prefs prefs, IconCache icons, Supplier<List<AppEntry>> apps,
+                         Hooks hooks, boolean phoneMode) {
         super(context);
+        this.phoneMode = phoneMode;
         this.prefs = prefs;
         this.icons = icons;
         this.apps = apps;
         this.hooks = hooks;
-        setBackgroundColor(Ui.color(context, R.color.bg));
+        setBackground(Ui.workspaceBackdrop(context));
         setFillViewport(true);
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -58,16 +73,33 @@ public final class SettingsPanel extends ScrollView {
     /** Redraws from the stored values, e.g. after the app list loaded or another screen changed them. */
     public void rebuild() {
         Context context = getContext();
+        final int previousScroll = getScrollY();
         content.removeAllViews();
         TextView title = Ui.text(context, context.getString(R.string.settings_title), 26, true, R.color.text);
         title.setPadding(0, 0, 0, Ui.dp(context, 12));
         content.addView(title);
+        if (phoneMode) {
+            LinearLayout intro = group();
+            TextView message = Ui.text(context, context.getString(R.string.phone_intro), 14, false, R.color.text_muted);
+            message.setLineSpacing(Ui.dp(context, 3), 1f);
+            intro.addView(message, new LinearLayout.LayoutParams(-1, -2));
+        }
 
-        toggle(R.string.settings_music_panel, prefs.musicVisible(), prefs::setMusicVisible);
-        toggle(R.string.settings_music_right, prefs.musicOnRight(), prefs::setMusicOnRight);
-        toggle(R.string.settings_clock_24h, prefs.clock24h(), prefs::setClock24h);
-        toggle(R.string.settings_auto_map, prefs.autoMap(), prefs::setAutoMap);
-        toggle(R.string.settings_weather, prefs.weather(), on -> {
+        section(R.string.settings_display_group);
+        LinearLayout display = group();
+        Switch music = toggle(display, R.string.settings_music_panel, prefs.musicVisible(), prefs::setMusicVisible);
+        Switch right = toggle(display, R.string.settings_music_right, prefs.musicOnRight(), prefs::setMusicOnRight);
+        right.setEnabled(music.isChecked());
+        music.setOnCheckedChangeListener((button, checked) -> {
+            prefs.setMusicVisible(checked);
+            right.setEnabled(checked);
+        });
+        toggle(display, R.string.settings_clock_24h, prefs.clock24h(), prefs::setClock24h);
+
+        section(R.string.settings_connection_group);
+        LinearLayout connection = group();
+        toggle(connection, R.string.settings_auto_map, prefs.autoMap(), prefs::setAutoMap);
+        toggle(connection, R.string.settings_weather, prefs.weather(), on -> {
             if (!on) { prefs.setWeather(false); return; }
             hooks.weatherEnabled(granted -> { prefs.setWeather(granted); if (!granted) rebuild(); });
         });
@@ -81,15 +113,40 @@ public final class SettingsPanel extends ScrollView {
         }));
         content.addView(navRow);
 
+        section(R.string.settings_voice_app);
+        var voiceComponent = prefs.voiceApp();
+        AppEntry voice = AppCatalog.find(apps.get(), voiceComponent == null ? null : voiceComponent.flattenToString());
+        LinearLayout voiceRow = row(voice, voice == null ? context.getString(R.string.settings_none) : voice.label);
+        voiceRow.setOnClickListener(v -> pick(R.string.settings_pick_voice, true, choice -> {
+            prefs.setVoiceApp(choice == null ? null : choice.component);
+            rebuild();
+        }));
+        content.addView(voiceRow);
+        TextView voiceHint = Ui.text(context,context.getString(R.string.settings_voice_hint),13,false,R.color.text_muted);
+        content.addView(voiceHint);
+
+        section(R.string.settings_phone_app);
+        var phoneComponent = prefs.phoneApp();
+        AppEntry phoneApp = AppCatalog.find(apps.get(), phoneComponent == null ? null : phoneComponent.flattenToString());
+        LinearLayout phoneRow = row(phoneApp, phoneApp == null ? context.getString(R.string.settings_none) : phoneApp.label);
+        phoneRow.setOnClickListener(v -> pick(R.string.settings_pick_phone, true, choice -> {
+            prefs.setPhoneApp(choice == null ? null : choice.component);
+            rebuild();
+        }));
+        content.addView(phoneRow);
+        content.addView(Ui.text(context,context.getString(R.string.settings_phone_app_hint),13,false,R.color.text_muted));
+
         section(R.string.settings_favorites);
         TextView hint = Ui.text(context, context.getString(R.string.settings_favorites_hint, Favorites.MAX), 14, false, R.color.text_muted);
         hint.setMaxLines(3);
         hint.setPadding(0, 0, 0, Ui.dp(context, 8));
         content.addView(hint);
         Favorites favorites = prefs.favorites();
-        for (String key : favorites.items()) {
+        List<String> ordered = favorites.items();
+        for (int i = 0; i < ordered.size(); i++) {
+            String key = ordered.get(i);
             AppEntry app = AppCatalog.find(apps.get(), key);
-            if (app != null) content.addView(favoriteRow(app));
+            if (app != null) content.addView(favoriteRow(app, i > 0, i + 1 < ordered.size()));
         }
         if (!favorites.isFull()) {
             TextView add = Ui.pill(context, context.getString(R.string.settings_add_favorite));
@@ -113,8 +170,75 @@ public final class SettingsPanel extends ScrollView {
 
         section(R.string.settings_about);
         TextView about = Ui.text(context, context.getString(R.string.settings_about_text, BuildConfig.VERSION_NAME), 14, false, R.color.text_muted);
-        about.setMaxLines(6);
-        content.addView(about);
+        LinearLayout aboutCard = group();
+        aboutCard.addView(about, new LinearLayout.LayoutParams(-1, -2));
+        if (phoneMode) {
+            updateStatus = Ui.text(context, "", 14, false, R.color.text_muted);
+            updateStatus.setPadding(0,Ui.dp(context,12),0,0);
+            aboutCard.addView(updateStatus,new LinearLayout.LayoutParams(-1,-2));
+            updateLink = Ui.pill(context,context.getString(R.string.update_open_release));
+            updateLink.setOnClickListener(v -> {
+                try {
+                    context.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(com.drivebridge.launcher.settings.ReleaseCheck.RELEASES_PAGE)));
+                } catch (android.content.ActivityNotFoundException unavailable) {
+                    android.widget.Toast.makeText(context,R.string.update_browser_missing,android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
+            aboutCard.addView(updateLink,new LinearLayout.LayoutParams(-2,-2));
+            verifyButton=Ui.pill(context,context.getString(R.string.update_verify));
+            verifyButton.setOnClickListener(v->hooks.verifyUpdate());
+            aboutCard.addView(verifyButton,new LinearLayout.LayoutParams(-2,-2));
+            verificationStatus=Ui.text(context,"",14,false,R.color.text_muted);
+            aboutCard.addView(verificationStatus,new LinearLayout.LayoutParams(-1,-2));
+            installButton=Ui.pill(context,context.getString(installAction));
+            installButton.setOnClickListener(v->hooks.installUpdate());
+            aboutCard.addView(installButton,new LinearLayout.LayoutParams(-2,-2));
+            installStatus=Ui.text(context,"",14,false,R.color.text_muted);
+            aboutCard.addView(installStatus,new LinearLayout.LayoutParams(-1,-2));
+            renderUpdateStatus();
+        }
+        if (previousScroll > 0) post(() -> scrollTo(0, previousScroll));
+    }
+
+    public void setUpdateResult(com.drivebridge.launcher.core.ReleaseVersion.Result result) {
+        updateResult = result;
+        renderUpdateStatus();
+    }
+
+    public void setVerificationState(int label,boolean running) {
+        verificationLabel=label;
+        verificationRunning=running;
+        renderUpdateStatus();
+    }
+
+    public void setInstallState(int label,int action,boolean enabled){
+        installLabel=label;installAction=action;installEnabled=enabled;renderUpdateStatus();
+    }
+
+    private void renderUpdateStatus() {
+        if (!phoneMode || updateStatus == null || updateLink == null) return;
+        boolean available=updateResult!=null&&updateResult.status()==com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE;
+        Ui.visible(verifyButton,available);
+        verifyButton.setEnabled(!verificationRunning && installAction==R.string.update_install);
+        Ui.visible(installButton,available);
+        installButton.setText(installAction);
+        installButton.setEnabled(installEnabled&&!verificationRunning);
+        Ui.visible(installStatus,installLabel!=0);
+        if(installLabel!=0)installStatus.setText(installLabel);
+        Ui.visible(verificationStatus,verificationLabel!=0);
+        if(verificationLabel!=0)verificationStatus.setText(verificationLabel);
+        if (updateResult == null) {
+            updateStatus.setText(R.string.update_checking);
+            Ui.visible(updateLink,false);
+            return;
+        }
+        switch (updateResult.status()) {
+            case AVAILABLE -> updateStatus.setText(getContext().getString(R.string.update_available,updateResult.version()));
+            case CURRENT -> updateStatus.setText(R.string.update_current);
+            case UNAVAILABLE -> updateStatus.setText(R.string.update_unavailable);
+        }
+        Ui.visible(updateLink,updateResult.status()==com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE);
     }
 
     private void section(int label) {
@@ -124,16 +248,30 @@ public final class SettingsPanel extends ScrollView {
         content.addView(view);
     }
 
-    private void toggle(int label, boolean value, Consumer<Boolean> save) {
+    private LinearLayout group() {
+        Context context = getContext();
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.glass(context, 18));
+        int pad = Ui.dp(context, 14);
+        card.setPadding(pad, pad, pad, pad);
+        content.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        return card;
+    }
+
+    private Switch toggle(LinearLayout parent, int label, boolean value, Consumer<Boolean> save) {
         Switch view = new Switch(getContext());
         view.setText(label);
-        view.setTextSize(17);
+        view.setTextSize(16);
+        view.setMinHeight(Ui.dp(getContext(), 48));
+        view.setSwitchPadding(Ui.dp(getContext(), 12));
         view.setTextColor(Ui.color(getContext(), R.color.text));
         view.setChecked(value);
-        int v = Ui.dp(getContext(), 14);
+        int v = Ui.dp(getContext(), 8);
         view.setPadding(0, v, 0, v);
         view.setOnCheckedChangeListener((button, checked) -> save.accept(checked));
-        content.addView(view, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(view, new LinearLayout.LayoutParams(-1, -2));
+        return view;
     }
 
     private LinearLayout row(AppEntry app, String text) {
@@ -142,14 +280,14 @@ public final class SettingsPanel extends ScrollView {
         row.setGravity(Gravity.CENTER_VERTICAL);
         int pad = Ui.dp(context, 12);
         row.setPadding(pad, pad, pad, pad);
-        row.setBackground(Ui.pressable(context, Ui.color(context, R.color.surface_high), Ui.dp(context, 16)));
+        row.setBackground(Ui.glassPressable(context, 16));
         ImageView icon = new ImageView(context);
         int size = Ui.dp(context, 36);
         if (app != null) icons.into(icon, app.component);
         else icon.setImageResource(R.drawable.ic_map);
         row.addView(icon, new LinearLayout.LayoutParams(size, size));
         TextView label = Ui.text(context, text, 17, false, R.color.text);
-        label.setSingleLine();
+        label.setMaxLines(2);
         label.setPadding(Ui.dp(context, 14), 0, 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
@@ -158,10 +296,16 @@ public final class SettingsPanel extends ScrollView {
         return row;
     }
 
-    private View favoriteRow(AppEntry app) {
+    private View favoriteRow(AppEntry app, boolean canMoveUp, boolean canMoveDown) {
         LinearLayout row = row(app, app.label);
-        row.addView(small(R.drawable.ic_up, R.string.settings_move_up, () -> change(f -> f.move(app.key, -1))));
-        row.addView(small(R.drawable.ic_down, R.string.settings_move_down, () -> change(f -> f.move(app.key, 1))));
+        ImageButton up = small(R.drawable.ic_up, R.string.settings_move_up, () -> change(f -> f.move(app.key, -1)));
+        ImageButton down = small(R.drawable.ic_down, R.string.settings_move_down, () -> change(f -> f.move(app.key, 1)));
+        up.setEnabled(canMoveUp);
+        down.setEnabled(canMoveDown);
+        up.setAlpha(canMoveUp ? 1f : .35f);
+        down.setAlpha(canMoveDown ? 1f : .35f);
+        row.addView(up);
+        row.addView(down);
         row.addView(small(R.drawable.ic_close, R.string.settings_remove, () -> change(f -> f.remove(app.key))));
         return row;
     }
@@ -177,7 +321,7 @@ public final class SettingsPanel extends ScrollView {
     private ImageButton small(int icon, int label, Runnable action) {
         ImageButton button = Ui.iconButton(getContext(), icon, label);
         button.setOnClickListener(v -> action.run());
-        int size = Ui.dp(getContext(), 44);
+        int size = Ui.dp(getContext(), 48);
         button.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         return button;
     }
@@ -194,7 +338,7 @@ public final class SettingsPanel extends ScrollView {
                     int index = allowNone ? which - 1 : which;
                     chosen.accept(index < 0 ? null : list.get(index));
                 })
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.action_cancel, null)
                 .show();
     }
 }

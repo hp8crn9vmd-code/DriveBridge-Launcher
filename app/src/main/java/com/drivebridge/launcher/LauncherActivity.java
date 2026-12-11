@@ -12,7 +12,6 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.format.DateFormat;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
@@ -26,8 +25,13 @@ import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
+import com.drivebridge.launcher.core.CatalogIndex;
+import com.drivebridge.launcher.core.LaunchRequestGate;
+import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
+import com.drivebridge.launcher.core.WorkspaceChoice;
+import com.drivebridge.launcher.core.WorkspaceRenderPlan;
 import com.drivebridge.launcher.core.CatalogConfirmation;
 import com.drivebridge.launcher.core.CatalogDrag;
 import android.view.MotionEvent;
@@ -46,7 +50,8 @@ import com.drivebridge.launcher.ui.Ui;
 import com.headswap.desk.component.api.ProfileSession;
 
 import java.util.ArrayList;
-import java.util.Date;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -67,8 +72,15 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private final com.drivebridge.launcher.core.CatalogLabelCache catalogLabels = new com.drivebridge.launcher.core.CatalogLabelCache(256,120000L);
+    private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
+    private final Handler weatherMain = new Handler(Looper.getMainLooper());
+    private final com.drivebridge.launcher.core.WeatherWork weatherWork = new com.drivebridge.launcher.core.WeatherWork();
+    private boolean weatherDemand;
     private final HostLink host = new HostLink();
     private final AutoLaunchGate autoLaunch = new AutoLaunchGate();
+    private final LaunchRequestGate<ComponentName> launchRequests = new LaunchRequestGate<>();
+    private final com.drivebridge.launcher.core.BackFallbackGate backFallback = new com.drivebridge.launcher.core.BackFallbackGate();
     private final Runnable layoutRetry = this::publishLayout, mediaPoll = this::readMedia,
             notificationPoll = this::readNotifications, weatherRefresh = this::refreshWeather;
 
@@ -83,11 +95,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private DockBar dock;
     private TextView status;
     private TextView divider;
-    private boolean dividerHorizontal, draggingDivider;
-    private int dragAxis, dragCatalogSize;
-    private float dragStart;
+    private boolean dividerHorizontal;
+    private CatalogDrag.Gesture catalogGesture;
 
-    private List<AppEntry> apps = new ArrayList<>();
+    private CatalogIndex<AppEntry> catalog = CatalogIndex.of(List.of(), app -> app.key);
     private Page page = Page.HOME;
     private boolean started, resumed, ready, target;
     private ComponentName current;
@@ -103,19 +114,31 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
+    private long mediaRevision, mediaPollSequence;
+    private final com.drivebridge.launcher.core.PollGate notificationGate = new com.drivebridge.launcher.core.PollGate();
+    private com.drivebridge.launcher.core.HostObservation hostObservation = com.drivebridge.launcher.core.HostObservation.INACTIVE;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
-    private long workspaceTicket, lastWireRevision;
+    private long workspaceTicket, lastWireRevision, choiceEpoch;
     private boolean placementUserRequested;
     private boolean catalogRequested;
     private int catalogRatio = 650;
     private CatalogConfirmation.Applied catalogApplied;
+    private WorkspaceRenderPlan renderedWorkspace;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
     };
 
+    private final BroadcastReceiver catalogChanges=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){catalogLabels.clear();}
+    };
+
     // ---------------------------------------------------------------- lifecycle
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(com.drivebridge.launcher.ui.EnglishUi.wrap(base));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -141,6 +164,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         restoreEligible = state == null;
         autoLaunch.arm(connection, state == null && prefs.autoMap(), prefs.navigationApp() != null);
         prefs.raw().registerOnSharedPreferenceChangeListener(this);
+        IntentFilter packages=new IntentFilter();
+        packages.addAction(Intent.ACTION_PACKAGE_ADDED);
+        packages.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        packages.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        packages.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        packages.addDataScheme("package");
+        registerReceiver(catalogChanges,packages,Context.RECEIVER_EXPORTED);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -154,6 +184,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        invalidateNotifications();
+        invalidateMedia();
+        invalidateSingleLaunch();
+        cancelCatalogGesture();
+        drawer.cancelCatalogResize();
         super.onNewIntent(intent);
         setIntent(intent);
         connection = session = host.attach(ProfileSession.from(intent));
@@ -184,31 +219,49 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        icons.foreground(true);
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
             bars.hide(WindowInsets.Type.systemBars());
             bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
-        registerReceiver(clockTick, new IntentFilter(Intent.ACTION_TIME_TICK));
+        IntentFilter clockEvents = new IntentFilter(Intent.ACTION_TIME_TICK);
+        clockEvents.addAction(Intent.ACTION_TIME_CHANGED);
+        clockEvents.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(clockTick, clockEvents);
         updateClock();
         startSession();
-        refreshWeather();
+        syncWeather();
     }
 
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        readNotifications();
         maybeAutoLaunch();
     }
 
     @Override protected void onPause() {
+        backFallback.invalidate();
+        choiceEpoch++;
+        cancelCatalogGesture();
+        drawer.cancelCatalogResize();
         resumed = false;
+        invalidateNotifications();
+        host.hideNotificationEntry();
         drawer.dismissSearchInput();
         super.onPause();
     }
 
     @Override protected void onStop() {
+        invalidateNotifications();
+        invalidateMedia();
+        invalidateSingleLaunch();
+        cancelCatalogGesture();
         started = false;
+        syncWeather();
+        icons.foreground(false);
+        setHostObservation(com.drivebridge.launcher.core.HostObservation.INACTIVE);
         workspaceTicket++;
         ready = false;
         splitOperation++;
@@ -231,13 +284,27 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         super.onStop();
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (icons != null) icons.trimMemory(level);
+    }
+
     @Override protected void onDestroy() {
         prefs.raw().unregisterOnSharedPreferenceChangeListener(this);
+        unregisterReceiver(catalogChanges);
+        catalogLabels.clear();
         main.removeCallbacksAndMessages(null);
         host.close();
         icons.shutdown();
         background.shutdownNow();
+        weatherWorker.shutdownNow();
+        weatherMain.removeCallbacksAndMessages(null);
         super.onDestroy();
+    }
+
+    private void setHostObservation(com.drivebridge.launcher.core.HostObservation state) {
+        hostObservation = state;
+        if (home != null) home.setConnectionStatus(state);
     }
 
     private void startSession() {
@@ -250,7 +317,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         arrange();
         background.execute(() -> {
-            List<AppEntry> loaded = AppCatalog.load(this);
+            List<AppEntry> loaded = AppCatalog.load(this,catalogLabels);
             main.post(() -> { if (started && run == session) setApps(loaded); });
         });
         refreshSplitControl();
@@ -263,31 +330,20 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void buildViews() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.color(this, R.color.bg));
+        root.setBackground(Ui.workspaceBackdrop(this));
 
         workspace = new LinearLayout(this);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         workspace.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         root.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        side = new SidePanel(this, command -> host.media(command, ok -> main.postDelayed(mediaPoll, 300)));
+        side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open);
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp);
+        home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
-        settings = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
-            @Override public Runnable phoneScreen() {
-                return () -> host.phoneScreen(ok -> { if (!ok) showStatus(R.string.status_rejected); });
-            }
-            @Override public void weatherEnabled(java.util.function.Consumer<Boolean> granted) {
-                // Runtime permissions are requested on the phone, not on the car screen.
-                boolean allowed = Weather.hasPermission(LauncherActivity.this);
-                if (!allowed) showStatus(R.string.status_weather_permission);
-                granted.accept(allowed);
-            }
-        });
         mainArea.addView(home, new FrameLayout.LayoutParams(-1, -1));
         mainArea.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
-        mainArea.addView(settings, new FrameLayout.LayoutParams(-1, -1));
         divider = Ui.text(this,"",18,true,R.color.text);
         divider.setGravity(Gravity.CENTER);
         divider.setContentDescription(getString(R.string.catalog_divider));
@@ -350,28 +406,38 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void arrange() {
         updateWorkspacePolicy();
         dock.setEdgeAvailable(host.canEdgeWorkspace(), appliedEdge >= 0);
-        workspace.removeAllViews();
-        workspace.setOrientation(LinearLayout.HORIZONTAL);
         dock.setCatalogAvailable(host.canCatalogWorkspace(), catalogApplied != null);
-        if (catalogApplied != null) {
-            var bounds=catalogApplied;
-            var params=new LinearLayout.LayoutParams(bounds.width(),bounds.height());
-            params.leftMargin=bounds.left(); params.topMargin=bounds.top();
-            workspace.addView(mainArea,params);
-            dock.setMusicActive(false); dock.showClock(true);
-            updateCatalogControl();
-            positionCatalogDivider();
-            return;
+        WorkspaceRenderPlan next = WorkspaceRenderPlan.measure(viewportMusic, splitRequested,
+                prefs.musicOnRight(), catalogApplied);
+        // Reparent only if the composition or verified catalog rectangle actually changes.
+        // A repeated host acknowledgment must not detach the active search/editor views.
+        if (!next.equals(renderedWorkspace)) {
+            workspace.removeAllViews();
+            workspace.setOrientation(LinearLayout.HORIZONTAL);
+            switch (next.kind()) {
+                case CATALOG -> {
+                    var bounds = next.catalog();
+                    var params = new LinearLayout.LayoutParams(bounds.width(), bounds.height());
+                    params.leftMargin = bounds.left();
+                    params.topMargin = bounds.top();
+                    workspace.addView(mainArea, params);
+                }
+                case MUSIC_LEFT, MUSIC_RIGHT -> {
+                    int musicWeight = DashboardGeometry.MUSIC_NUMERATOR;
+                    int mainWeight = DashboardGeometry.MUSIC_DENOMINATOR - musicWeight;
+                    if (next.kind() == WorkspaceRenderPlan.Kind.MUSIC_LEFT) workspace.addView(side, column(musicWeight));
+                    workspace.addView(mainArea, column(mainWeight));
+                    if (next.kind() == WorkspaceRenderPlan.Kind.MUSIC_RIGHT) workspace.addView(side, column(musicWeight));
+                }
+                case MAIN_ONLY -> workspace.addView(mainArea, column(DashboardGeometry.MUSIC_DENOMINATOR));
+            }
+            renderedWorkspace = next;
         }
         positionCatalogDivider();
         updateCatalogControl();
-        boolean music = viewportMusic && !splitRequested;
-        if (music && !prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
-        workspace.addView(mainArea, column(music ? DashboardGeometry.MUSIC_DENOMINATOR - DashboardGeometry.MUSIC_NUMERATOR
-                : DashboardGeometry.MUSIC_DENOMINATOR));
-        if (music && prefs.musicOnRight()) workspace.addView(side, column(DashboardGeometry.MUSIC_NUMERATOR));
-        dock.setMusicActive(music);
-        dock.showClock(!music);
+        dock.setMusicActive(next.music());
+        dock.showClock(!next.music());
+        syncWeather();
     }
 
     private void positionDock() {
@@ -390,6 +456,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void toggleCatalog() {
+        if (launchRequests.pending()) return;
         if (!started || !ready || !host.canCatalogWorkspace() || splitPending || resetInterruptedSplit) return;
         if (catalogRequested) { catalogRequested=false; showPage(Page.HOME); layoutChanged(); return; }
         if (!target || current==null || splitRequested) { showStatus(R.string.catalog_unavailable); return; }
@@ -418,36 +485,59 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         divider.bringToFront();
     }
 
-    private boolean dragCatalog(View v, MotionEvent event) {
-        float point=dividerHorizontal?event.getRawX():event.getRawY();
-        switch(event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if(!ready||!catalogRequested||catalogApplied==null)return false;
-                dragAxis=dividerHorizontal?workspace.getWidth():workspace.getHeight();
-                dragCatalogSize=dividerHorizontal?catalogApplied.width():catalogApplied.height();
-                dragStart=point;draggingDivider=true;
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                if(!draggingDivider)return false;
-                int preview=CatalogDrag.ratio(dragAxis,dragCatalogSize,point-dragStart,true);
-                if(preview>=0) divider.setText(dividerHorizontal ? String.valueOf(preview/10) : preview/10+"%");
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-            case MotionEvent.ACTION_UP:
-                if(!draggingDivider)return false;
-                draggingDivider=false;
-                v.getParent().requestDisallowInterceptTouchEvent(false);
-                divider.setText(dividerHorizontal ? "⋮" : "⋯");
-                if(event.getActionMasked()==MotionEvent.ACTION_UP && ready && catalogRequested) {
-                    int next=CatalogDrag.ratio(dragAxis,dragCatalogSize,point-dragStart,true);
-                    if(next>=0 && Math.abs(point-dragStart)>=Ui.dp(this,4)){
-                        catalogRatio=next; layoutChanged();
-                    }
-                }
-                return true;
-            default:return draggingDivider;
+    private CatalogDrag.Geometry dragGeometry() {
+        if (!started || !ready || !catalogRequested || catalogApplied == null || page != Page.APPS)
+            return null;
+        return new CatalogDrag.Geometry(session, workspaceTicket, dividerHorizontal,
+                workspace.getWidth(), workspace.getHeight(), catalogApplied.left(), catalogApplied.top(),
+                catalogApplied.width(), catalogApplied.height());
+    }
+
+    private void cancelCatalogGesture() {
+        if (catalogGesture == null) return;
+        catalogGesture = null;
+        if (divider != null) {
+            if (divider.getParent() != null) divider.getParent().requestDisallowInterceptTouchEvent(false);
+            divider.setText(dividerHorizontal ? "⋮" : "⋯");
         }
+    }
+
+    private boolean dragCatalog(View v, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelCatalogGesture();
+            CatalogDrag.Geometry geometry = dragGeometry();
+            float point = dividerHorizontal ? event.getRawX() : event.getRawY();
+            catalogGesture = CatalogDrag.Gesture.begin(geometry, event.getPointerId(0), point);
+            if (catalogGesture == null) return false;
+            if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+            return true;
+        }
+        if (catalogGesture == null) return false;
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1 ||
+                action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            cancelCatalogGesture();
+            return true;
+        }
+        CatalogDrag.Geometry geometry = dragGeometry();
+        float point = dividerHorizontal ? event.getRawX() : event.getRawY();
+        int pointer = event.getPointerId(0);
+        if (!catalogGesture.matches(geometry, pointer)) {
+            cancelCatalogGesture();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            int preview = catalogGesture.preview(geometry, pointer, point);
+            if (preview >= 0) divider.setText(dividerHorizontal ? String.valueOf(preview / 10) : preview / 10 + "%");
+        } else if (action == MotionEvent.ACTION_UP) {
+            int next = catalogGesture.finish(geometry, pointer, point, Ui.dp(this, 4));
+            cancelCatalogGesture();
+            if (next >= 0 && next != catalogRatio) {
+                catalogRatio = next;
+                layoutChanged();
+            }
+        }
+        return true;
     }
 
     private void traceCatalogControls() {
@@ -466,23 +556,35 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void updateCatalogControl() {
-        drawer.setCatalogResize(catalogApplied!=null,ready&&catalogRequested,catalogRatio,ratio -> {
-            if (!started||!ready||!catalogRequested) return;
+        final int run = session;
+        final long ticket = workspaceTicket;
+        final CatalogConfirmation.Applied bounds = catalogApplied;
+        drawer.setCatalogResize(bounds!=null,ready&&catalogRequested,catalogRatio,ratio -> {
+            if (!liveWorkspace(run,ticket) || !ready || !catalogRequested || page!=Page.APPS ||
+                    bounds==null || !bounds.equals(catalogApplied) || ratio==catalogRatio) return;
             catalogRatio=ratio;
             layoutChanged();
         });
     }
 
+    private WorkspaceChoice workspaceChoice() {
+        if (!started || !resumed || !ready || splitPending || resetInterruptedSplit || launchRequests.pending()) return null;
+        return new WorkspaceChoice(session, workspaceTicket, splitOperation, choiceEpoch,
+                viewportWidth, viewportHeight, page.ordinal());
+    }
+
     @Override public void chooseDockEdge() {
-        if (!started || !ready || !host.canEdgeWorkspace() || splitPending || resetInterruptedSplit) return;
+        if (!host.canEdgeWorkspace()) return;
+        choiceEpoch++;
+        final WorkspaceChoice choiceToken = workspaceChoice();
+        if (choiceToken == null) return;
         String[] options = {getString(R.string.dock_placement_bottom),getString(R.string.dock_placement_top),
                 getString(R.string.dock_placement_left),getString(R.string.dock_placement_right),
                 getString(R.string.dock_placement_legacy)};
-        final int run = session;
         new AlertDialog.Builder(this).setTitle(R.string.dock_placement)
                 .setSingleChoiceItems(options,appliedEdge < 0 ? 4 : appliedEdge,(dialog,choice) -> {
                     dialog.dismiss();
-                    if (!started || run != session || !ready || splitPending || resetInterruptedSplit) return;
+                    if (!choiceToken.matches(workspaceChoice()) || !host.canEdgeWorkspace()) return;
                     autoLaunch.cancel();
                     restoreEligible = false;
                     catalogRequested=false;
@@ -492,24 +594,44 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     showPage(Page.HOME);
                     showStatus(R.string.dock_placement_pending);
                     layoutChanged();
-                }).setNegativeButton(android.R.string.cancel,null).show();
+                }).setNegativeButton(R.string.action_cancel,null).show();
     }
 
     private static LinearLayout.LayoutParams column(int weight) {
         return new LinearLayout.LayoutParams(0, -1, weight);
     }
 
+    /** Settings are not part of the startup or hidden-page rendering workload. */
+    private void ensureSettings() {
+        if(settings!=null)return;
+        settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
+            @Override public Runnable phoneScreen() {
+                return () -> host.phoneScreen(ok -> { if (!ok) showStatus(R.string.status_rejected); });
+            }
+            @Override public void weatherEnabled(java.util.function.Consumer<Boolean> granted) {
+                // Runtime permissions are requested on the phone, not on the car screen.
+                boolean allowed = Weather.hasPermission(LauncherActivity.this);
+                if (!allowed) showStatus(R.string.status_weather_permission);
+                granted.accept(allowed);
+            }
+        });
+        // Keep the panel above the home and drawer, below transient overlays.
+        mainArea.addView(settings,2,new FrameLayout.LayoutParams(-1,-1));
+    }
+
     private void showPage(Page next) {
+        backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
+        if(next==Page.SETTINGS)ensureSettings();
         page = next;
         Ui.visible(home, next == Page.HOME);
         Ui.visible(drawer, next == Page.APPS);
-        Ui.visible(settings, next == Page.SETTINGS);
+        if(settings!=null)Ui.visible(settings, next == Page.SETTINGS);
         Ui.visible(divider, next == Page.APPS && catalogApplied != null);
         status.bringToFront();
         Ui.setActive(dock.home, next == Page.HOME && !target);
         Ui.setActive(dock.apps, next == Page.APPS && !target);
-
+        syncWeather();
         refreshSplitControl();
     }
 
@@ -521,33 +643,40 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void hideStatus() { Ui.visible(status, false); }
 
     private void setApps(List<AppEntry> loaded) {
-        apps = loaded;
+        catalog = CatalogIndex.of(loaded, app -> app.key);
         appsLoaded = true;
         Favorites favorites = prefs.favorites();
-        if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
-        drawer.setApps(loaded, app -> prefs.favorites().contains(app.key));
-        refreshFavorites();
-        settings.rebuild();
+        if (favorites.retainInstalled(catalog.keys())) prefs.setFavorites(favorites);
+        refreshFavorites(favorites);
+        refreshDrawerFavorites(favorites);
+        if(page==Page.SETTINGS&&settings!=null)settings.rebuild();
         maybeAutoLaunch();
     }
 
-    private void refreshFavorites() {
-        List<AppEntry> list = new ArrayList<>();
-        for (String key : prefs.favorites().items()) {
-            AppEntry app = AppCatalog.find(apps, key);
-            if (app != null) list.add(app);
-        }
+    private void refreshDrawerFavorites(Favorites favorites) {
+        var membership = favorites.membershipSnapshot();
+        drawer.setApps(catalog.entries(), app -> membership.contains(app.key));
+    }
+
+    private void refreshFavorites() { refreshFavorites(prefs.favorites()); }
+
+    private void refreshFavorites(Favorites favorites) {
+        List<AppEntry> list = catalog.resolve(favorites.items());
         dock.setFavorites(list);
         home.setFavorites(list);
         ComponentName nav = prefs.navigationApp();
-        home.setNavigation(nav == null ? null : AppCatalog.find(apps, nav.flattenToString()));
+        home.setNavigation(nav == null ? null : catalog.find(nav.flattenToString()));
+        ComponentName voice = prefs.voiceApp();
+        home.setVoiceApp(voice == null ? null : catalog.find(voice.flattenToString()));
+        ComponentName phone = prefs.phoneApp();
+        home.setPhoneApp(phone == null ? null : catalog.find(phone.flattenToString()));
     }
 
     private void updateClock() {
         boolean h24 = prefs.clock24h();
-        Date now = new Date();
-        CharSequence time = DateFormat.format(h24 ? "HH:mm" : "h:mm", now);
-        CharSequence day = new java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(now);
+        ClockText.Value value = ClockText.format(Instant.now(), ZoneId.systemDefault(), h24);
+        String time = value.time();
+        String day = value.date();
         side.setTime(time, day);
         home.setTime(time, day);
         dock.setClock(time);
@@ -556,6 +685,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     // ---------------------------------------------------------------- dock actions
 
     @Override public void home() {
+        invalidateSingleLaunch();
         catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
@@ -565,8 +695,16 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void back() {
+        restoreEligible = false;
+        autoLaunch.cancel();
         if (target) {
-            host.back(ok -> { if (!ok) home(); });
+            if (!started || !resumed || launchRequests.pending() || splitPending || resetInterruptedSplit) return;
+            var ticket = backFallback.begin(session, workspaceTicket, splitOperation);
+            if (ticket == null) return;
+            host.back(ok -> {
+                boolean live = backFallback.complete(ticket,session,workspaceTicket,splitOperation);
+                if (live && !ok && started && resumed && target && !launchRequests.pending() && !splitPending) home();
+            });
         } else if (page != Page.HOME) {
             showPage(Page.HOME);
         }
@@ -575,6 +713,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override @SuppressWarnings("deprecation") public void onBackPressed() { back(); }
 
     @Override public void apps() {
+        invalidateSingleLaunch();
         if (host.canCatalogWorkspace() && target && current!=null && !splitRequested && !splitPending && ready) {
             if (!catalogRequested) toggleCatalog();
             else { drawer.reset(); showPage(Page.APPS); }
@@ -590,27 +729,41 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void settings() {
+        invalidateSingleLaunch();
         catalogRequested=false;
         autoLaunch.cancel();
         cancelPendingSplit();
         target = false;
-        settings.rebuild();
+        if(settings!=null)settings.rebuild();
         showPage(Page.SETTINGS);
         layoutChanged();
+    }
+
+    private void openVoiceApp() { openConfiguredShortcut(prefs.voiceApp()); }
+    private void openPhoneApp() { openConfiguredShortcut(prefs.phoneApp()); }
+
+    private void openConfiguredShortcut(ComponentName selected) {
+        AppEntry entry = selected == null ? null : catalog.find(selected.flattenToString());
+        if (entry == null) {
+            settings();
+            return;
+        }
+        // Ordinary launcher activity only; never initiate a call or use a private assistant API.
+        open(entry);
     }
 
     @Override public void map() {
         restoreEligible = false;
         ComponentName nav = prefs.navigationApp();
         if (nav == null) { settings(); return; }
-        AppEntry entry = AppCatalog.find(apps, nav.flattenToString());
+        AppEntry entry = catalog.find(nav.flattenToString());
         if (splitRequested) launchSplitApp(ProfileContract.PANE_FIRST, nav);
         else open(entry != null ? entry : new AppEntry(nav, nav.getPackageName()));
     }
 
     @Override public void toggleMusic() {
         prefs.setMusicVisible(!prefs.musicVisible());
-        if (page == Page.SETTINGS) settings.rebuild();
+        if (page == Page.SETTINGS && settings!=null) settings.rebuild();
     }
 
     @Override public void notifications() {
@@ -637,7 +790,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void configureSplit() {
-        if (!host.canSplit() || splitPending || resetInterruptedSplit || !ready) {
+        choiceEpoch++;
+        final WorkspaceChoice choiceToken = workspaceChoice();
+        if (!host.canSplit() || choiceToken == null || dockPx <= 0) {
             showStatus(R.string.status_connecting);
             return;
         }
@@ -648,19 +803,19 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         List<AppEntry> choices = new ArrayList<>();
-        for (AppEntry app : apps) {
+        for (AppEntry app : catalog.entries()) {
             if (!app.component.getPackageName().equals(first.getPackageName())) choices.add(app);
         }
         if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
-        final int run = session;
         String[] names = choices.stream().map(app -> app.label).toArray(String[]::new);
         new AlertDialog.Builder(this).setTitle(R.string.split_choose_second)
                 .setItems(names, (dialog, index) -> {
-                    if (started && run == session) chooseSplitRatio(first, choices.get(index).component, run);
-                }).setNegativeButton(android.R.string.cancel, null).show();
+                    if (choiceToken.matches(workspaceChoice()) && host.canSplit())
+                        chooseSplitRatio(first, choices.get(index).component, choiceToken);
+                }).setNegativeButton(R.string.action_cancel, null).show();
     }
 
-    private void chooseSplitRatio(ComponentName first, ComponentName next, int run) {
+    private void chooseSplitRatio(ComponentName first, ComponentName next, WorkspaceChoice choiceToken) {
         int[] ratios = {250, 333, 500, 667, 750};
         String[] labels = {"25 / 75", "33 / 67", "50 / 50", "67 / 33", "75 / 25"};
         int selected = 2;
@@ -668,12 +823,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         int[] choice = {selected};
         new AlertDialog.Builder(this).setTitle(R.string.split_ratio)
                 .setSingleChoiceItems(labels, selected, (dialog, index) -> choice[0] = index)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    if (started && run == session) {
+                .setPositiveButton(R.string.action_ok, (dialog, which) -> {
+                    if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
                         prefs.setSplitRatio(ratios[choice[0]]);
                         requestSplit(first, next);
                     }
-                }).setNegativeButton(android.R.string.cancel, null).show();
+                }).setNegativeButton(R.string.action_cancel, null).show();
     }
 
     private boolean liveSplit(int run, int operation) {
@@ -681,7 +836,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void requestSplit(ComponentName first, ComponentName next) {
-        if (!ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
+        if (launchRequests.pending() || !ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
                 first.getPackageName().equals(next.getPackageName())) return;
         catalogRequested=false;
         autoLaunch.cancel();
@@ -691,6 +846,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         lastObservation = 0L;
         if (!restoringSplit) prefs.clearSplitResume();
         splitPending = true;
+        invalidateNotifications();
+        setHostObservation(com.drivebridge.launcher.core.HostObservation.WAITING);
+        invalidateMedia();
         // The split transaction owns layout until its observed stages complete.
         // Invalidate a queued dashboard revision before issuing the first split request.
         main.removeCallbacks(layoutRetry);
@@ -803,6 +961,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void launchSplitApp(int pane, ComponentName app) {
+        backFallback.invalidate();
         if (!ready || splitPending || resetInterruptedSplit || !host.canSplit()) return;
         ComponentName other = pane == ProfileContract.PANE_FIRST ? second : current;
         if (other != null && other.getPackageName().equals(app.getPackageName())) {
@@ -860,7 +1019,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     lastObservation = android.os.SystemClock.elapsedRealtime();
                     splitConfirmed = true;
                     long now = System.currentTimeMillis();
-                    if (lastResumeWrite == 0L || now < lastResumeWrite || now - lastResumeWrite >= 15000L) {
+                    if (SplitResumePolicy.shouldRefreshObservedRecord(state.getBoolean(ProfileContract.SPLIT_VISIBLE),
+                            target,lastResumeWrite,now)) {
                         prefs.saveObservedSplit(current, second, prefs.splitRatio(), now);
                         lastResumeWrite = now;
                         restoringSplit = false;
@@ -901,8 +1061,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         ComponentName a = prefs.resumeFirst(), b = prefs.resumeSecond();
         boolean validRecord = a != null && b != null && SplitResumePolicy.eligible(prefs.resumeObservedAt(), System.currentTimeMillis(),
                 prefs.resumeRatio(), a.getPackageName(), b.getPackageName());
-        boolean firstAvailable = validRecord && AppCatalog.find(apps, a.flattenToString()) != null;
-        boolean secondAvailable = validRecord && AppCatalog.find(apps, b.flattenToString()) != null;
+        boolean firstAvailable = validRecord && catalog.find(a.flattenToString()) != null;
+        boolean secondAvailable = validRecord && catalog.find(b.flattenToString()) != null;
         splitTrace("restore-record=" + validRecord + "; first-available=" + firstAvailable + "; second-available=" + secondAvailable);
         if (!validRecord) { prefs.clearSplitResume(); return false; }
         if (!firstAvailable || !secondAvailable) return false;
@@ -913,12 +1073,23 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return true;
     }
 
+    private void invalidateSingleLaunch() {
+        backFallback.invalidate();
+        if (launchRequests.invalidate()) {
+            // An issued request may already have reached the host. Do not assume the old task is still current.
+            current = null;
+            target = false;
+        }
+    }
+
     private void launch(ComponentName component) {
+        backFallback.invalidate();
+        if (component == null || splitPending) return;
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
         if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
         if (!ready) { showStatus(R.string.status_connecting); layoutChanged(); return; }
-        if (component.equals(current)) {
+        if (!launchRequests.pending() && component.equals(current)) {
             // The host keeps the task while the launcher is shown: reveal it instead of relaunching.
             target = true;
             showPage(page);
@@ -926,8 +1097,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         final int run = session;
+        boolean superseding = launchRequests.pending();
+        final var ticket = launchRequests.begin(run, component);
+        if (ticket == null) return;
+        if (superseding) current = null;
         host.launch(component, accepted -> {
-            if (run != session) return;
+            if (!launchRequests.complete(ticket, session) || !started) return;
             if (!accepted) { showStatus(R.string.status_rejected); return; }
             // Accepted means queued; HeadSwap still validates and places the window.
             current = component;
@@ -965,6 +1140,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     /** Any change to the music column, dock or target visibility must be reported again. */
     private void layoutChanged() {
+        backFallback.invalidate();
+        invalidateNotifications();
+        cancelCatalogGesture();
+        invalidateMedia();
+        syncWeather();
         if (splitPending) {
             // Insets, viewport or widget changes must not cancel the active split ticket.
             // Completion/reset republishes geometry using the latest measured viewport.
@@ -973,6 +1153,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         ready = false;
+        setHostObservation(com.drivebridge.launcher.core.HostObservation.classify(started, host.connected(),
+                getDisplay()!=null && getDisplay().getDisplayId()!=Display.DEFAULT_DISPLAY, host.canChrome()));
         layoutRevision++;
         updateCatalogControl();
         workspaceTicket++;
@@ -987,6 +1169,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (!started || splitPending) return;
         Display display = getDisplay();
         if (!host.connected() || display == null || display.getDisplayId() == Display.DEFAULT_DISPLAY || !host.canChrome()) {
+            setHostObservation(com.drivebridge.launcher.core.HostObservation.classify(started, host.connected(),
+                    display!=null && display.getDisplayId()!=Display.DEFAULT_DISPLAY, host.canChrome()));
             side.showAccess(false);
             dock.setNotifications(false, 0);
             showStatus(R.string.status_standalone);
@@ -996,10 +1180,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         requestDashboardGeometry(accepted -> {
             if (!started || splitPending || run != session || revision != layoutRevision) return;
             ready = accepted;
+            setHostObservation(accepted ? com.drivebridge.launcher.core.HostObservation.ACCEPTED
+                    : com.drivebridge.launcher.core.HostObservation.WAITING);
             updateCatalogControl();
             if(accepted) traceCatalogControls();
             if (accepted && resetInterruptedSplit && host.canSplit()) {
                 ready = false;
+                setHostObservation(com.drivebridge.launcher.core.HostObservation.WAITING);
                 // A dashboard update and split reset share the host's layout reservation.
                 // Do not immediately submit a second request into the same busy slot.
                 main.postDelayed(() -> submitSplitReset(run, revision, 0), LAYOUT_RETRY_MS);
@@ -1027,6 +1214,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 showStatus(R.string.dock_placement_fallback);
                 layoutChanged();
             } else {
+                setHostObservation(com.drivebridge.launcher.core.HostObservation.UNCONFIRMED);
                 showStatus(R.string.status_unavailable);
             }
         });
@@ -1215,7 +1403,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void maybeAutoLaunch() {
-        if (!appsLoaded || !ready || !resumed || splitRequested || splitPending || resetInterruptedSplit) return;
+        if (!appsLoaded || !ready || !resumed || splitRequested || splitPending || resetInterruptedSplit || launchRequests.pending()) return;
         if (tryRestoreSplit()) return;
         if (!autoLaunch.shouldFire(connection, ready, resumed)) return;
         ComponentName nav = prefs.navigationApp();
@@ -1224,38 +1412,111 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     // ---------------------------------------------------------------- polling
 
+    private boolean mediaWanted() {
+        return started && ready && !splitRequested && !splitPending && !resetInterruptedSplit
+                && host.canMedia() && (viewportMusic || (!target && page == Page.HOME && home.musicEnabled()));
+    }
+
+    private void invalidateMedia() {
+        mediaRevision++;
+        main.removeCallbacks(mediaPoll);
+        if (home != null) home.clearMusic(false);
+        if (side != null) side.showAccess(false);
+    }
+
+    private void sendMediaCommand(int command) {
+        if (!mediaWanted()) return;
+        final int run = session;
+        final long revision = mediaRevision;
+        host.media(command, ok -> {
+            if (run != session || revision != mediaRevision || !mediaWanted()) return;
+            main.removeCallbacks(mediaPoll);
+            main.postDelayed(mediaPoll, 300);
+        });
+    }
+
     private void readMedia() {
         main.removeCallbacks(mediaPoll);
-        if (!started || !ready || splitRequested || !viewportMusic || !host.canMedia()) return;
+        final long revision = mediaRevision;
+        final long poll = ++mediaPollSequence;
+        if (!mediaWanted()) {
+            home.clearMusic(false);
+            side.showAccess(false);
+            return;
+        }
+        side.showAccess(true);
         final int run = session;
         host.nowPlaying(track -> {
-            if (!started || run != session) return;
+            if (run != session || revision != mediaRevision || poll != mediaPollSequence || !mediaWanted()) return;
             side.showTrack(track);
+            home.setMusic(track);
             main.postDelayed(mediaPoll, MEDIA_POLL_MS);
         });
     }
 
+    private boolean notificationsWanted() {
+        return started && resumed && ready && !splitPending && !resetInterruptedSplit && host.canNotifications();
+    }
+
+    private void invalidateNotifications() {
+        notificationGate.invalidate();
+        main.removeCallbacks(notificationPoll);
+        if (dock != null) dock.setNotifications(false, 0);
+    }
+
     private void readNotifications() {
         main.removeCallbacks(notificationPoll);
-        if (!started || !ready || !host.canNotifications()) { dock.setNotifications(false, 0); return; }
-        final int run = session;
+        if (!notificationsWanted()) { invalidateNotifications(); return; }
+        var ticket = notificationGate.begin(session, android.os.SystemClock.elapsedRealtime(), NOTIFICATION_POLL_MS);
+        if (ticket == null) {
+            long delay = notificationGate.remainingDelay(android.os.SystemClock.elapsedRealtime(), NOTIFICATION_POLL_MS);
+            if (delay > 0) main.postDelayed(notificationPoll, delay);
+            return;
+        }
         host.notificationStatus(true, bundle -> {
-            if (!started || run != session) return;
+            if (!notificationGate.complete(ticket, session) || !notificationsWanted()) return;
             boolean enabled = bundle != null && bundle.getBoolean("enabled");
             dock.setNotifications(enabled, bundle == null ? 0 : bundle.getInt("count"));
             main.postDelayed(notificationPoll, NOTIFICATION_POLL_MS);
         });
     }
 
+    private boolean weatherWanted() {
+        return started && prefs.weather() && Weather.hasPermission(this)
+                && ((page == Page.HOME && !target && home.weatherEnabled())
+                    || (renderedWorkspace != null && renderedWorkspace.music()));
+    }
+
+    private void syncWeather() {
+        boolean wanted = weatherWanted();
+        if (weatherDemand == wanted) return;
+        weatherDemand = wanted;
+        weatherWork.invalidate();
+        weatherMain.removeCallbacks(weatherRefresh);
+        if (wanted) refreshWeather();
+        else { side.setWeather(null); home.setWeather(null); }
+    }
+
     private void refreshWeather() {
-        main.removeCallbacks(weatherRefresh);
-        if (!started || !prefs.weather()) { side.setWeather(null); home.setWeather(null); return; }
-        final int run = session;
-        background.execute(() -> {
-            String line = Weather.fetch(this);
-            main.post(() -> { if (started && run == session && prefs.weather()) {side.setWeather(line);home.setWeather(line);} });
+        weatherMain.removeCallbacks(weatherRefresh);
+        if (!weatherWanted()) { syncWeather(); return; }
+        var ticket = weatherWork.begin();
+        if (ticket == null) return;
+        weatherWorker.execute(() -> {
+            String fetched;
+            try { fetched = Weather.fetch(getApplicationContext()); }
+            catch (RuntimeException unavailable) { fetched = null; }
+            final String line = fetched;
+            weatherMain.post(() -> {
+                if (isDestroyed()) return;
+                boolean current = weatherWork.complete(ticket);
+                if (!weatherWanted()) { syncWeather(); return; }
+                if (!current) { refreshWeather(); return; }
+                side.setWeather(line);
+                home.setWeather(line);
+                weatherMain.postDelayed(weatherRefresh, WEATHER_REFRESH_MS);
+            });
         });
-        main.postDelayed(weatherRefresh, WEATHER_REFRESH_MS);
     }
 
     // ---------------------------------------------------------------- settings changes
@@ -1270,19 +1531,25 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 break;
             case "home_widget_layout":
                 home.reloadLayout();
+                syncWeather();
+                readMedia();
                 break;
             case "clock_24h":
                 updateClock();
                 break;
-            case "favorites":
-                refreshFavorites();
-                drawer.setApps(apps, app -> prefs.favorites().contains(app.key));
+            case "favorites": {
+                Favorites favorites = prefs.favorites();
+                refreshFavorites(favorites);
+                refreshDrawerFavorites(favorites);
                 break;
+            }
             case "navigation_app":
+            case "voice_app":
+            case "phone_app":
                 refreshFavorites();
                 break;
             case "weather":
-                refreshWeather();
+                syncWeather();
                 break;
             default:
                 break;

@@ -1,0 +1,93 @@
+name: DB-P14 signed Launcher 0.2.1 candidate verification only
+on:
+  push:
+    branches: [release-candidate/0.2.1-verified]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-0.2.1-verify-only
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify unit tests and debug build
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Build signed release and verify upgrade identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DBL_KEYSTORE_BASE64 }}
+          DBL_STORE_PASSWORD: ${{ secrets.DBL_STORE_PASSWORD }}
+          DBL_KEY_ALIAS: ${{ secrets.DBL_KEY_ALIAS }}
+          DBL_KEY_PASSWORD: ${{ secrets.DBL_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 DBL_STORE_PASSWORD DBL_KEY_ALIAS DBL_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing signing secret $name"; exit 1; fi
+          done
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/launcher-release.jks"' EXIT
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/launcher-release.jks"
+          export DBL_STORE_FILE="$RUNNER_TEMP/launcher-release.jks"
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p signed-assets prior-release
+          apk="signed-assets/DriveBridge-Launcher-v0.2.1.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk" > signed-assets/APK-SIGNATURE.txt
+          if grep -qi 'CN=Android Debug' signed-assets/APK-SIGNATURE.txt; then echo "::error::Debug certificate"; exit 1; fi
+          "$aapt" dump badging "$apk" > signed-assets/APK-METADATA.txt
+          grep -F "package: name='com.drivebridge.launcher' versionCode='4' versionName='0.2.1'" signed-assets/APK-METADATA.txt
+          if grep -q '^application-debuggable' signed-assets/APK-METADATA.txt; then echo "::error::Debuggable release"; exit 1; fi
+          echo "Download previous published APK"
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.0.apk' --dir prior-release
+          gh release download v0.2.1-beta.1 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.1-beta.1.apk' --dir prior-release
+          "$signer" verify --verbose --print-certs prior-release/DriveBridge-Launcher-v0.2.1-beta.1.apk > prior-release/beta-signature.txt
+          echo "Verify previous APK signature"
+          "$signer" verify --verbose --print-certs prior-release/DriveBridge-Launcher-v0.2.0.apk > prior-release/signature.txt
+          echo "Compare verified signer certificate digests"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def certificates(path):
+              report = Path(path).read_text()
+              print(path, report, sep="\n")
+              lines = [line for line in report.splitlines() if re.match(r'^\s*(?:V[1-4](?:\.1)?\s+)?Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
+              digests = []
+              for line in lines:
+                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$', line, re.I)
+                  if not match:
+                      raise SystemExit("Malformed signer certificate SHA-256 digest: " + line)
+                  digests.append(match.group(1).lower())
+              if not digests:
+                  raise SystemExit("No verified signer SHA-256 digest found in " + path)
+              return sorted(digests)
+          old = certificates("prior-release/signature.txt")
+          new = certificates("signed-assets/APK-SIGNATURE.txt")
+          beta = certificates("prior-release/beta-signature.txt")
+          if old != new or beta != new or set(new) != {"75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9"}:
+              raise SystemExit("Signer certificate mismatch; refusing publication")
+          print("VERIFIED: identical published and candidate signer certificates")
+          PY
+          printf '%s\n' "$GITHUB_SHA" > signed-assets/SOURCE-COMMIT.txt
+          printf '%s\n' 'fbeb1fd25eb4eb1c95762bbc5e6aa6411276476d' > signed-assets/TESTED-PRODUCTION-COMMIT.txt
+          printf '%s\n' 'VERIFICATION ONLY: not published; B12 and other non-deferred release gates pending. B13 and B14 deferred by owner.' > signed-assets/RELEASE-STATUS.txt
+          (cd signed-assets && sha256sum *.apk APK-*.txt SOURCE-COMMIT.txt TESTED-PRODUCTION-COMMIT.txt RELEASE-STATUS.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-signed
+          path: signed-assets/
+          if-no-files-found: error

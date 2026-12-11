@@ -57,12 +57,34 @@ public final class Prefs {
         else prefs.edit().putString(NAVIGATION, value.flattenToString()).apply();
     }
 
+    public ComponentName voiceApp() {
+        String value = prefs.getString("voice_app", null);
+        return value == null ? null : ComponentName.unflattenFromString(value);
+    }
+
+    public void setVoiceApp(ComponentName value) {
+        if (value == null) prefs.edit().remove("voice_app").apply();
+        else prefs.edit().putString("voice_app", value.flattenToString()).apply();
+    }
+
+    public ComponentName phoneApp() {
+        String value = prefs.getString("phone_app", null);
+        return value == null ? null : ComponentName.unflattenFromString(value);
+    }
+
+    public void setPhoneApp(ComponentName value) {
+        if (value == null) prefs.edit().remove("phone_app").apply();
+        else prefs.edit().putString("phone_app", value.flattenToString()).apply();
+    }
+
     public int splitRatio() {
         return Math.max(250, Math.min(750, prefs.getInt("split_ratio", 500)));
     }
     public void setSplitRatio(int ratio) { prefs.edit().putInt("split_ratio", Math.max(250, Math.min(750, ratio))).apply(); }
 
     public void saveObservedSplit(ComponentName first, ComponentName second, int ratio, long observedAt) {
+        if (first == null || second == null || !com.drivebridge.launcher.core.SplitResumePolicy.eligible(
+                observedAt,observedAt,ratio,first.getPackageName(),second.getPackageName())) return;
         prefs.edit().putString("resume_first", first.flattenToString()).putString("resume_second", second.flattenToString())
                 .putInt("resume_ratio", ratio).putLong("resume_observed_at", observedAt).apply();
     }
