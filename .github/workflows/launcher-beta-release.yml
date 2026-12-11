@@ -1,0 +1,85 @@
+name: Signed Launcher beta release
+on:
+  push:
+    branches: [release-candidate/0.2.1-beta.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-0.2.1-beta.1
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify unit tests and debug build
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Build signed release and verify upgrade identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DBL_KEYSTORE_BASE64 }}
+          DBL_STORE_PASSWORD: ${{ secrets.DBL_STORE_PASSWORD }}
+          DBL_KEY_ALIAS: ${{ secrets.DBL_KEY_ALIAS }}
+          DBL_KEY_PASSWORD: ${{ secrets.DBL_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 DBL_STORE_PASSWORD DBL_KEY_ALIAS DBL_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing signing secret $name"; exit 1; fi
+          done
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/launcher-release.jks"' EXIT
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/launcher-release.jks"
+          export DBL_STORE_FILE="$RUNNER_TEMP/launcher-release.jks"
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p signed-assets prior-release
+          apk="signed-assets/DriveBridge-Launcher-v0.2.1-beta.1.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk" > signed-assets/APK-SIGNATURE.txt
+          ! grep -qi 'CN=Android Debug' signed-assets/APK-SIGNATURE.txt
+          "$aapt" dump badging "$apk" > signed-assets/APK-METADATA.txt
+          grep -F "package: name='com.drivebridge.launcher' versionCode='3' versionName='0.2.1-beta.1'" signed-assets/APK-METADATA.txt
+          ! grep -q '^application-debuggable' signed-assets/APK-METADATA.txt
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.0.apk' --dir prior-release
+          "$signer" verify --print-certs prior-release/DriveBridge-Launcher-v0.2.0.apk > prior-release/signature.txt
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' prior-release/signature.txt | sort > prior-release/certs.txt
+          grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' signed-assets/APK-SIGNATURE.txt | sort > signed-assets/certs.tmp
+          test -s prior-release/certs.txt
+          cmp prior-release/certs.txt signed-assets/certs.tmp
+          rm signed-assets/certs.tmp
+          printf '%s\n' "$GITHUB_SHA" > signed-assets/SOURCE-COMMIT.txt
+          (cd signed-assets && sha256sum *.apk APK-*.txt SOURCE-COMMIT.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-beta.1-signed
+          path: signed-assets/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-beta.1-signed
+          path: signed-assets
+      - name: Publish signed prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd signed-assets && sha256sum -c SHA256SUMS.txt)
+          gh release create v0.2.1-beta.1 signed-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "DriveBridge Launcher 0.2.1 Beta 1" --notes "Signed test release under the original Master Plan 1.0. Includes DB-P09–DB-P11 reliability improvements. Previous source candidate 012ebda4 passed nine standalone Android 16 widget/viewport checks. This release runs unit tests and verifies the signing certificate against v0.2.0. Paired projection, vehicle/OEM and full phase acceptance remain outstanding. Not a stable release. No DriveBridge or shared SDK changes."
