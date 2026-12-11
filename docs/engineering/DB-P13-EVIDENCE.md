@@ -4,7 +4,7 @@ Date: 2026-12-11. Authority: Master Engineering Plan revision 1.0, sections 12�
 
 ## Pinned inputs
 
-- Current Launcher production candidate: `856cb1496e144744f6b67b5eb30f421fd4dd6ae0`.
+- Paired-tested Launcher revision: `856cb1496e144744f6b67b5eb30f421fd4dd6ae0`; newer production candidate `f768f949920fc9b273a431f887cb2c67ccce51e3` requires refreshed paired evidence.
 - Paired host: `014c5f01a7e1b565e5703685c82b0364508a1325` (previously verified, not latest host main).
 - Historical paired Launcher: `d86cc5e1e9b48afbb25cd9288fc3c16ef39f9401`.
 - Historical paired run: [47896934261](https://github.com/hp8crn9vmd-code/DriveBridge/actions/runs/47896934261), success.
@@ -54,7 +54,7 @@ The direct framework display-owner getter was unavailable on API 36; authenticat
 | B07 | 1000 input events and latency | Real parent touch on current pair; not 1000 events or latency |
 | B08 | Non-silent media + navigation | Not measured |
 | B09 | Calls/notifications | Not measured |
-| B10 | PSS/RSS, CPU/GPU, power | 40 controlled standalone startup/memory observations below; no projected workload or power/CPU/GPU baseline |
+| B10 | PSS/RSS, CPU/GPU, power | 40 original and 60 foreground-verified standalone observations below; no projected workload or power/CPU/GPU baseline |
 | B11 | Lock/unlock continuity | Not measured |
 | B12 | 50 disconnect/reconnect cycles | Current observed reconnect pass; not 50 cycles |
 | B13 | Two-hour soak | Not run |
@@ -81,11 +81,42 @@ The candidate exhibits higher median memory and launch time; slower tail samples
 
 Priority: diagnose retained-process memory regression. [Sticky cache capacity fix](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/214319e11268ce69ea23cd1628ca04e3571f7e56) is separately built and tested at unit level. QA-only `0e9cc047d52efa982db856e817f3f17f0a583084` checks actual Android LruCache and fallback icon worker pipeline with controlled trim calls, not system-wide pressure or measured memory savings.
 
+## B02/B10 — Foreground-verified memory attribution
+
+[Run 48801544555](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801544555) SUCCESS: 60 observations, ten per revision and state, on the same API 36 emulator. Exact revisions d86cc5e and 214319e. Verified top-resumed activity and focused window before and after settling. This run predates lazy settings and localized-resource fixes.
+
+| Median metric | Historical cold | 214319e cold | Historical background | 214319e background | Historical retained | 214319e retained |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PSS (KiB) | 103921 | 99529 | 53495 | 57141 | 52044.5 | 104785.5 |
+| RSS (KiB) | 258184 | 261366 | 155930 | 158806 | 153386 | 269022 |
+| Java Heap PSS (KiB) | 11564 | 12188 | 12444 | 12966 | 12846 | 13728 |
+| Native Heap PSS (KiB) | 13814 | 14966 | 12492 | 13618 | 10892 | 13844 |
+| Code PSS (KiB) | 31498 | 22498 | 8264 | 9346 | 8168 | 21604 |
+| System PSS (KiB) | 44631 | 47063.5 | 13417 | 13893 | 13907 | 47824 |
+| TotalTime (ms) | 772 | 788 | N/A | N/A | 64 | 79.5 |
+
+The retained-foreground memory regression persisted after controlling activity and focus. Cold memory improved in this run, but the comparison does not isolate the effect of the cache cap. Independent category medians are not additive.
+
+### Raw APK mappings and resource contexts
+
+Reparsed all 40 original meminfo files in [artifact 16529355815](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48797028982/artifacts/16529355815), from the earlier d86cc5e versus 856cb14 run:
+
+| Median | Historical cold | 856cb14 cold | Historical retained | 856cb14 retained |
+| --- | ---: | ---: | ---: | ---: |
+| .apk mmap PSS (KiB) | 56184 | 72919 | 2778 | 71902.5 |
+| AppContexts | 6 | 41 | 5 | 74 |
+| Java Heap PSS (KiB) | 10532 | 11148 | 11316 | 12206 |
+| Native Heap PSS (KiB) | 13762 | 14964 | 12498 | 13930 |
+
+The larger APK mappings and context counts implicate repeated foreign resource/context creation as a testable hypothesis. These older samples lack verified foreground focus; mmap PSS and App Summary categories overlap and must not be added together. This is not proof of a leak or causation.
+
+[Production fix f768f94](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/f768f949920fc9b273a431f887cb2c67ccce51e3) switches to the public PackageManager localized-resource overload, preserving label precedence, literal labels, and unsupported-operation fallback. [Build 48803599170](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48803599170) SUCCESS. [Isolated before/after run 48804096153](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48804096153) compares bfe3e42 and f768f94 (only AppCatalog production code changes); eight localization/catalog assertions passed as a workflow step, 60-sample memory stage still running at recording. No savings attributed until completed measurements.
+
 ## B16 — Cache pressure and hidden settings work
 
 - [48799087621](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799087621) SUCCESS, [evidence artifact](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799087621/artifacts/16530235173). QA 0e9cc04 tested production 214319e on API 36: nine assertions passed, including actual LruCache 160/40/0 admission, new requests under pressure, hidden-state rejection, recovery and shutdown. Synthetic missing-component fallback icons and controlled callbacks, not an OS-wide memory pressure test or RAM savings measurement.
 - [14eef8b](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/14eef8b9e639fe7c7a9e83bc0bef75b08e69659a) eliminates eager projected SettingsPanel creation and hidden catalog-triggered settings rebuilds; [build 48800173481](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48800173481) SUCCESS. [Targeted lifecycle/control QA 48801665136](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801665136) SUCCESS: eight actual lifecycle and clock control assertions, including persisted preference and reopened refresh. [Evidence artifact](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801665136/artifacts/16529293988). No measured savings attributed to this change.
-- Memory attribution attempt [48799630883](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799630883) failed before sampling on invalid UI XML. Rerun [48800423564](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48800423564) failed before sampling because ImmersiveModeConfirmation owned window focus despite Launcher being top resumed. Neither run supplies new measurements. [48801544555](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801544555) retries exact education dismissal and verifies foreground/focus before and after settling. It measures 214319e, not the later lazy settings fix.
+- Memory attribution attempt [48799630883](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48799630883) failed before sampling on invalid UI XML. Rerun [48800423564](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48800423564) failed before sampling because ImmersiveModeConfirmation owned window focus despite Launcher being top resumed. Neither run supplies new measurements. [48801544555](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48801544555) retries exact education dismissal and verifies foreground/focus before and after settling. SUCCESS with 60 observations as recorded above. It measures 214319e, not the later lazy settings or localized-resource fixes.
 - Keep performance investigation gated on equivalent visible UI and process state. Do not reduce features or bypass runtime gates to improve measured memory. No additional optimization is justified by the failed attribution runs.
 
 ## Competitive interpretation
