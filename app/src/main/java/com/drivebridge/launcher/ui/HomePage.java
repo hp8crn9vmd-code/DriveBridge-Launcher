@@ -11,11 +11,12 @@ import android.widget.TextView;
 import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
-import com.drivebridge.launcher.core.DashboardGeometry;
+import com.drivebridge.launcher.core.FavoriteGridPlan;
 import com.drivebridge.launcher.core.WidgetLayout;
 import android.view.View;
 import android.view.ViewGroup;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -31,6 +32,7 @@ public final class HomePage extends ScrollView {
     private final IconCache icons;
     private final Consumer<AppEntry> open;
     private List<AppEntry> shown = List.of();
+    private FavoriteGridPlan renderedGrid;
 
     public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open) {
         super(context);
@@ -110,7 +112,7 @@ public final class HomePage extends ScrollView {
     }
 
     public void setFavorites(List<AppEntry> apps) {
-        shown = apps;
+        shown = List.copyOf(apps);
         Ui.visible(favoritesEmpty, apps.isEmpty());
         rebuildGrid(favoritesCard.getWidth());
     }
@@ -152,13 +154,16 @@ public final class HomePage extends ScrollView {
     }
 
     private void rebuildGrid(int width) {
-        grid.removeAllViews();
-        if (shown.isEmpty() || width <= 0) return;
         int inner = width - favoritesCard.getPaddingLeft() - favoritesCard.getPaddingRight();
-        if(inner<=0)return;
-        int columns = DashboardGeometry.columns(inner, Ui.dp(getContext(), 112), 6);
-        grid.setColumnCount(columns);
-        int cell = inner / columns;
+        List<FavoriteGridPlan.Entry> entries = new ArrayList<>(shown.size());
+        for (AppEntry app : shown) entries.add(new FavoriteGridPlan.Entry(app.key, app.label));
+        FavoriteGridPlan next = FavoriteGridPlan.measure(inner, Ui.dp(getContext(), 112), entries);
+        if (next.equals(renderedGrid)) return;
+        grid.removeAllViews();
+        renderedGrid = next;
+        if (next.entries().isEmpty()) return;
+        grid.setColumnCount(next.columns());
+        int cell = next.cellWidth();
         for (AppEntry app : shown) {
             AppTile tile = new AppTile(getContext(), icons, app, 56);
             tile.setOnClickListener(v -> open.accept(app));
