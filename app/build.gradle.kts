@@ -19,8 +19,9 @@ android {
         applicationId = "com.drivebridge.launcher"
         minSdk = 33
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = if (providers.gradleProperty("qaCandidate").isPresent) 3 else 2
+        versionName = if (providers.gradleProperty("qaCandidate").isPresent) "0.2.1" else "0.2.0"
+        testInstrumentationRunner = "com.drivebridge.launcher.qa.UpdateProbe"
     }
 
     signingConfigs {
@@ -49,6 +50,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testBuildType = "release"
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
