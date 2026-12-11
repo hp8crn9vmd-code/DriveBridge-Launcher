@@ -1,0 +1,82 @@
+name: DB-P13 isolated label-cache correctness and memory comparison
+on:
+  push:
+    branches: [qa/db-p13-label-cache-memory]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 02c0cfe18e7038d55689e754229fbe703edcd3be
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fbeb1fd25eb4eb1c95762bbc5e6aa6411276476d
+          path: current
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Record identities and install SDK 37
+        run: |
+          mkdir -p benchmark-evidence
+          git -C baseline rev-parse HEAD | tee benchmark-evidence/baseline-sha.txt
+          git -C current rev-parse HEAD | tee benchmark-evidence/current-sha.txt
+          test "$(cat benchmark-evidence/baseline-sha.txt)" = "02c0cfe18e7038d55689e754229fbe703edcd3be"
+          test "$(cat benchmark-evidence/current-sha.txt)" = "fbeb1fd25eb4eb1c95762bbc5e6aa6411276476d"
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --list > benchmark-evidence/sdk-packages.txt 2>&1
+          PLAT=$(grep -o 'platforms;android-37[0-9A-Za-z.-]*' benchmark-evidence/sdk-packages.txt | sort -uV | head -1)
+          "$SDKM" --install "${PLAT:?No SDK 37 platform available}"
+      - name: Build both exact source revisions
+        run: |
+          (cd baseline && ./gradlew --no-daemon :app:assembleDebug)
+          (cd current && ./gradlew --no-daemon :app:assembleDebug)
+          sha256sum baseline/app/build/outputs/apk/debug/app-debug.apk current/app/build/outputs/apk/debug/app-debug.apk > benchmark-evidence/apk-sha256.txt
+          python3 -m py_compile tools/qa/memory-attribution.py
+      - name: Enable emulator acceleration
+        run: |
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Build localized QA fixture and test probe
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify localized catalog on fresh emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -wipe-data
+          script: bash tools/qa/localized-catalog.sh
+      - name: Run balanced same-emulator comparison
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -wipe-data
+          script: python3 tools/qa/memory-attribution.py
+      - name: Save raw evidence and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-p13-label-cache-memory-evidence
+          path: benchmark-evidence/
+          if-no-files-found: error
