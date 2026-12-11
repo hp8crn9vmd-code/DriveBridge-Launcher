@@ -17,7 +17,8 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
-        android:supportsRtl="true"
+        android:supportsRtl="false"
+        android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.DriveBridge">
 
         <!-- Head unit entry. HeadSwap Desktop lists it under Profile and opens it on the

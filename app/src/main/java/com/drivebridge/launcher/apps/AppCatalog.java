@@ -6,12 +6,16 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
+import com.drivebridge.launcher.ui.EnglishUi;
 import android.text.TextUtils;
 
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -30,6 +34,7 @@ public final class AppCatalog {
         List<ResolveInfo> matches = pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0));
         List<AppEntry> entries = new ArrayList<>(matches.size());
         Set<String> seen = new HashSet<>();
+        Map<String, Resources> englishResources = new HashMap<>();
         for (ResolveInfo match : matches) {
             ActivityInfo info = match.activityInfo;
             if (info == null || !info.exported || !info.enabled || info.applicationInfo == null ||
@@ -37,13 +42,44 @@ public final class AppCatalog {
                     info.packageName.equals(context.getPackageName()) || EXCLUDED.contains(info.packageName)) continue;
             ComponentName component = new ComponentName(info.packageName, info.name);
             if (!seen.add(component.flattenToString())) continue;
-            CharSequence label = match.loadLabel(pm);
+            CharSequence label = englishLabel(context, pm, match, englishResources);
             entries.add(new AppEntry(component, label == null ? info.packageName : label.toString()));
         }
-        Collator collator = Collator.getInstance(Locale.getDefault());
+        Collator collator = Collator.getInstance(Locale.ENGLISH);
         collator.setStrength(Collator.PRIMARY);
         Collections.sort(entries, (a, b) -> collator.compare(a.label, b.label));
         return entries;
+    }
+
+    /** Prefer the app author's English label resource; preserve literal and unavailable labels. */
+    private static CharSequence englishLabel(Context context, PackageManager pm, ResolveInfo match,
+                                            Map<String, Resources> resources) {
+        ActivityInfo info = match.activityInfo;
+        if (match.nonLocalizedLabel != null) return match.nonLocalizedLabel;
+        CharSequence label = englishText(context, resources,
+                match.resolvePackageName != null ? match.resolvePackageName : info.packageName, match.labelRes);
+        if (!TextUtils.isEmpty(label)) return label;
+        if (info.nonLocalizedLabel != null) return info.nonLocalizedLabel;
+        label = englishText(context, resources, info.packageName, info.labelRes);
+        if (!TextUtils.isEmpty(label)) return label;
+        if (info.applicationInfo.nonLocalizedLabel != null) return info.applicationInfo.nonLocalizedLabel;
+        label = englishText(context, resources, info.packageName, info.applicationInfo.labelRes);
+        return !TextUtils.isEmpty(label) ? label : match.loadLabel(pm);
+    }
+
+    private static CharSequence englishText(Context context, Map<String, Resources> cache,
+                                           String packageName, int id) {
+        if (id == 0 || packageName == null) return null;
+        try {
+            Resources resources = cache.get(packageName);
+            if (resources == null) {
+                resources = EnglishUi.wrap(context.createPackageContext(packageName, 0)).getResources();
+                cache.put(packageName, resources);
+            }
+            return resources.getText(id);
+        } catch (PackageManager.NameNotFoundException | Resources.NotFoundException | SecurityException unavailable) {
+            return null;
+        }
     }
 
     public static Set<String> keys(List<AppEntry> entries) {

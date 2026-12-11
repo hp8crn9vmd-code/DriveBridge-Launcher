@@ -2,6 +2,7 @@ package com.drivebridge.launcher;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -33,6 +34,10 @@ public final class PhoneSettingsActivity extends Activity {
     private SettingsPanel panel;
     private List<AppEntry> apps = new ArrayList<>();
     private Consumer<Boolean> pendingLocation;
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(com.drivebridge.launcher.ui.EnglishUi.wrap(base));
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);

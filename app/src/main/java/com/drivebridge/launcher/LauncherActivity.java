@@ -118,6 +118,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     // ---------------------------------------------------------------- lifecycle
 
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(com.drivebridge.launcher.ui.EnglishUi.wrap(base));
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setDecorFitsSystemWindows(false);
