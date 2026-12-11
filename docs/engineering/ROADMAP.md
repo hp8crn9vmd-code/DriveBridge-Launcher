@@ -22,3 +22,7 @@ Active joint program DB-P01–DB-P14. The [canonical master plan](https://github
 Read [Governance](GOVERNANCE.md), [canonical evidence ledger](https://github.com/hp8crn9vmd-code/DriveBridge/blob/main/docs/engineering/EVIDENCE.md), and the issue for the next task. This table is a dated snapshot; issues hold live status. DB-P01 is DONE (EV-169); no other phase is accepted. DB-P03 is in progress on the host, and the Launcher has no DB-P03 code change.
 
 Launcher owns the user experience, dock, workspace, widgets, profiles and editor. Host and Launcher share exact versioned SDK and paired verification. Do not duplicate host resource/transport logic.
+
+## Launcher competitive improvement workstream
+
+[Owner-approved Launcher v0.3.0 competitive plan](LAUNCHER_COMPETITIVE_PLAN.md) — ordered implementation under DB-P01–DB-P14. OBD deferred. No competitive superiority claim or phase closure.

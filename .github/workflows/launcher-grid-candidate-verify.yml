@@ -1,0 +1,111 @@
+name: DB-P14 signed Launcher 0.2.2 grid candidate verification only
+on:
+  push:
+    branches: [release-candidate/0.2.2-grid]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-0.2.2-grid-verify-only
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify unit tests and debug build
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: Build signed release and verify upgrade identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DBL_KEYSTORE_BASE64 }}
+          DBL_STORE_PASSWORD: ${{ secrets.DBL_STORE_PASSWORD }}
+          DBL_KEY_ALIAS: ${{ secrets.DBL_KEY_ALIAS }}
+          DBL_KEY_PASSWORD: ${{ secrets.DBL_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 DBL_STORE_PASSWORD DBL_KEY_ALIAS DBL_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Missing signing secret $name"; exit 1; fi
+          done
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/launcher-release.jks"' EXIT
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/launcher-release.jks"
+          export DBL_STORE_FILE="$RUNNER_TEMP/launcher-release.jks"
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p signed-assets prior-release
+          apk="signed-assets/DriveBridge-Launcher-v0.2.2.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk" > signed-assets/APK-SIGNATURE.txt
+          if grep -qi 'CN=Android Debug' signed-assets/APK-SIGNATURE.txt; then echo "::error::Debug certificate"; exit 1; fi
+          "$aapt" dump badging "$apk" > signed-assets/APK-METADATA.txt
+          grep -F "package: name='com.drivebridge.launcher' versionCode='5' versionName='0.2.2'" signed-assets/APK-METADATA.txt
+          if grep -q '^application-debuggable' signed-assets/APK-METADATA.txt; then echo "::error::Debuggable release"; exit 1; fi
+          mkdir -p candidate published
+          cp "$apk" candidate/
+          gh release download v0.2.1 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.1.apk' --dir published
+          echo "b20858a0eaaf67ed192c95514caee897a689ff26cbd0a6c9a29e5b1fa6bcd436  published/DriveBridge-Launcher-v0.2.1.apk" | sha256sum -c -
+          "$signer" verify --verbose --print-certs published/DriveBridge-Launcher-v0.2.1.apk > prior-release/signature.txt
+          echo "Compare verified signer certificate digests"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def certificates(path):
+              report = Path(path).read_text()
+              print(path, report, sep="\n")
+              lines = [line for line in report.splitlines() if re.match(r'^\s*(?:V[1-4](?:\.1)?\s+)?Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
+              digests = []
+              for line in lines:
+                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$', line, re.I)
+                  if not match:
+                      raise SystemExit("Malformed signer certificate SHA-256 digest: " + line)
+                  digests.append(match.group(1).lower())
+              if not digests:
+                  raise SystemExit("No verified signer SHA-256 digest found in " + path)
+              return sorted(digests)
+          old = certificates("prior-release/signature.txt")
+          new = certificates("signed-assets/APK-SIGNATURE.txt")
+          if old != new or set(new) != {"75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9"}:
+              raise SystemExit("Signer certificate mismatch; refusing publication")
+          print("VERIFIED: identical published and candidate signer certificates")
+          PY
+          printf '%s\n' "$GITHUB_SHA" > signed-assets/SOURCE-COMMIT.txt
+          printf '%s\n' 'f9c068e03ffbcf5e11b26b739357136c77e66176' > signed-assets/CONSOLIDATED-BASE-COMMIT.txt
+          printf '%s\n' 'VERIFICATION ONLY: v0.2.2 icon and upgrade candidate, not published; physical USB/OEM and endurance validation remain open.' > signed-assets/RELEASE-STATUS.txt
+          (cd signed-assets && sha256sum *.apk APK-*.txt SOURCE-COMMIT.txt CONSOLIDATED-BASE-COMMIT.txt RELEASE-STATUS.txt > SHA256SUMS.txt)
+      - name: Enable emulator acceleration
+        run: |
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Verify signed upgrade retains clock and widget arrangement
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -wipe-data
+          script: python3 tools/qa/grid-signed-clock.py && python3 tools/qa/grid-signed-widgets.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: db-p14-v0.2.2-upgrade-evidence
+          path: upgrade-evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.2-signed
+          path: signed-assets/
+          if-no-files-found: error
