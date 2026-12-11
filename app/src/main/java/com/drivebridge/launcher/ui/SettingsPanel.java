@@ -105,6 +105,18 @@ public final class SettingsPanel extends ScrollView {
         }));
         content.addView(navRow);
 
+        section(R.string.settings_voice_app);
+        var voiceComponent = prefs.voiceApp();
+        AppEntry voice = AppCatalog.find(apps.get(), voiceComponent == null ? null : voiceComponent.flattenToString());
+        LinearLayout voiceRow = row(voice, voice == null ? context.getString(R.string.settings_none) : voice.label);
+        voiceRow.setOnClickListener(v -> pick(R.string.settings_pick_voice, true, choice -> {
+            prefs.setVoiceApp(choice == null ? null : choice.component);
+            rebuild();
+        }));
+        content.addView(voiceRow);
+        TextView voiceHint = Ui.text(context,context.getString(R.string.settings_voice_hint),13,false,R.color.text_muted);
+        content.addView(voiceHint);
+
         section(R.string.settings_favorites);
         TextView hint = Ui.text(context, context.getString(R.string.settings_favorites_hint, Favorites.MAX), 14, false, R.color.text_muted);
         hint.setMaxLines(3);

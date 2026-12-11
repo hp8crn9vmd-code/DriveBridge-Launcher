@@ -296,7 +296,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand);
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() {
@@ -613,6 +613,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         home.setFavorites(list);
         ComponentName nav = prefs.navigationApp();
         home.setNavigation(nav == null ? null : catalog.find(nav.flattenToString()));
+        ComponentName voice = prefs.voiceApp();
+        home.setVoiceApp(voice == null ? null : catalog.find(voice.flattenToString()));
     }
 
     private void updateClock() {
@@ -672,6 +674,17 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         settings.rebuild();
         showPage(Page.SETTINGS);
         layoutChanged();
+    }
+
+    private void openVoiceApp() {
+        ComponentName selected = prefs.voiceApp();
+        AppEntry entry = selected == null ? null : catalog.find(selected.flattenToString());
+        if (entry == null) {
+            settings();
+            return;
+        }
+        // Ordinary app launch through the public host API, not microphone or private assistant control.
+        open(entry);
     }
 
     @Override public void map() {
@@ -1406,6 +1419,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 break;
             }
             case "navigation_app":
+            case "voice_app":
                 refreshFavorites();
                 break;
             case "weather":

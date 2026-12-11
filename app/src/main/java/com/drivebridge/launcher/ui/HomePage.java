@@ -25,6 +25,9 @@ public final class HomePage extends ScrollView {
     private final LinearLayout content, navigation, widgets, favoritesCard, clockCard, weatherCard;
     private final TextView clock, date, weather;
     private final MusicWidget music;
+    private final LinearLayout voiceCard;
+    private final TextView voiceLabel;
+    private final ImageView voiceIcon;
     private final com.drivebridge.launcher.settings.Prefs prefs;
     private WidgetLayout layout;
     private final ImageView navigationIcon;
@@ -36,7 +39,7 @@ public final class HomePage extends ScrollView {
     private FavoriteGridPlan renderedGrid;
     private WidgetLayout.RenderPlan renderedWidgets;
 
-    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand) {
+    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice) {
         super(context);
         this.icons = icons;
         this.open = open;
@@ -87,6 +90,22 @@ public final class HomePage extends ScrollView {
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
         weather=Ui.text(context,context.getString(R.string.widget_weather_unavailable),16,false,R.color.text_muted);weatherCard.addView(weather);
         music = new MusicWidget(context, mediaCommand);
+        voiceCard=card(context);
+        voiceCard.setBackground(Ui.glassPressable(context,18));
+        voiceCard.setOnClickListener(v -> onVoice.run());
+        voiceCard.setFocusable(true);
+        voiceCard.addView(Ui.text(context,context.getString(R.string.widget_voice),14,true,R.color.accent));
+        LinearLayout voiceRow=new LinearLayout(context);
+        voiceRow.setGravity(Gravity.CENTER_VERTICAL);
+        voiceIcon=new ImageView(context);
+        int voiceSize=Ui.dp(context,40);
+        voiceRow.addView(voiceIcon,new LinearLayout.LayoutParams(voiceSize,voiceSize));
+        voiceLabel=Ui.text(context,context.getString(R.string.widget_voice_unset),16,false,R.color.text);
+        voiceLabel.setMaxLines(3);
+        voiceLabel.setPadding(Ui.dp(context,12),0,0,0);
+        voiceRow.addView(voiceLabel,new LinearLayout.LayoutParams(0,-2,1));
+        voiceCard.addView(voiceRow,new LinearLayout.LayoutParams(-1,-2));
+        setVoiceApp(null);
         favoritesCard=card(context);
 
         TextView favoritesTitle = Ui.text(context, context.getString(R.string.home_favorites), 12, true, R.color.text_muted);
@@ -112,6 +131,19 @@ public final class HomePage extends ScrollView {
             navigationIcon.setImageTintList(null);
             icons.into(navigationIcon, app.component);
             navigationLabel.setText(getContext().getString(R.string.home_open_map, app.label));
+        }
+    }
+
+    public void setVoiceApp(AppEntry app) {
+        if (app == null) {
+            voiceIcon.setTag(null);
+            voiceIcon.setImageResource(R.drawable.ic_apps);
+            voiceIcon.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.color(getContext(), R.color.text_muted)));
+            voiceLabel.setText(R.string.widget_voice_unset);
+        } else {
+            voiceIcon.setImageTintList(null);
+            icons.into(voiceIcon,app.component);
+            voiceLabel.setText(getContext().getString(R.string.widget_voice_open,app.label));
         }
     }
 
@@ -142,7 +174,7 @@ public final class HomePage extends ScrollView {
         int dp=(int)(inner/getResources().getDisplayMetrics().density);
         WidgetLayout.RenderPlan plan=layout.renderPlan(dp);
         if(plan.equals(renderedWidgets))return;
-        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music}){
+        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music,voiceCard}){
             if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
         }
         widgets.removeAllViews();
@@ -156,7 +188,7 @@ public final class HomePage extends ScrollView {
                 LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=Ui.dp(getContext(),8);
                 widgets.addView(row,rp);lastRow=cell.row();used=0;
             }
-            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;};
+            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;case VOICE->voiceCard;};
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
             row.addView(view,p);used+=cell.span();
         }

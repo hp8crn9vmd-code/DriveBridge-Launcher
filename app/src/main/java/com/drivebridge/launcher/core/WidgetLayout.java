@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Versioned, bounded home-widget preferences. A draft never mutates the saved layout. */
 public final class WidgetLayout {
-    public enum Kind { CLOCK, NAVIGATION, FAVORITES, WEATHER, MUSIC }
+    public enum Kind { CLOCK, NAVIGATION, FAVORITES, WEATHER, MUSIC, VOICE }
     public record Widget(Kind kind, boolean visible, boolean wide) {}
     public record Cell(Kind kind,int row,int column,int span) {}
     public record RenderPlan(int columns, List<Cell> cells) {
@@ -18,7 +18,7 @@ public final class WidgetLayout {
     public static WidgetLayout defaults() {
         return new WidgetLayout(List.of(new Widget(Kind.CLOCK,true,false),
             new Widget(Kind.NAVIGATION,true,false),new Widget(Kind.FAVORITES,true,true),
-            new Widget(Kind.WEATHER,false,false),new Widget(Kind.MUSIC,false,true)));
+            new Widget(Kind.WEATHER,false,false),new Widget(Kind.MUSIC,false,true),new Widget(Kind.VOICE,false,false)));
     }
     public List<Widget> widgets(){return widgets;}
     public WidgetLayout change(Kind kind,boolean visible,boolean wide){
@@ -70,15 +70,15 @@ public final class WidgetLayout {
         return List.copyOf(result);
     }
     public String encode(){
-        StringBuilder b=new StringBuilder("v2");
+        StringBuilder b=new StringBuilder("v3");
         for(Widget w:widgets)b.append(';').append(w.kind().name()).append(',').append(w.visible()?1:0).append(',').append(w.wide()?1:0);
         return b.toString();
     }
     public static WidgetLayout decode(String raw){
         if(raw==null||raw.length()>512)return defaults();
         String[] parts=raw.split(";",-1);
-        boolean legacy=parts[0].equals("v1");
-        if(legacy ? parts.length!=5 : (!parts[0].equals("v2")||parts.length!=Kind.values().length+1))return defaults();
+        int expected=switch(parts[0]){case "v1"->4;case "v2"->5;case "v3"->6;default->0;};
+        if(expected==0||parts.length!=expected+1)return defaults();
         List<Widget> items=new ArrayList<>();
         EnumSet<Kind> seen=EnumSet.noneOf(Kind.class);
         try{
@@ -86,11 +86,12 @@ public final class WidgetLayout {
                 String[] fields=parts[i].split(",",-1);
                 if(fields.length!=3||!flag(fields[1])||!flag(fields[2]))return defaults();
                 Kind kind=Kind.valueOf(fields[0]);
-                if((legacy && kind==Kind.MUSIC)||!seen.add(kind))return defaults();
+                if(kind.ordinal()>=expected||!seen.add(kind))return defaults();
                 items.add(new Widget(kind,fields[1].equals("1"),fields[2].equals("1")));
             }
         }catch(IllegalArgumentException invalid){return defaults();}
-        if(legacy)items.add(new Widget(Kind.MUSIC,false,true));
+        if(expected==4)items.add(new Widget(Kind.MUSIC,false,true));
+        if(expected<=5)items.add(new Widget(Kind.VOICE,false,false));
         return items.stream().anyMatch(Widget::visible)?new WidgetLayout(items):defaults();
     }
     private static boolean flag(String s){return s.equals("0")||s.equals("1");}
