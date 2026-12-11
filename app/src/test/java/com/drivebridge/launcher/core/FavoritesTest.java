@@ -71,4 +71,18 @@ public class FavoritesTest {
         assertEquals(List.of("b/B"), f.items());
         assertFalse(f.retainInstalled(Set.of("b/B")));
     }
+    @Test public void membershipSnapshotIsIndependentOfLaterEdits() {
+        Favorites f = Favorites.decode("a/A\nb/B");
+        Set<String> before = f.membershipSnapshot();
+        assertTrue(f.remove("a/A"));
+        assertTrue(f.add("c/C"));
+        assertEquals(Set.of("a/A", "b/B"), before);
+        assertEquals(Set.of("b/B", "c/C"), f.membershipSnapshot());
+        try {
+            before.add("d/D");
+            fail("Membership snapshot must be immutable");
+        } catch (UnsupportedOperationException expected) {
+            assertFalse(f.contains("d/D"));
+        }
+    }
 }

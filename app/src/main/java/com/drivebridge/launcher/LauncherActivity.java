@@ -554,15 +554,22 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         appsLoaded = true;
         Favorites favorites = prefs.favorites();
         if (favorites.retainInstalled(AppCatalog.keys(loaded))) prefs.setFavorites(favorites);
-        drawer.setApps(loaded, app -> prefs.favorites().contains(app.key));
-        refreshFavorites();
+        refreshFavorites(favorites);
+        refreshDrawerFavorites(favorites);
         settings.rebuild();
         maybeAutoLaunch();
     }
 
-    private void refreshFavorites() {
+    private void refreshDrawerFavorites(Favorites favorites) {
+        var membership = favorites.membershipSnapshot();
+        drawer.setApps(apps, app -> membership.contains(app.key));
+    }
+
+    private void refreshFavorites() { refreshFavorites(prefs.favorites()); }
+
+    private void refreshFavorites(Favorites favorites) {
         List<AppEntry> list = new ArrayList<>();
-        for (String key : prefs.favorites().items()) {
+        for (String key : favorites.items()) {
             AppEntry app = AppCatalog.find(apps, key);
             if (app != null) list.add(app);
         }
@@ -1304,10 +1311,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case "clock_24h":
                 updateClock();
                 break;
-            case "favorites":
-                refreshFavorites();
-                drawer.setApps(apps, app -> prefs.favorites().contains(app.key));
+            case "favorites": {
+                Favorites favorites = prefs.favorites();
+                refreshFavorites(favorites);
+                refreshDrawerFavorites(favorites);
                 break;
+            }
             case "navigation_app":
                 refreshFavorites();
                 break;

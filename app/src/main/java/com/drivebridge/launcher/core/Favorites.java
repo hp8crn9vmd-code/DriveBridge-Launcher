@@ -30,6 +30,8 @@ public final class Favorites {
     }
 
     public List<String> items() { return Collections.unmodifiableList(items); }
+    /** Immutable membership snapshot for repeated UI binding without decoding preferences. */
+    public java.util.Set<String> membershipSnapshot() { return java.util.Set.copyOf(items); }
     public int size() { return items.size(); }
     public boolean isFull() { return items.size() >= MAX; }
     public boolean contains(String component) { return items.contains(component); }
