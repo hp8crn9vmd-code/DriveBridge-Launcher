@@ -24,13 +24,13 @@ public class WidgetDropTest {
         for(var source:WidgetLayout.Kind.values())
             for(var target:WidgetLayout.Kind.values())
                 for(boolean after:new boolean[]{false,true}){
-                    var original=WidgetLayout.defaults().change(WEATHER,true,true).change(NAVIGATION,false,false);
+                    var original=WidgetLayout.defaults().change(WEATHER,true,true).change(NAVIGATION,false,false).change(MUSIC,true,false).change(VOICE,true,true).change(CONNECTION,true,false).change(PHONE,true,true);
                     var draft=original.drop(source,target,after);
                     assertEquals(new java.util.HashSet<>(original.widgets()),new java.util.HashSet<>(draft.widgets()));
-                    assertEquals(4,draft.widgets().size());
+                    assertEquals(WidgetLayout.Kind.values().length,draft.widgets().size());
                     if(source!=target){
                         int a=-1,b=-1;
-                        for(int i=0;i<4;i++){
+                        for(int i=0;i<draft.widgets().size();i++){
                             if(draft.widgets().get(i).kind()==source)a=i;
                             if(draft.widgets().get(i).kind()==target)b=i;
                         }
@@ -39,6 +39,6 @@ public class WidgetDropTest {
                     assertEquals(draft.widgets(),WidgetLayout.decode(draft.encode()).widgets());
                     cases++;
                 }
-        assertEquals(32,cases);
+        assertEquals(128,cases);
     }
 }

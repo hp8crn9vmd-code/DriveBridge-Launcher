@@ -30,6 +30,8 @@ public final class Favorites {
     }
 
     public List<String> items() { return Collections.unmodifiableList(items); }
+    /** Immutable membership snapshot for repeated UI binding without decoding preferences. */
+    public java.util.Set<String> membershipSnapshot() { return java.util.Set.copyOf(items); }
     public int size() { return items.size(); }
     public boolean isFull() { return items.size() >= MAX; }
     public boolean contains(String component) { return items.contains(component); }
@@ -47,7 +49,7 @@ public final class Favorites {
     public boolean move(String component, int delta) {
         int from = items.indexOf(component);
         if (from < 0 || delta == 0) return false;
-        int to = Math.max(0, Math.min(items.size() - 1, from + delta));
+        int to = (int) Math.max(0L, Math.min(items.size() - 1L, (long) from + delta));
         if (to == from) return false;
         items.add(to, items.remove(from));
         return true;
@@ -65,7 +67,7 @@ public final class Favorites {
         if (slash <= 0 || slash != value.lastIndexOf('/') || slash == value.length() - 1) return false;
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
-            if (Character.isWhitespace(c) || c == SEPARATOR) return false;
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) return false;
         }
         return true;
     }

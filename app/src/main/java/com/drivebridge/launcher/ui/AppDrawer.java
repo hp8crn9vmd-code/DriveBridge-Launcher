@@ -20,6 +20,7 @@ import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AppSearch;
+import com.drivebridge.launcher.core.CatalogResizeGate;
 import com.drivebridge.launcher.core.DashboardGeometry;
 
 import java.util.ArrayList;
@@ -33,12 +34,15 @@ public final class AppDrawer extends LinearLayout {
     private final LinearLayout resizeControls;
     private final android.widget.SeekBar ratioSlider;
     private final TextView ratioLabel;
+    private final CatalogResizeGate resizeGate = new CatalogResizeGate();
     private java.util.function.IntConsumer resizeCommit = ignored -> {};
     private final GridView grid;
     private final TextView empty;
     private final IconCache icons;
     private final Adapter adapter = new Adapter();
     private List<AppEntry> all = List.of();
+    private record IndexedApp(AppEntry app, String text) {}
+    private List<IndexedApp> searchIndex = List.of();
     private Predicate<AppEntry> isFavorite = app -> false;
 
     public AppDrawer(Context context, IconCache icons, Consumer<AppEntry> open, Consumer<AppEntry> toggleFavorite) {
@@ -48,13 +52,13 @@ public final class AppDrawer extends LinearLayout {
         // The drawer itself owns initial focus. The editor is entered only by a deliberate tap.
         setFocusableInTouchMode(true);
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
-        setBackgroundColor(Ui.color(context, R.color.bg));
+        setBackground(Ui.workspaceBackdrop(context));
         int pad = Ui.dp(context, 16);
         setPadding(pad, pad, pad, 0);
 
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(Ui.rounded(Ui.color(context, R.color.surface_high), Ui.dp(context, 24)));
+        bar.setBackground(Ui.glass(context,24));
         bar.setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 8), 0);
         ImageView glass = new ImageView(context);
         glass.setImageResource(R.drawable.ic_search);
@@ -70,12 +74,23 @@ public final class AppDrawer extends LinearLayout {
         resizeControls.addView(ratioSlider,new LayoutParams(-1,Ui.dp(context,48)));
         addView(resizeControls,new LayoutParams(-1,-2));
         Ui.visible(resizeControls,false);
+        ratioSlider.setOnTouchListener((view,event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_CANCEL ||
+                    action == android.view.MotionEvent.ACTION_POINTER_DOWN)
+                cancelCatalogResize();
+            return false;
+        });
         ratioSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){
                 ratioLabel.setText(context.getString(R.string.catalog_ratio_value,(progress+250)/10.0));
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar b){}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar b){resizeCommit.accept(b.getProgress()+250);}
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b){resizeGate.start();}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b){
+                int next = resizeGate.finish(b.getProgress() + 250);
+                if (next >= 0) resizeCommit.accept(next);
+                else b.setProgress(resizeGate.baseline() - 250);
+            }
         });
         search = new EditText(context);
         search.setHint(R.string.apps_search_hint);
@@ -135,13 +150,25 @@ public final class AppDrawer extends LinearLayout {
 
     public void setCatalogResize(boolean active, boolean enabled, int ratio, java.util.function.IntConsumer commit) {
         resizeCommit=commit;
-        ratioSlider.setProgress(Math.max(0,Math.min(500,ratio-250)));
-        ratioSlider.setEnabled(enabled);
+        resizeGate.configure(active && enabled, ratio);
+        ratioSlider.setProgress(resizeGate.baseline() - 250);
+        ratioSlider.setEnabled(active && enabled);
         Ui.visible(resizeControls,active);
     }
 
+    public void cancelCatalogResize() {
+        resizeGate.cancel();
+        ratioSlider.setProgress(resizeGate.baseline() - 250);
+    }
+
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
-        all = apps;
+        if (!all.equals(apps)) {
+            all = List.copyOf(apps);
+            List<IndexedApp> indexed = new ArrayList<>(all.size());
+            for (AppEntry app : all)
+                indexed.add(new IndexedApp(app, AppSearch.index(app.label, app.component.getPackageName())));
+            searchIndex = List.copyOf(indexed);
+        }
         isFavorite = favorite;
         filter();
     }
@@ -164,10 +191,10 @@ public final class AppDrawer extends LinearLayout {
     }
 
     private void filter() {
-        String query = search.getText().toString();
+        AppSearch.Query query = AppSearch.compile(search.getText().toString());
         List<AppEntry> matches = new ArrayList<>();
-        for (AppEntry app : all)
-            if (AppSearch.matches(app.label, app.component.getPackageName(), query)) matches.add(app);
+        for (IndexedApp entry : searchIndex)
+            if (query.matchesIndexed(entry.text())) matches.add(entry.app());
         adapter.items = matches;
         adapter.notifyDataSetChanged();
         Ui.visible(empty, matches.isEmpty() && !all.isEmpty());
@@ -187,7 +214,7 @@ public final class AppDrawer extends LinearLayout {
 
         @Override public View getView(int position, View convertView, ViewGroup parent) {
             AppEntry app = getItem(position);
-            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 52);
+            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 44);
             if (tile.entry != app) tile.bind(app);
             tile.label.setTextColor(Ui.color(getContext(), isFavorite.test(app) ? R.color.accent : R.color.text));
             return tile;

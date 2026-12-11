@@ -14,6 +14,7 @@ import android.widget.TextView;
 import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
+import com.drivebridge.launcher.core.DockPresentation;
 
 import java.util.List;
 
@@ -54,7 +55,7 @@ public final class DockBar extends LinearLayout {
         this.actions = actions;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setBackground(Ui.glass(context, 16));
+        setBackground(Ui.dockGlass(context, false));
         int pad = Ui.dp(context, 4);
         setPadding(pad, 0, pad, 0);
 
@@ -79,7 +80,9 @@ public final class DockBar extends LinearLayout {
         Ui.visible(split, false);
         more = add(R.drawable.ic_more, R.string.dock_more, this::openMenu);
 
-        clock = Ui.text(context, "", 16, false, R.color.text);
+        clock = Ui.text(context, "", 14, false, R.color.text_muted);
+        clock.setTypeface(android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL));
+        clock.setFontFeatureSettings("tnum");
         clock.setSingleLine();
         clock.setPadding(Ui.dp(context, 6), 0, Ui.dp(context, 6), 0);
         addView(clock, new LayoutParams(-2, -2));
@@ -116,8 +119,10 @@ public final class DockBar extends LinearLayout {
 
     private ImageButton add(int icon, int label, OnClickListener click) {
         ImageButton button = Ui.iconButton(getContext(), icon, label);
-        button.setPadding(Ui.dp(getContext(), 12), Ui.dp(getContext(), 8),
-                Ui.dp(getContext(), 12), Ui.dp(getContext(), 8));
+        button.setPadding(Ui.dp(getContext(), 12), Ui.dp(getContext(), 12),
+                Ui.dp(getContext(), 12), Ui.dp(getContext(), 12));
+        button.setBackground(Ui.dockControl(getContext()));
+        button.setFocusable(true);
         button.setOnClickListener(click);
         addView(button, cell());
         return button;
@@ -139,6 +144,7 @@ public final class DockBar extends LinearLayout {
     public void setVertical(boolean value) {
         if (vertical == value) return;
         vertical = value;
+        setBackground(Ui.dockGlass(getContext(),vertical));
         removeAllViews();
         horizontalScroll.removeAllViews();
         verticalScroll.removeAllViews();
@@ -166,16 +172,18 @@ public final class DockBar extends LinearLayout {
         favorites.removeAllViews();
         for (AppEntry entry : shown) {
             ImageView button = new ImageView(getContext());
-            int pad = Ui.dp(getContext(), 10);
+            int pad = Ui.dp(getContext(), 12);
             button.setPadding(pad, pad, pad, pad);
             button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            button.setBackground(Ui.pressable(getContext(), 0, Ui.dp(getContext(), 12)));
+            button.setBackground(Ui.dockControl(getContext()));
+            button.setFocusable(true);
             button.setContentDescription(entry.label);
             button.setTooltipText(entry.label);
             button.setOnClickListener(v -> actions.open(entry));
             icons.into(button, entry.component);
             favorites.addView(button, cell());
         }
+        updateClockVisibility();
     }
 
     private boolean sameEntries(List<AppEntry> entries) {
@@ -190,16 +198,24 @@ public final class DockBar extends LinearLayout {
         Ui.visible(split, available);
         split.setEnabled(!pending);
         Ui.setActive(split, requested);
+        updateClockVisibility();
     }
 
-    public void setClock(CharSequence time) { clock.setText(time); }
+    public void setClock(CharSequence time) {
+        if (!android.text.TextUtils.equals(clock.getText(),time)) {
+            clock.setText(time);
+            updateClockVisibility();
+        }
+    }
     public void setMusicActive(boolean active) { musicActive = active; }
 
     public void setNotifications(boolean available, int count) {
+        int normalized = available ? Math.max(0, Math.min(999,count)) : 0;
+        if (notificationsAvailable == available && notificationCount == normalized) return;
         notificationsAvailable = available;
-        notificationCount = Math.max(0, count);
+        notificationCount = normalized;
         more.setContentDescription(getContext().getString(R.string.dock_more)
-                + (available && count > 0 ? ", " + count + " " + getContext().getString(R.string.dock_notifications) : ""));
+                + (normalized > 0 ? ", " + normalized + " " + getContext().getString(R.string.dock_notifications) : ""));
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -208,8 +224,12 @@ public final class DockBar extends LinearLayout {
     }
 
     private void updateClockVisibility() {
-        // Reserve room for all primary controls and at least one favorite in narrow layouts.
-        Ui.visible(clock, clockRequested && !vertical && getWidth() >= Ui.dp(getContext(), 560));
+        int fixed = 3 + (split.getVisibility()==View.VISIBLE ? 1 : 0);
+        int clockWidth = (int)Math.ceil(clock.getPaint().measureText(clock.getText().toString()))
+                + clock.getPaddingLeft() + clock.getPaddingRight();
+        boolean show = DockPresentation.showClock(clockRequested,vertical,getWidth(),
+                getPaddingLeft()+getPaddingRight(),Ui.dp(getContext(),48),fixed,shown.size(),clockWidth);
+        if (clock.getVisibility() != (show ? View.VISIBLE : View.GONE)) Ui.visible(clock,show);
     }
 
     public void showClock(boolean show) {
