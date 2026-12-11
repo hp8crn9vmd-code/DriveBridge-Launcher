@@ -84,9 +84,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private DockBar dock;
     private TextView status;
     private TextView divider;
-    private boolean dividerHorizontal, draggingDivider;
-    private int dragAxis, dragCatalogSize;
-    private float dragStart;
+    private boolean dividerHorizontal;
+    private CatalogDrag.Gesture catalogGesture;
 
     private List<AppEntry> apps = new ArrayList<>();
     private Page page = Page.HOME;
@@ -155,6 +154,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        cancelCatalogGesture();
         super.onNewIntent(intent);
         setIntent(intent);
         connection = session = host.attach(ProfileSession.from(intent));
@@ -206,12 +206,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onPause() {
+        cancelCatalogGesture();
         resumed = false;
         drawer.dismissSearchInput();
         super.onPause();
     }
 
     @Override protected void onStop() {
+        cancelCatalogGesture();
         started = false;
         workspaceTicket++;
         ready = false;
@@ -422,36 +424,59 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         divider.bringToFront();
     }
 
-    private boolean dragCatalog(View v, MotionEvent event) {
-        float point=dividerHorizontal?event.getRawX():event.getRawY();
-        switch(event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if(!ready||!catalogRequested||catalogApplied==null)return false;
-                dragAxis=dividerHorizontal?workspace.getWidth():workspace.getHeight();
-                dragCatalogSize=dividerHorizontal?catalogApplied.width():catalogApplied.height();
-                dragStart=point;draggingDivider=true;
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                if(!draggingDivider)return false;
-                int preview=CatalogDrag.ratio(dragAxis,dragCatalogSize,point-dragStart,true);
-                if(preview>=0) divider.setText(dividerHorizontal ? String.valueOf(preview/10) : preview/10+"%");
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-            case MotionEvent.ACTION_UP:
-                if(!draggingDivider)return false;
-                draggingDivider=false;
-                v.getParent().requestDisallowInterceptTouchEvent(false);
-                divider.setText(dividerHorizontal ? "⋮" : "⋯");
-                if(event.getActionMasked()==MotionEvent.ACTION_UP && ready && catalogRequested) {
-                    int next=CatalogDrag.ratio(dragAxis,dragCatalogSize,point-dragStart,true);
-                    if(next>=0 && Math.abs(point-dragStart)>=Ui.dp(this,4)){
-                        catalogRatio=next; layoutChanged();
-                    }
-                }
-                return true;
-            default:return draggingDivider;
+    private CatalogDrag.Geometry dragGeometry() {
+        if (!started || !ready || !catalogRequested || catalogApplied == null || page != Page.APPS)
+            return null;
+        return new CatalogDrag.Geometry(session, workspaceTicket, dividerHorizontal,
+                workspace.getWidth(), workspace.getHeight(), catalogApplied.left(), catalogApplied.top(),
+                catalogApplied.width(), catalogApplied.height());
+    }
+
+    private void cancelCatalogGesture() {
+        if (catalogGesture == null) return;
+        catalogGesture = null;
+        if (divider != null) {
+            if (divider.getParent() != null) divider.getParent().requestDisallowInterceptTouchEvent(false);
+            divider.setText(dividerHorizontal ? "⋮" : "⋯");
         }
+    }
+
+    private boolean dragCatalog(View v, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelCatalogGesture();
+            CatalogDrag.Geometry geometry = dragGeometry();
+            float point = dividerHorizontal ? event.getRawX() : event.getRawY();
+            catalogGesture = CatalogDrag.Gesture.begin(geometry, event.getPointerId(0), point);
+            if (catalogGesture == null) return false;
+            if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+            return true;
+        }
+        if (catalogGesture == null) return false;
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1 ||
+                action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            cancelCatalogGesture();
+            return true;
+        }
+        CatalogDrag.Geometry geometry = dragGeometry();
+        float point = dividerHorizontal ? event.getRawX() : event.getRawY();
+        int pointer = event.getPointerId(0);
+        if (!catalogGesture.matches(geometry, pointer)) {
+            cancelCatalogGesture();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            int preview = catalogGesture.preview(geometry, pointer, point);
+            if (preview >= 0) divider.setText(dividerHorizontal ? String.valueOf(preview / 10) : preview / 10 + "%");
+        } else if (action == MotionEvent.ACTION_UP) {
+            int next = catalogGesture.finish(geometry, pointer, point, Ui.dp(this, 4));
+            cancelCatalogGesture();
+            if (next >= 0 && next != catalogRatio) {
+                catalogRatio = next;
+                layoutChanged();
+            }
+        }
+        return true;
     }
 
     private void traceCatalogControls() {
@@ -969,6 +994,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     /** Any change to the music column, dock or target visibility must be reported again. */
     private void layoutChanged() {
+        cancelCatalogGesture();
         if (splitPending) {
             // Insets, viewport or widget changes must not cancel the active split ticket.
             // Completion/reset republishes geometry using the latest measured viewport.
