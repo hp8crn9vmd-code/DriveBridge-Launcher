@@ -29,7 +29,8 @@ public final class PhoneSettingsActivity extends Activity {
 
     private final ExecutorService background = Executors.newSingleThreadExecutor();
     private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
-    private boolean updateStarted;
+    private boolean updateStarted, verificationRunning;
+    private com.drivebridge.launcher.core.ReleaseVersion.Result discovered;
     private final Handler main = new Handler(Looper.getMainLooper());
     private IconCache icons;
     private SettingsPanel panel;
@@ -51,6 +52,7 @@ public final class PhoneSettingsActivity extends Activity {
         root.setFitsSystemWindows(true);
         panel = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() { return null; }
+            @Override public void verifyUpdate() { verifyAvailableUpdate(); }
             @Override public void weatherEnabled(Consumer<Boolean> granted) {
                 if (Weather.hasPermission(PhoneSettingsActivity.this)) { granted.accept(true); return; }
                 pendingLocation = granted;
@@ -86,9 +88,31 @@ public final class PhoneSettingsActivity extends Activity {
             updateStarted = true;
             updateWorker.execute(() -> {
                 var result = com.drivebridge.launcher.settings.ReleaseCheck.fetch(BuildConfig.VERSION_NAME);
-                main.post(() -> { if (!isDestroyed()) panel.setUpdateResult(result); });
+                main.post(() -> { if (!isDestroyed()) { discovered=result; panel.setUpdateResult(result); } });
             });
         }
+    }
+
+    private void verifyAvailableUpdate() {
+        if (verificationRunning || discovered==null ||
+                discovered.status()!=com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE) return;
+        verificationRunning=true;
+        panel.setVerificationState(R.string.update_verifying,true);
+        final String tag=discovered.version();
+        updateWorker.execute(() -> {
+            var result=com.drivebridge.launcher.settings.UpdateDownload.verifyLatest(getApplicationContext(),tag);
+            main.post(() -> {
+                if(isDestroyed())return;
+                verificationRunning=false;
+                int label=switch(result){
+                    case VERIFIED->R.string.update_verified;
+                    case NOT_CURRENT->R.string.update_changed;
+                    case INVALID->R.string.update_invalid;
+                    case UNAVAILABLE->R.string.update_verification_failed;
+                };
+                panel.setVerificationState(label,false);
+            });
+        });
     }
 
     @Override protected void onStop() {

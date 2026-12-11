@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 /** Metadata discovery only: no automatic APK download, installation, or trust of unsigned manifests. */
 public final class ReleaseCheck {
     public static final String RELEASES_PAGE="https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/releases";
-    private static final String ENDPOINT="https://api.github.com/repos/hp8crn9vmd-code/DriveBridge-Launcher/releases/latest";
+    static final String ENDPOINT="https://api.github.com/repos/hp8crn9vmd-code/DriveBridge-Launcher/releases/latest";
     private ReleaseCheck(){}
     public static ReleaseVersion.Result fetch(String installed){
         HttpURLConnection connection=null;

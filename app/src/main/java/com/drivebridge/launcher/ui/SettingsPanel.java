@@ -31,6 +31,7 @@ public final class SettingsPanel extends ScrollView {
         Runnable phoneScreen();
         /** Called when weather is switched on; the phone screen asks for location there. */
         void weatherEnabled(Consumer<Boolean> granted);
+        default void verifyUpdate() {}
     }
 
     private final Prefs prefs;
@@ -39,7 +40,9 @@ public final class SettingsPanel extends ScrollView {
     private final Hooks hooks;
     private final LinearLayout content;
     private final boolean phoneMode;
-    private TextView updateStatus, updateLink;
+    private TextView updateStatus, updateLink, verifyButton, verificationStatus;
+    private int verificationLabel;
+    private boolean verificationRunning;
     private com.drivebridge.launcher.core.ReleaseVersion.Result updateResult;
 
     public SettingsPanel(Context context, Prefs prefs, IconCache icons, Supplier<List<AppEntry>> apps, Hooks hooks) {
@@ -180,6 +183,11 @@ public final class SettingsPanel extends ScrollView {
                 }
             });
             aboutCard.addView(updateLink,new LinearLayout.LayoutParams(-2,-2));
+            verifyButton=Ui.pill(context,context.getString(R.string.update_verify));
+            verifyButton.setOnClickListener(v->hooks.verifyUpdate());
+            aboutCard.addView(verifyButton,new LinearLayout.LayoutParams(-2,-2));
+            verificationStatus=Ui.text(context,"",14,false,R.color.text_muted);
+            aboutCard.addView(verificationStatus,new LinearLayout.LayoutParams(-1,-2));
             renderUpdateStatus();
         }
         if (previousScroll > 0) post(() -> scrollTo(0, previousScroll));
@@ -190,8 +198,19 @@ public final class SettingsPanel extends ScrollView {
         renderUpdateStatus();
     }
 
+    public void setVerificationState(int label,boolean running) {
+        verificationLabel=label;
+        verificationRunning=running;
+        renderUpdateStatus();
+    }
+
     private void renderUpdateStatus() {
         if (!phoneMode || updateStatus == null || updateLink == null) return;
+        boolean available=updateResult!=null&&updateResult.status()==com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE;
+        Ui.visible(verifyButton,available);
+        verifyButton.setEnabled(!verificationRunning);
+        Ui.visible(verificationStatus,verificationLabel!=0);
+        if(verificationLabel!=0)verificationStatus.setText(verificationLabel);
         if (updateResult == null) {
             updateStatus.setText(R.string.update_checking);
             Ui.visible(updateLink,false);

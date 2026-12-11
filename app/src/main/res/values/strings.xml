@@ -134,4 +134,10 @@
     <string name="update_unavailable">Could not verify the latest stable release.</string>
     <string name="update_open_release">View official release</string>
     <string name="update_browser_missing">No browser available.</string>
+    <string name="update_verify">Verify update package</string>
+    <string name="update_verifying">Downloading and checking the update package…</string>
+    <string name="update_verified">Downloaded package passed checksum and signing identity checks. Temporary file removed. Not installed.</string>
+    <string name="update_changed">The published release changed. Reopen Settings to check again.</string>
+    <string name="update_invalid">Update refused: package identity or integrity check failed.</string>
+    <string name="update_verification_failed">Could not complete package verification.</string>
 </resources>
