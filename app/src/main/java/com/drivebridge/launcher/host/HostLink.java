@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.drivebridge.launcher.BuildConfig;
 import com.drivebridge.launcher.core.SessionEpoch;
 import com.drivebridge.launcher.core.HostCommandQueue;
 import com.drivebridge.launcher.core.HostCallTiming;
@@ -40,6 +41,7 @@ public final class HostLink {
     public int invalidate() {
         int generation = lifecycle.invalidate();
         worker.discardStale();
+        logDebugTiming("invalidate", true);
         return generation;
     }
 
@@ -156,11 +158,24 @@ public final class HostLink {
         var sample = timing.finished(submittedAt, startedAt, exception);
         if (sample.warn()) android.util.Log.w("DriveBridgeHostLink",
                 "Slow host call: queueMs=" + sample.waitMs() + "; executionMs=" + sample.executionMs());
+        logDebugTiming("completion", false);
+    }
+
+    /** Debug builds only. Sparse cumulative snapshots allow paired QA to collect evidence. */
+    private void logDebugTiming(String event, boolean boundary) {
+        if (!BuildConfig.DEBUG) return;
+        var snapshot = timing.snapshot();
+        if (snapshot.completed() == 0) return;
+        if (boundary || snapshot.completed() == 1 || snapshot.completed() % 16 == 0) {
+            android.util.Log.i("DriveBridgeHostTiming", event + "; " + snapshot.diagnosticLine()
+                    + "; pending=" + worker.pending());
+        }
     }
 
     public void close() {
         lifecycle.close();
         worker.close();
+        logDebugTiming("close", true);
         main.removeCallbacksAndMessages(null);
     }
 }
