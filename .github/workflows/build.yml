@@ -88,7 +88,7 @@ jobs:
     if: github.ref == 'refs/heads/release-prep/0.2.1' || github.ref == 'refs/tags/v0.2.1'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
       - uses: actions/checkout@v4
@@ -115,7 +115,44 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           "$signer" verify --verbose --print-certs "$apk" > distribution/APK-SIGNATURE.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9' distribution/APK-SIGNATURE.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          lines = Path("distribution/APK-SIGNATURE.txt").read_text().splitlines()
+          digests = []
+          for line in lines:
+              if re.match(r'^\s*(?:V[1-4](?:\.1)?\s+)?Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I):
+                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*
+          ! grep -qi 'CN=Android Debug' distribution/APK-SIGNATURE.txt
+          "$aapt" dump badging "$apk" > distribution/APK-METADATA.txt
+          grep -F "package: name='com.drivebridge.launcher' versionCode='4' versionName='0.2.1'" distribution/APK-METADATA.txt
+          ! grep -q '^application-debuggable' distribution/APK-METADATA.txt
+          cp "$apk" verified-input/SOURCE-COMMIT.txt verified-input/TESTED-PRODUCTION-COMMIT.txt distribution/
+          git show "$PIN:LICENSE" > distribution/LICENSE
+          git show "$PIN:NOTICE.md" > distribution/NOTICE.md
+          if git ls-tree -r "$PIN" | grep '^160000 '; then
+            echo "::error::Submodule source requires separate distribution review"
+            exit 1
+          fi
+          git archive --format=zip --prefix=DriveBridge-Launcher-0.2.1/ --output=distribution/DriveBridge-Launcher-v0.2.1-source.zip "$PIN"
+          unzip -tq distribution/DriveBridge-Launcher-v0.2.1-source.zip
+          for entry in LICENSE NOTICE.md app/build.gradle.kts gradlew; do
+            unzip -p distribution/DriveBridge-Launcher-v0.2.1-source.zip "DriveBridge-Launcher-0.2.1/$entry" > /dev/null
+          done
+          printf '%s\n' 'Owner authorized official v0.2.1 publication. Emulator-verified scope only. B13/B14 deferred; physical USB/OEM, full live in-app positive update, broader benchmark and competitor validation remain open. Source archive from exact signed build revision.' > distribution/RELEASE-STATUS.txt
+          (cd distribution && sha256sum DriveBridge-Launcher-v0.2.1.apk DriveBridge-Launcher-v0.2.1-source.zip APK-*.txt SOURCE-COMMIT.txt TESTED-PRODUCTION-COMMIT.txt LICENSE NOTICE.md RELEASE-STATUS.txt > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-prepared-not-published
+          path: distribution/
+          if-no-files-found: error
+, line, re.I)
+                  if not match:
+                      raise SystemExit("Malformed signer digest: " + line)
+                  digests.append(match.group(1).lower())
+          assert digests and set(digests) == {"75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9"}, digests
+          print("VERIFIED official signer certificate")
+          PY
           ! grep -qi 'CN=Android Debug' distribution/APK-SIGNATURE.txt
           "$aapt" dump badging "$apk" > distribution/APK-METADATA.txt
           grep -F "package: name='com.drivebridge.launcher' versionCode='4' versionName='0.2.1'" distribution/APK-METADATA.txt
@@ -139,3 +176,39 @@ jobs:
           name: DriveBridge-Launcher-v0.2.1-prepared-not-published
           path: distribution/
           if-no-files-found: error
+
+      - name: Publish owner-authorized official release from verified assets
+        if: github.ref == 'refs/heads/release-prep/0.2.1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for id in 48816731494 48813744541 48818488572 48819294996 48820901710 48811192715 48812218567; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '.conclusion')" = success
+          done
+          (cd distribution && sha256sum -c SHA256SUMS.txt)
+          if gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::v0.2.1 already exists; refusing overwrite"
+            exit 1
+          fi
+          cat > /tmp/db-release-notes.md <<'EOF'
+          Official signed DriveBridge Launcher v0.2.1 (versionCode 4).
+
+          **Verified:** signed upgrade from v0.2.0 and v0.2.1-beta.1 (2/2), widget order migration (3/3 checkpoints), emulator projection reconnect (50/50), resize (100/100), visible touch responses (500/500; 1000 submitted DOWN/UP events), and signed Settings lifecycle (4/4). Retained-foreground memory improvement measured on API 36 emulator; not a physical-device claim.
+
+          **Limitations:** owner deferred two-hour and eight-hour endurance tests until after release. Physical USB, OEM/reverse priority, full positive live in-app download/install of this new release, broader performance and controlled competitor comparisons are not certified. This release does not claim all engineering phase gates or road validation are complete.
+
+          APK is byte-identical to the verified signed candidate (SHA-256 b20858a0eaaf67ed192c95514caee897a689ff26cbd0a6c9a29e5b1fa6bcd436). Exact corresponding build source: b7951f973ae1ec86d84a83d96141b643e71bc57f; source ZIP, GPLv3 license, notices and SHA256SUMS are attached. Previous releases remain available. No changes to DriveBridge.
+          EOF
+          gh release create v0.2.1 --repo "$GITHUB_REPOSITORY" --target b7951f973ae1ec86d84a83d96141b643e71bc57f --title "DriveBridge Launcher v0.2.1" --notes-file /tmp/db-release-notes.md --draft
+          gh release upload v0.2.1 distribution/* --repo "$GITHUB_REPOSITORY"
+          gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort > /tmp/remote-assets.txt
+          (cd distribution && printf '%s\n' * | sort) > /tmp/local-assets.txt
+          diff -u /tmp/local-assets.txt /tmp/remote-assets.txt
+          mkdir -p remote-check
+          gh release download v0.2.1 --repo "$GITHUB_REPOSITORY" --dir remote-check
+          cmp distribution/SHA256SUMS.txt remote-check/SHA256SUMS.txt
+          (cd remote-check && sha256sum -c SHA256SUMS.txt)
+          gh release edit v0.2.1 --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName,assets
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' | grep -Fx v0.2.1
