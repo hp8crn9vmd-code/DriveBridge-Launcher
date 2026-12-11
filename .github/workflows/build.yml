@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, fix/launcher-split-api, fix/launcher-split-controls, fix/launcher-session-verification, fix/launcher-verified-sequencing, fix/launcher-lifecycle-recovery, fix/launcher-confirmed-reset, release-candidate/0.2.0, feature/adaptive-workspace-v030, feature/catalog-workspace, feature/workspace-editor]
+    branches: [main, fix/launcher-split-api, fix/launcher-split-controls, fix/launcher-session-verification, fix/launcher-verified-sequencing, fix/launcher-lifecycle-recovery, fix/launcher-confirmed-reset, release-candidate/0.2.0, feature/adaptive-workspace-v030, feature/catalog-workspace, feature/workspace-editor, release-prep/0.2.1]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref != 'refs/tags/v0.2.1' && github.ref != 'refs/heads/release-prep/0.2.1'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -82,3 +83,59 @@ jobs:
         with:
           files: |
             signed-assets/*
+
+  prepare-v021:
+    if: github.ref == 'refs/heads/release-prep/0.2.1' || github.ref == 'refs/tags/v0.2.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify exact previously signed candidate and source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PIN=b7951f973ae1ec86d84a83d96141b643e71bc57f
+          test "$(git diff --name-only "$PIN" HEAD)" = ".github/workflows/build.yml"
+          mkdir -p verified-input distribution
+          gh run download 48816731494 --repo "$GITHUB_REPOSITORY" --name DriveBridge-Launcher-v0.2.1-signed --dir verified-input
+          (cd verified-input && sha256sum -c SHA256SUMS.txt)
+          test "$(cat verified-input/SOURCE-COMMIT.txt)" = "$PIN"
+          test "$(cat verified-input/TESTED-PRODUCTION-COMMIT.txt)" = fbeb1fd25eb4eb1c95762bbc5e6aa6411276476d
+          echo "b20858a0eaaf67ed192c95514caee897a689ff26cbd0a6c9a29e5b1fa6bcd436  verified-input/DriveBridge-Launcher-v0.2.1.apk" | sha256sum -c -
+          apk=verified-input/DriveBridge-Launcher-v0.2.1.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk" > distribution/APK-SIGNATURE.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9' distribution/APK-SIGNATURE.txt
+          ! grep -qi 'CN=Android Debug' distribution/APK-SIGNATURE.txt
+          "$aapt" dump badging "$apk" > distribution/APK-METADATA.txt
+          grep -F "package: name='com.drivebridge.launcher' versionCode='4' versionName='0.2.1'" distribution/APK-METADATA.txt
+          ! grep -q '^application-debuggable' distribution/APK-METADATA.txt
+          cp "$apk" verified-input/SOURCE-COMMIT.txt verified-input/TESTED-PRODUCTION-COMMIT.txt distribution/
+          git show "$PIN:LICENSE" > distribution/LICENSE
+          git show "$PIN:NOTICE.md" > distribution/NOTICE.md
+          if git ls-tree -r "$PIN" | grep '^160000 '; then
+            echo "::error::Submodule source requires separate distribution review"
+            exit 1
+          fi
+          git archive --format=zip --prefix=DriveBridge-Launcher-0.2.1/ --output=distribution/DriveBridge-Launcher-v0.2.1-source.zip "$PIN"
+          unzip -tq distribution/DriveBridge-Launcher-v0.2.1-source.zip
+          for entry in LICENSE NOTICE.md app/build.gradle.kts gradlew; do
+            unzip -p distribution/DriveBridge-Launcher-v0.2.1-source.zip "DriveBridge-Launcher-0.2.1/$entry" > /dev/null
+          done
+          printf '%s\n' 'PREPARATION ONLY: no publication or stable approval. B13/B14 deferred by owner; remaining applicable gates and physical vehicle validation must be disclosed. Source archive from exact signed build revision; distribution obligations still require review.' > distribution/RELEASE-STATUS.txt
+          (cd distribution && sha256sum DriveBridge-Launcher-v0.2.1.apk DriveBridge-Launcher-v0.2.1-source.zip APK-*.txt SOURCE-COMMIT.txt TESTED-PRODUCTION-COMMIT.txt LICENSE NOTICE.md RELEASE-STATUS.txt > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveBridge-Launcher-v0.2.1-prepared-not-published
+          path: distribution/
+          if-no-files-found: error
