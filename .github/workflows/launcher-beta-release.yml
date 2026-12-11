@@ -63,7 +63,7 @@ jobs:
           def certificates(path):
               report = Path(path).read_text()
               print(path, report, sep="\n")
-              lines = [line for line in report.splitlines() if re.match(r'^\s*Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
+              lines = [line for line in report.splitlines() if re.match(r'^\s*(?:V[1-4](?:\.1)?\s+)?Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
               digests = []
               for line in lines:
                   match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$', line, re.I)
