@@ -12,7 +12,6 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.format.DateFormat;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
@@ -26,6 +25,7 @@ import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
+import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
 import com.drivebridge.launcher.core.CatalogConfirmation;
@@ -46,7 +46,8 @@ import com.drivebridge.launcher.ui.Ui;
 import com.headswap.desk.component.api.ProfileSession;
 
 import java.util.ArrayList;
-import java.util.Date;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -189,7 +190,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             bars.hide(WindowInsets.Type.systemBars());
             bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
-        registerReceiver(clockTick, new IntentFilter(Intent.ACTION_TIME_TICK));
+        IntentFilter clockEvents = new IntentFilter(Intent.ACTION_TIME_TICK);
+        clockEvents.addAction(Intent.ACTION_TIME_CHANGED);
+        clockEvents.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(clockTick, clockEvents);
         updateClock();
         startSession();
         refreshWeather();
@@ -545,9 +549,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void updateClock() {
         boolean h24 = prefs.clock24h();
-        Date now = new Date();
-        CharSequence time = DateFormat.format(h24 ? "HH:mm" : "h:mm", now);
-        CharSequence day = new java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(now);
+        ClockText.Value value = ClockText.format(Instant.now(), ZoneId.systemDefault(), h24);
+        String time = value.time();
+        String day = value.date();
         side.setTime(time, day);
         home.setTime(time, day);
         dock.setClock(time);
