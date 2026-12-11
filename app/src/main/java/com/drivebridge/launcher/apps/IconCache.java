@@ -2,6 +2,7 @@ package com.drivebridge.launcher.apps;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.ComponentCallbacks2;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -17,7 +18,9 @@ import java.util.concurrent.Executors;
 /** Loads activity icons off the main thread and keeps recent ones in memory. */
 public final class IconCache {
     private final Context context;
-    private final LruCache<String, Drawable> cache = new LruCache<>(160);
+    private static final int MAX_ENTRIES = 160;
+    private final LruCache<String, Drawable.ConstantState> cache = new LruCache<>(MAX_ENTRIES);
+    private final com.drivebridge.launcher.core.IconRetention retention = new com.drivebridge.launcher.core.IconRetention();
     private final ExecutorService loader = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PendingIconLoads<ImageView> pending = new PendingIconLoads<>();
@@ -30,10 +33,11 @@ public final class IconCache {
         if (closed) return;
         String key = component.flattenToString();
         view.setTag(key);
-        Drawable cached = cache.get(key);
-        if (cached != null) { view.setImageDrawable(copy(cached)); return; }
+        Drawable.ConstantState cached = cache.get(key);
+        if (cached != null) { view.setImageDrawable(cached.newDrawable(context.getResources()).mutate()); return; }
         view.setImageDrawable(null);
         if (!pending.add(key, view)) return;
+        final long stamp = retention.generation();
         loader.execute(() -> {
             Drawable icon = null;
             try {
@@ -50,18 +54,36 @@ public final class IconCache {
                 if (closed) return;
                 var waiting = pending.complete(key);
                 if (result == null) return;
-                cache.put(key, result);
+                Drawable.ConstantState state = result.getConstantState();
+                if (state != null && retention.canRetain(stamp)) cache.put(key, state);
+                // Non-cloneable drawables must not share mutable bounds or callbacks.
+                boolean used = false;
                 for (ImageView target : waiting) {
-                    if (key.equals(target.getTag())) target.setImageDrawable(copy(result));
+                    if (!key.equals(target.getTag())) continue;
+                    if (state != null) target.setImageDrawable(state.newDrawable(context.getResources()).mutate());
+                    else if (!used) { target.setImageDrawable(result); used = true; }
+                    else target.setImageDrawable(null);
                 }
             });
         });
     }
 
-    /** A drawable instance may only have one set of bounds, so each view gets its own copy. */
-    private static Drawable copy(Drawable drawable) {
-        Drawable.ConstantState state = drawable.getConstantState();
-        return state == null ? drawable : state.newDrawable().mutate();
+    /** Discard cache ownership without touching drawables already attached to visible views. */
+    public void trimMemory(int level) {
+        if (closed) return;
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            retention.trim(false);
+            cache.evictAll();
+        } else if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            retention.trim(true);
+            cache.trimToSize(MAX_ENTRIES / 4);
+        }
+    }
+
+    public void foreground(boolean visible) {
+        if (closed) return;
+        retention.foreground(visible);
+        if (!visible) cache.evictAll();
     }
 
     /** Called on the UI thread. Late worker completions cannot update destroyed views. */

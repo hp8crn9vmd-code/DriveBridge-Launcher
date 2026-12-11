@@ -202,6 +202,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        icons.foreground(true);
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
             bars.hide(WindowInsets.Type.systemBars());
@@ -240,6 +241,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         invalidateSingleLaunch();
         cancelCatalogGesture();
         started = false;
+        icons.foreground(false);
         setHostObservation(com.drivebridge.launcher.core.HostObservation.INACTIVE);
         workspaceTicket++;
         ready = false;
@@ -261,6 +263,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(clockTick); } catch (IllegalArgumentException notRegistered) { }
         super.onStop();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (icons != null) icons.trimMemory(level);
     }
 
     @Override protected void onDestroy() {

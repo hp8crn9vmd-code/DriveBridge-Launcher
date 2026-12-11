@@ -77,7 +77,24 @@ public final class PhoneSettingsActivity extends Activity {
         callback.accept(granted);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        icons.foreground(true);
+    }
+
+    @Override protected void onStop() {
+        icons.foreground(false);
+        super.onStop();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (icons != null) icons.trimMemory(level);
+    }
+
     @Override protected void onDestroy() {
+        main.removeCallbacksAndMessages(null);
+        pendingLocation = null;
         background.shutdownNow();
         icons.shutdown();
         super.onDestroy();
