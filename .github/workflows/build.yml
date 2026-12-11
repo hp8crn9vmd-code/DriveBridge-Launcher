@@ -118,40 +118,23 @@ jobs:
           python3 - <<'PY'
           import re
           from pathlib import Path
-          lines = Path("distribution/APK-SIGNATURE.txt").read_text().splitlines()
-          digests = []
-          for line in lines:
-              if re.match(r'^\s*(?:V[1-4](?:\.1)?\s+)?Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I):
-                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*
-          ! grep -qi 'CN=Android Debug' distribution/APK-SIGNATURE.txt
-          "$aapt" dump badging "$apk" > distribution/APK-METADATA.txt
-          grep -F "package: name='com.drivebridge.launcher' versionCode='4' versionName='0.2.1'" distribution/APK-METADATA.txt
-          ! grep -q '^application-debuggable' distribution/APK-METADATA.txt
-          cp "$apk" verified-input/SOURCE-COMMIT.txt verified-input/TESTED-PRODUCTION-COMMIT.txt distribution/
-          git show "$PIN:LICENSE" > distribution/LICENSE
-          git show "$PIN:NOTICE.md" > distribution/NOTICE.md
-          if git ls-tree -r "$PIN" | grep '^160000 '; then
-            echo "::error::Submodule source requires separate distribution review"
-            exit 1
-          fi
-          git archive --format=zip --prefix=DriveBridge-Launcher-0.2.1/ --output=distribution/DriveBridge-Launcher-v0.2.1-source.zip "$PIN"
-          unzip -tq distribution/DriveBridge-Launcher-v0.2.1-source.zip
-          for entry in LICENSE NOTICE.md app/build.gradle.kts gradlew; do
-            unzip -p distribution/DriveBridge-Launcher-v0.2.1-source.zip "DriveBridge-Launcher-0.2.1/$entry" > /dev/null
-          done
-          printf '%s\n' 'Owner authorized official v0.2.1 publication. Emulator-verified scope only. B13/B14 deferred; physical USB/OEM, full live in-app positive update, broader benchmark and competitor validation remain open. Source archive from exact signed build revision.' > distribution/RELEASE-STATUS.txt
-          (cd distribution && sha256sum DriveBridge-Launcher-v0.2.1.apk DriveBridge-Launcher-v0.2.1-source.zip APK-*.txt SOURCE-COMMIT.txt TESTED-PRODUCTION-COMMIT.txt LICENSE NOTICE.md RELEASE-STATUS.txt > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DriveBridge-Launcher-v0.2.1-prepared-not-published
-          path: distribution/
-          if-no-files-found: error
-, line, re.I)
+          def certificates(path):
+              report = Path(path).read_text()
+              print(path, report, sep="\n")
+              lines = [line for line in report.splitlines() if re.match(r'^\s*(?:V[1-4](?:\.1)?\s+)?Signer\b', line, re.I) and re.search(r'certificate SHA-256 digest:', line, re.I)]
+              digests = []
+              for line in lines:
+                  match = re.search(r'certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$', line, re.I)
                   if not match:
-                      raise SystemExit("Malformed signer digest: " + line)
+                      raise SystemExit("Malformed signer certificate SHA-256 digest: " + line)
                   digests.append(match.group(1).lower())
-          assert digests and set(digests) == {"75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9"}, digests
-          print("VERIFIED official signer certificate")
+              if not digests:
+                  raise SystemExit("No verified signer SHA-256 digest found in " + path)
+              return sorted(digests)
+          new = certificates("distribution/APK-SIGNATURE.txt")
+          if set(new) != {"75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9"}:
+              raise SystemExit("Signer certificate mismatch; refusing publication")
+          print("VERIFIED official signer")
           PY
           ! grep -qi 'CN=Android Debug' distribution/APK-SIGNATURE.txt
           "$aapt" dump badging "$apk" > distribution/APK-METADATA.txt
