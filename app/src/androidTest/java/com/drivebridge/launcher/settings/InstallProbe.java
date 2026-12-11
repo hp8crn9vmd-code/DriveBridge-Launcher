@@ -55,10 +55,31 @@ public final class InstallProbe extends Instrumentation {
                 try(var in=new FileInputStream(file)){hash=ReleaseIntegrity.sha256(in,file.length());}
                 String manifest=hash+"  DriveBridge-Launcher-v0.2.1.apk\n";
                 require(ApkUpdateVerifier.verify(target,file,file.length(),manifest,"v0.2.1")==ApkUpdateVerifier.Result.VERIFIED,"real_candidate_verified");
-                int count=pm.getPackageInstaller().getMySessions().size();
+                var installer=pm.getPackageInstaller();
+                java.util.Set<Integer> existing=new java.util.HashSet<>();
+                for(var sessionInfo:installer.getMySessions())existing.add(sessionInfo.getSessionId());
                 boolean badRejected=false;
-                try{UpdateInstaller.stage(target,file,file.length(),"0".repeat(64));}catch(Exception expected){badRejected=true;}
-                require(badRejected&&pm.getPackageInstaller().getMySessions().size()==count,"changed_stage_rejected_and_abandoned");
+                try{
+                    int unexpected=UpdateInstaller.stage(target,file,file.length(),"0".repeat(64));
+                    UpdateInstaller.abandon(target,unexpected);
+                }catch(java.io.IOException expected){
+                    if(!"Verified bytes changed".equals(expected.getMessage()))throw expected;
+                    badRejected=true;
+                }
+                require(badRejected,"changed_stage_digest_rejected");
+                // Android can retire an earlier cancelled session asynchronously.
+                // Compare identities, not total count, and allow platform cleanup to settle.
+                long cleanupDeadline=SystemClock.elapsedRealtime()+8000;
+                java.util.Set<Integer> unexpectedSessions=new java.util.HashSet<>();
+                do{
+                    unexpectedSessions.clear();
+                    for(var sessionInfo:installer.getMySessions())
+                        if(!existing.contains(sessionInfo.getSessionId()))unexpectedSessions.add(sessionInfo.getSessionId());
+                    if(unexpectedSessions.isEmpty())break;
+                    SystemClock.sleep(150);
+                }while(SystemClock.elapsedRealtime()<cleanupDeadline);
+                Log.i(LOG,"Session cleanup: before="+existing+"; unexpected="+unexpectedSessions);
+                require(unexpectedSessions.isEmpty(),"changed_stage_rejected_and_abandoned");
                 id=UpdateInstaller.stage(target,file,file.length(),hash);
                 require(pm.getPackageInstaller().getSessionInfo(id)!=null,"real_session_staged");
                 final int session=id;
