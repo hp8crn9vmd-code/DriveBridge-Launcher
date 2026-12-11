@@ -46,7 +46,7 @@ The direct framework display-owner getter was unavailable on API 36; authenticat
 | ID | Scenario | Evidence status |
 | --- | --- | --- |
 | B01 | USB handshake/first usable video | Not measured for current pair |
-| B02 | Cold/warm launch | No controlled timing |
+| B02 | Cold/warm launch | Partial standalone cold/hot timing below; no projected first usable frame |
 | B03 | Switch five apps | Not measured |
 | B04 | Two live apps | Current pinned pair passed; limited scenario |
 | B05 | 100 resize operations | Current single catalog scenario and 20 stability samples; not 100 resize cycles |
@@ -54,15 +54,32 @@ The direct framework display-owner getter was unavailable on API 36; authenticat
 | B07 | 1000 input events and latency | Real parent touch on current pair; not 1000 events or latency |
 | B08 | Non-silent media + navigation | Not measured |
 | B09 | Calls/notifications | Not measured |
-| B10 | PSS/RSS, CPU/GPU, power | Raw standalone memory snapshot only; no comparable baseline or trend |
+| B10 | PSS/RSS, CPU/GPU, power | 40 controlled standalone startup/memory observations below; no projected workload or power/CPU/GPU baseline |
 | B11 | Lock/unlock continuity | Not measured |
 | B12 | 50 disconnect/reconnect cycles | Current observed reconnect pass; not 50 cycles |
 | B13 | Two-hour soak | Not run |
 | B14 | Eight-hour soak | Not run |
 | B15 | Orientation/aspect and all dock edges | Standalone three aspect ratios; current left-edge paired evidence; all-edge current test incomplete |
-| B16 | Thermal/memory pressure | Unit policy checks only; no pressure runtime |
+| B16 | Thermal/memory pressure | Sticky cache capacity fix 214319e passed unit/build; controlled Android cache trim regression running; no OS-wide pressure test |
 | B17 | Widget edit/save/cancel/undo/restore | Actual standalone pass on pre-installer candidate |
 | B18 | OEM/reverse priority and recovery | Physical vehicle gate outstanding |
+
+## B02/B10 — Standalone startup and memory comparison
+
+[Run 48797028982](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48797028982) SUCCESS. Baseline d86cc5e and candidate 856cb14, debug builds, same API 36 emulator, 1280×900 at 160 dpi, ABBA blocks, ten observations per variant and launch state; five-second settled memory sample. Candidate predates sticky cache cap fix 214319e.
+
+| Metric | Baseline | Candidate |
+| --- | ---: | ---: |
+| Cold TotalTime p50 / p95 (ms) | 935 / 2021 | 945.5 / 980 |
+| Hot TotalTime p50 / p95 (ms) | 45.5 / 345 | 67.5 / 85 |
+| Cold PSS p50 (KiB) | 100023.5 | 119495.5 |
+| Hot PSS p50 (KiB) | 49919 | 123039.5 |
+| Cold RSS p50 (KiB) | 259700 | 262716 |
+| Hot RSS p50 (KiB) | 156572 | 269250 |
+
+The candidate exhibits higher median memory and launch time; slower tail samples improved in this run. With n=10 nearest-rank p95 is the maximum. Baseline cold timing differs substantially between first and last blocks; runner warmup/order confounding remains. Before attributing hot memory divergence to cache retention, verify equivalent visible foreground activity, view state and process importance and compare memory categories. PID continuity alone does not prove equivalent rendering workload. No causal attribution to specific code or superiority claim. Do not mix these results with physical CarLife first-video target.
+
+Priority: diagnose retained-process memory regression. [Sticky cache capacity fix](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/214319e11268ce69ea23cd1628ca04e3571f7e56) is separately built and tested at unit level. QA-only `0e9cc047d52efa982db856e817f3f17f0a583084` checks actual Android LruCache and fallback icon worker pipeline with controlled trim calls, not system-wide pressure or measured memory savings.
 
 ## Competitive interpretation
 
