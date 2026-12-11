@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 public final class HomePage extends ScrollView {
     private final LinearLayout content, navigation, widgets, favoritesCard, clockCard, weatherCard;
     private final TextView clock, date, weather;
+    private final MusicWidget music;
     private final com.drivebridge.launcher.settings.Prefs prefs;
     private WidgetLayout layout;
     private final ImageView navigationIcon;
@@ -35,7 +36,7 @@ public final class HomePage extends ScrollView {
     private FavoriteGridPlan renderedGrid;
     private WidgetLayout.RenderPlan renderedWidgets;
 
-    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open) {
+    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand) {
         super(context);
         this.icons = icons;
         this.open = open;
@@ -85,6 +86,7 @@ public final class HomePage extends ScrollView {
         weatherCard=card(context);
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
         weather=Ui.text(context,context.getString(R.string.widget_weather_unavailable),16,false,R.color.text_muted);weatherCard.addView(weather);
+        music = new MusicWidget(context, mediaCommand);
         favoritesCard=card(context);
 
         TextView favoritesTitle = Ui.text(context, context.getString(R.string.home_favorites), 12, true, R.color.text_muted);
@@ -129,6 +131,9 @@ public final class HomePage extends ScrollView {
         view.setBackground(Ui.glass(context,18));int pad=Ui.dp(context,16);view.setPadding(pad,pad,pad,pad);
         return view;
     }
+    public boolean musicEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.MUSIC && w.visible()); }
+    public void clearMusic(boolean allowed) { music.clear(allowed); }
+    public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); }
     public void reloadLayout(){layout=prefs.widgetLayout();renderWidgets();}
     public void setTime(CharSequence time,CharSequence day){clock.setText(time);date.setText(day);}
     public void setWeather(String value){weather.setText(value==null||value.isEmpty()?getContext().getString(R.string.widget_weather_unavailable):value);}
@@ -137,7 +142,7 @@ public final class HomePage extends ScrollView {
         int dp=(int)(inner/getResources().getDisplayMetrics().density);
         WidgetLayout.RenderPlan plan=layout.renderPlan(dp);
         if(plan.equals(renderedWidgets))return;
-        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard}){
+        for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music}){
             if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
         }
         widgets.removeAllViews();
@@ -151,7 +156,7 @@ public final class HomePage extends ScrollView {
                 LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=Ui.dp(getContext(),8);
                 widgets.addView(row,rp);lastRow=cell.row();used=0;
             }
-            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;};
+            View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;};
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
             row.addView(view,p);used+=cell.span();
         }

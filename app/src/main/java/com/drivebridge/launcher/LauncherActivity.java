@@ -108,6 +108,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
+    private long mediaRevision;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
     private long workspaceTicket, lastWireRevision, choiceEpoch;
@@ -164,6 +165,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        invalidateMedia();
         invalidateSingleLaunch();
         cancelCatalogGesture();
         drawer.cancelCatalogResize();
@@ -227,6 +229,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onStop() {
+        invalidateMedia();
         invalidateSingleLaunch();
         cancelCatalogGesture();
         started = false;
@@ -291,9 +294,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         workspace.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         root.addView(workspace, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        side = new SidePanel(this, command -> host.media(command, ok -> main.postDelayed(mediaPoll, 300)));
+        side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open);
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         settings = new SettingsPanel(this, prefs, icons, () -> catalog.entries(), new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() {
@@ -765,6 +768,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         lastObservation = 0L;
         if (!restoringSplit) prefs.clearSplitResume();
         splitPending = true;
+        invalidateMedia();
         // The split transaction owns layout until its observed stages complete.
         // Invalidate a queued dashboard revision before issuing the first split request.
         main.removeCallbacks(layoutRetry);
@@ -1053,6 +1057,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** Any change to the music column, dock or target visibility must be reported again. */
     private void layoutChanged() {
         cancelCatalogGesture();
+        invalidateMedia();
         if (splitPending) {
             // Insets, viewport or widget changes must not cancel the active split ticket.
             // Completion/reset republishes geometry using the latest measured viewport.
@@ -1312,13 +1317,41 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     // ---------------------------------------------------------------- polling
 
+    private boolean mediaWanted() {
+        return started && ready && !splitRequested && !splitPending && !resetInterruptedSplit
+                && host.canMedia() && (viewportMusic || (!target && page == Page.HOME && home.musicEnabled()));
+    }
+
+    private void invalidateMedia() {
+        mediaRevision++;
+        main.removeCallbacks(mediaPoll);
+        if (home != null) home.clearMusic(false);
+        if (side != null) side.showAccess(false);
+    }
+
+    private void sendMediaCommand(int command) {
+        if (!mediaWanted()) return;
+        final int run = session;
+        final long revision = mediaRevision;
+        host.media(command, ok -> {
+            if (run != session || revision != mediaRevision || !mediaWanted()) return;
+            main.removeCallbacks(mediaPoll);
+            main.postDelayed(mediaPoll, 300);
+        });
+    }
+
     private void readMedia() {
         main.removeCallbacks(mediaPoll);
-        if (!started || !ready || splitRequested || !viewportMusic || !host.canMedia()) return;
+        final long revision = ++mediaRevision;
+        if (!mediaWanted()) {
+            home.clearMusic(false);
+            return;
+        }
         final int run = session;
         host.nowPlaying(track -> {
-            if (!started || run != session) return;
+            if (run != session || revision != mediaRevision || !mediaWanted()) return;
             side.showTrack(track);
+            home.setMusic(track);
             main.postDelayed(mediaPoll, MEDIA_POLL_MS);
         });
     }
@@ -1358,6 +1391,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 break;
             case "home_widget_layout":
                 home.reloadLayout();
+                readMedia();
                 break;
             case "clock_24h":
                 updateClock();

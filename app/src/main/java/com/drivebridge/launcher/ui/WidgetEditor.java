@@ -133,6 +133,6 @@ public final class WidgetEditor {
 
     public static int label(WidgetLayout.Kind kind){
         return switch(kind){case CLOCK->R.string.widget_clock;case NAVIGATION->R.string.home_navigation;
-            case FAVORITES->R.string.home_favorites;case WEATHER->R.string.widget_weather;};
+            case FAVORITES->R.string.home_favorites;case WEATHER->R.string.widget_weather;case MUSIC->R.string.widget_music;};
     }
 }

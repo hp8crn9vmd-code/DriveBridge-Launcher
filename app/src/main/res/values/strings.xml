@@ -106,4 +106,7 @@
     <string name="widget_undo">Undo</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_ok">OK</string>
+    <string name="widget_music">Music</string>
+    <string name="widget_music_waiting">Waiting for the player</string>
+    <string name="widget_music_disconnected">Music requires an active DriveBridge session with music access.</string>
 </resources>
