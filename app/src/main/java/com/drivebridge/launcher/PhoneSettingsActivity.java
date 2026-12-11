@@ -8,7 +8,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
@@ -48,12 +47,6 @@ public final class PhoneSettingsActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.color(this, R.color.bg));
         root.setFitsSystemWindows(true);
-        TextView intro = Ui.text(this, getString(R.string.phone_intro), 15, false, R.color.text_muted);
-        intro.setMaxLines(8);
-        int pad = Ui.dp(this, 20);
-        intro.setPadding(pad, pad, pad, 0);
-        root.addView(intro);
-
         panel = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() { return null; }
             @Override public void weatherEnabled(Consumer<Boolean> granted) {
@@ -61,7 +54,7 @@ public final class PhoneSettingsActivity extends Activity {
                 pendingLocation = granted;
                 requestPermissions(new String[] { Manifest.permission.ACCESS_COARSE_LOCATION }, LOCATION_REQUEST);
             }
-        });
+        }, true);
         root.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
 

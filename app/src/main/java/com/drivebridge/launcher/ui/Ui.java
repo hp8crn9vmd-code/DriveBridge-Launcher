@@ -42,6 +42,11 @@ public final class Ui {
         return material;
     }
 
+    public static Drawable glassPressable(Context context, float radiusDp) {
+        return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.accent_dim)),
+                glass(context, radiusDp), rounded(0xffffffff, dp(context, radiusDp)));
+    }
+
     /** Background with a touch ripple; mask matches the rounded shape. */
     public static Drawable pressable(Context context, int fillColor, float radiusPx) {
         return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.accent_dim)),

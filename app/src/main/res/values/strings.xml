@@ -61,6 +61,8 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
+    <string name="settings_display_group">Display</string>
+    <string name="settings_connection_group">Connection and weather</string>
     <string name="settings_music_panel">Show music panel</string>
     <string name="settings_music_right">Music panel on the right</string>
     <string name="settings_clock_24h">24-hour clock</string>
@@ -69,7 +71,7 @@
     <string name="settings_navigation_app">Navigation app</string>
     <string name="settings_none">None</string>
     <string name="settings_favorites">Favorites</string>
-    <string name="settings_favorites_hint">Up to %1$d apps. Tap an app to remove it, or use the arrows to reorder.</string>
+    <string name="settings_favorites_hint">Up to %1$d apps. Use the arrows to reorder or the remove button to delete a favorite.</string>
     <string name="settings_phone_screen">Phone screen</string>
     <string name="settings_phone_toggle">Turn phone screen on or off</string>
     <string name="settings_about">About</string>
