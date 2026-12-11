@@ -1,0 +1,43 @@
+name: DB-P14 actual signed upgrades and user preference continuity
+on:
+  push:
+    branches: [qa/db-p14-signed-preferences]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download exact verified candidate and published beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48816731494 --repo "$GITHUB_REPOSITORY" --name DriveBridge-Launcher-v0.2.1-signed --dir candidate
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+          test "$(cat candidate/SOURCE-COMMIT.txt)" = b7951f973ae1ec86d84a83d96141b643e71bc57f
+          echo "b20858a0eaaf67ed192c95514caee897a689ff26cbd0a6c9a29e5b1fa6bcd436  candidate/DriveBridge-Launcher-v0.2.1.apk" | sha256sum -c -
+          gh release download v0.2.1-beta.1 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.1-beta.1.apk' --dir published
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.0.apk' --dir published
+      - name: Enable acceleration
+        run: |
+          if [ -c /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+      - name: Upgrade exact official signed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          channel: canary
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -wipe-data
+          script: python3 tools/qa/signed-preferences.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: db-p14-signed-preferences-evidence
+          path: upgrade-evidence/
