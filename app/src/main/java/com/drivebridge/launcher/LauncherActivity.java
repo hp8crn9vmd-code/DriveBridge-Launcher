@@ -28,6 +28,7 @@ import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
+import com.drivebridge.launcher.core.WorkspaceChoice;
 import com.drivebridge.launcher.core.CatalogConfirmation;
 import com.drivebridge.launcher.core.CatalogDrag;
 import android.view.MotionEvent;
@@ -105,7 +106,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private boolean viewportMusic;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
-    private long workspaceTicket, lastWireRevision;
+    private long workspaceTicket, lastWireRevision, choiceEpoch;
     private boolean placementUserRequested;
     private boolean catalogRequested;
     private int catalogRatio = 650;
@@ -207,6 +208,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onPause() {
+        choiceEpoch++;
         cancelCatalogGesture();
         drawer.cancelCatalogResize();
         resumed = false;
@@ -508,16 +510,24 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
+    private WorkspaceChoice workspaceChoice() {
+        if (!started || !resumed || !ready || splitPending || resetInterruptedSplit) return null;
+        return new WorkspaceChoice(session, workspaceTicket, splitOperation, choiceEpoch,
+                viewportWidth, viewportHeight, page.ordinal());
+    }
+
     @Override public void chooseDockEdge() {
-        if (!started || !ready || !host.canEdgeWorkspace() || splitPending || resetInterruptedSplit) return;
+        if (!host.canEdgeWorkspace()) return;
+        choiceEpoch++;
+        final WorkspaceChoice choiceToken = workspaceChoice();
+        if (choiceToken == null) return;
         String[] options = {getString(R.string.dock_placement_bottom),getString(R.string.dock_placement_top),
                 getString(R.string.dock_placement_left),getString(R.string.dock_placement_right),
                 getString(R.string.dock_placement_legacy)};
-        final int run = session;
         new AlertDialog.Builder(this).setTitle(R.string.dock_placement)
                 .setSingleChoiceItems(options,appliedEdge < 0 ? 4 : appliedEdge,(dialog,choice) -> {
                     dialog.dismiss();
-                    if (!started || run != session || !ready || splitPending || resetInterruptedSplit) return;
+                    if (!choiceToken.matches(workspaceChoice()) || !host.canEdgeWorkspace()) return;
                     autoLaunch.cancel();
                     restoreEligible = false;
                     catalogRequested=false;
@@ -679,7 +689,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void configureSplit() {
-        if (!host.canSplit() || splitPending || resetInterruptedSplit || !ready) {
+        choiceEpoch++;
+        final WorkspaceChoice choiceToken = workspaceChoice();
+        if (!host.canSplit() || choiceToken == null || dockPx <= 0) {
             showStatus(R.string.status_connecting);
             return;
         }
@@ -694,15 +706,15 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (!app.component.getPackageName().equals(first.getPackageName())) choices.add(app);
         }
         if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
-        final int run = session;
         String[] names = choices.stream().map(app -> app.label).toArray(String[]::new);
         new AlertDialog.Builder(this).setTitle(R.string.split_choose_second)
                 .setItems(names, (dialog, index) -> {
-                    if (started && run == session) chooseSplitRatio(first, choices.get(index).component, run);
+                    if (choiceToken.matches(workspaceChoice()) && host.canSplit())
+                        chooseSplitRatio(first, choices.get(index).component, choiceToken);
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    private void chooseSplitRatio(ComponentName first, ComponentName next, int run) {
+    private void chooseSplitRatio(ComponentName first, ComponentName next, WorkspaceChoice choiceToken) {
         int[] ratios = {250, 333, 500, 667, 750};
         String[] labels = {"25 / 75", "33 / 67", "50 / 50", "67 / 33", "75 / 25"};
         int selected = 2;
@@ -711,7 +723,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         new AlertDialog.Builder(this).setTitle(R.string.split_ratio)
                 .setSingleChoiceItems(labels, selected, (dialog, index) -> choice[0] = index)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    if (started && run == session) {
+                    if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
                         prefs.setSplitRatio(ratios[choice[0]]);
                         requestSplit(first, next);
                     }
