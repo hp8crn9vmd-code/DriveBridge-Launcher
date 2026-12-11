@@ -211,6 +211,34 @@ def run():
     expect_layout(DEFAULT)
     mark("reset_save_restored_defaults")
 
+    # Verify responsive geometry from actual accessibility bounds on three viewports.
+    # Do not infer physical screen support from the emulator's logical size.
+    for name, size, wide in [
+        ("portrait", "600x1100", False),
+        ("landscape", "1280x900", True),
+        ("square", "900x900", True),
+    ]:
+        shell("am", "force-stop", PKG)
+        shell("wm", "size", size)
+        time.sleep(1)
+        open_launcher()
+        expect_layout(DEFAULT)
+        shot("04-" + name + "-home")
+        open_editor()
+        clock = find(preview("Clock"), desc=True)
+        nav = find(preview("Navigation"), desc=True)
+        fav = find(preview("Favorites"), desc=True)
+        if wide:
+            assert abs(clock[1] - nav[1]) <= 2 and clock[2] <= nav[0], (name, clock, nav)
+            assert fav[1] >= max(clock[3], nav[3]), (name, fav)
+        else:
+            assert clock[3] <= nav[1] and nav[3] <= fav[1], (name, clock, nav, fav)
+        shot("05-" + name + "-editor")
+        tap("Cancel")
+        expect_layout(DEFAULT)
+        mark("responsive_" + name + "_layout_and_persistence")
+
+
 
 try:
     run()
