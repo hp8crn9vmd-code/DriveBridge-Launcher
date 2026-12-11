@@ -39,6 +39,8 @@ public final class SettingsPanel extends ScrollView {
     private final Hooks hooks;
     private final LinearLayout content;
     private final boolean phoneMode;
+    private TextView updateStatus, updateLink;
+    private com.drivebridge.launcher.core.ReleaseVersion.Result updateResult;
 
     public SettingsPanel(Context context, Prefs prefs, IconCache icons, Supplier<List<AppEntry>> apps, Hooks hooks) {
         this(context, prefs, icons, apps, hooks, false);
@@ -164,7 +166,43 @@ public final class SettingsPanel extends ScrollView {
         TextView about = Ui.text(context, context.getString(R.string.settings_about_text, BuildConfig.VERSION_NAME), 14, false, R.color.text_muted);
         LinearLayout aboutCard = group();
         aboutCard.addView(about, new LinearLayout.LayoutParams(-1, -2));
+        if (phoneMode) {
+            updateStatus = Ui.text(context, "", 14, false, R.color.text_muted);
+            updateStatus.setPadding(0,Ui.dp(context,12),0,0);
+            aboutCard.addView(updateStatus,new LinearLayout.LayoutParams(-1,-2));
+            updateLink = Ui.pill(context,context.getString(R.string.update_open_release));
+            updateLink.setOnClickListener(v -> {
+                try {
+                    context.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(com.drivebridge.launcher.settings.ReleaseCheck.RELEASES_PAGE)));
+                } catch (android.content.ActivityNotFoundException unavailable) {
+                    android.widget.Toast.makeText(context,R.string.update_browser_missing,android.widget.Toast.LENGTH_SHORT).show();
+                }
+            });
+            aboutCard.addView(updateLink,new LinearLayout.LayoutParams(-2,-2));
+            renderUpdateStatus();
+        }
         if (previousScroll > 0) post(() -> scrollTo(0, previousScroll));
+    }
+
+    public void setUpdateResult(com.drivebridge.launcher.core.ReleaseVersion.Result result) {
+        updateResult = result;
+        renderUpdateStatus();
+    }
+
+    private void renderUpdateStatus() {
+        if (!phoneMode || updateStatus == null || updateLink == null) return;
+        if (updateResult == null) {
+            updateStatus.setText(R.string.update_checking);
+            Ui.visible(updateLink,false);
+            return;
+        }
+        switch (updateResult.status()) {
+            case AVAILABLE -> updateStatus.setText(getContext().getString(R.string.update_available,updateResult.version()));
+            case CURRENT -> updateStatus.setText(R.string.update_current);
+            case UNAVAILABLE -> updateStatus.setText(R.string.update_unavailable);
+        }
+        Ui.visible(updateLink,updateResult.status()==com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE);
     }
 
     private void section(int label) {

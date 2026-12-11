@@ -28,6 +28,8 @@ public final class PhoneSettingsActivity extends Activity {
     private static final int LOCATION_REQUEST = 7;
 
     private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
+    private boolean updateStarted;
     private final Handler main = new Handler(Looper.getMainLooper());
     private IconCache icons;
     private SettingsPanel panel;
@@ -80,6 +82,13 @@ public final class PhoneSettingsActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         icons.foreground(true);
+        if (!updateStarted) {
+            updateStarted = true;
+            updateWorker.execute(() -> {
+                var result = com.drivebridge.launcher.settings.ReleaseCheck.fetch(BuildConfig.VERSION_NAME);
+                main.post(() -> { if (!isDestroyed()) panel.setUpdateResult(result); });
+            });
+        }
     }
 
     @Override protected void onStop() {
@@ -96,6 +105,7 @@ public final class PhoneSettingsActivity extends Activity {
         main.removeCallbacksAndMessages(null);
         pendingLocation = null;
         background.shutdownNow();
+        updateWorker.shutdownNow();
         icons.shutdown();
         super.onDestroy();
     }

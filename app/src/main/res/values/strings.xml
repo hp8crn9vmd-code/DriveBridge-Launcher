@@ -128,4 +128,10 @@
     <string name="settings_phone_app">Phone app shortcut</string>
     <string name="settings_pick_phone">Choose phone app</string>
     <string name="settings_phone_app_hint">Opens your chosen installed phone app through DriveBridge. Calls and call audio depend on the app and host.</string>
+    <string name="update_checking">Checking stable releases…</string>
+    <string name="update_available">Stable release %1$s is available. Review the official release before installing.</string>
+    <string name="update_current">No newer stable release found.</string>
+    <string name="update_unavailable">Could not verify the latest stable release.</string>
+    <string name="update_open_release">View official release</string>
+    <string name="update_browser_missing">No browser available.</string>
 </resources>
