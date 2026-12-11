@@ -17,12 +17,6 @@ This compares user-visible behaviour with the DriveDeck adaptation shipped with 
 | **Two live apps side by side** | **Yes (private host interface)** | **No: Profile API v1 allows one live window** |
 | Per-app DPI correction | Host feature | Host feature (unchanged) |
 
-## Closing the remaining gap
+## Development authority
 
-The split page in DriveDeck uses `IEmbeddedDisplayGateway`, which accepts only an APK signed with the host's key. To match it without sharing keys, the host needs a public split capability, for example:
-
-- a new capability bit, `CAP_SPLIT = 1 << 7`;
-- `setSplitLayout(boolean enabled, int dividerPermille)` on the session;
-- `requestLaunchInPane(int pane, String packageName, String activityName)` with pane 0 or 1.
-
-The host still owns both windows, their input and their lifetime, exactly as it does for the single window today. The work belongs in the DriveBridge host repository, and this launcher will turn on its split page when the host advertises the capability.
+This table is historical comparison evidence, not an active development plan. All remaining development is governed exclusively by [Master Engineering Plan revision 1.0](engineering/MASTER_PLAN.md), DB-P01–DB-P14.
