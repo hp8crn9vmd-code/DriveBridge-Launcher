@@ -18,6 +18,13 @@ public final class UpdateDownload {
     public enum Result { VERIFIED, NOT_CURRENT, INVALID, UNAVAILABLE }
 
     public static Result verifyLatest(Context context,String expectedTag){
+        return verifyLatest(context,expectedTag,null);
+    }
+
+    /** Called synchronously only while the verified private file still exists. */
+    interface VerifiedConsumer { void accept(File apk,long size,String hash) throws Exception; }
+
+    static Result verifyLatest(Context context,String expectedTag,VerifiedConsumer consumer){
         if(!ReleaseDownloadPolicy.validTag(expectedTag))return Result.INVALID;
         File temp=null;
         try{
@@ -49,7 +56,10 @@ public final class UpdateDownload {
                 out.getFD().sync();
             }
             return switch(ApkUpdateVerifier.verify(context,temp,apkSize,manifest,expectedTag)){
-                case VERIFIED->Result.VERIFIED;
+                case VERIFIED->{
+                    if(consumer!=null)consumer.accept(temp,apkSize,ReleaseIntegrity.expectedHash(manifest,filename));
+                    yield Result.VERIFIED;
+                }
                 case INVALID_CHECKSUM,INVALID_IDENTITY->Result.INVALID;
                 case UNAVAILABLE->Result.UNAVAILABLE;
             };

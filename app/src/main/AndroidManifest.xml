@@ -3,6 +3,7 @@
 
     <!-- Optional weather line: one request to api.open-meteo.com with a rounded, last-known location. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- The app drawer lists launchable apps only. QUERY_ALL_PACKAGES is not needed. -->
@@ -44,6 +45,8 @@
             <meta-data android:name="com.headswap.desk.component.UPDATE_PAGE"
                 android:value="https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/releases" />
         </activity>
+
+        <receiver android:name=".settings.UpdateResultReceiver" android:exported="false" />
 
         <!-- Phone entry: settings only. The car desktop is opened by HeadSwap Desktop. -->
         <activity

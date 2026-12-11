@@ -140,4 +140,14 @@
     <string name="update_changed">The published release changed. Reopen Settings to check again.</string>
     <string name="update_invalid">Update refused: package identity or integrity check failed.</string>
     <string name="update_verification_failed">Could not complete package verification.</string>
+    <string name="update_install">Prepare verified update</string>
+    <string name="update_install_permission">Allow this app to request installation in Android settings, then return and try again.</string>
+    <string name="update_install_preparing">Downloading, verifying and staging the update.</string>
+    <string name="update_install_ready">Verified update staged. Continue only when ready to update.</string>
+    <string name="update_install_continue">Continue to Android installer</string>
+    <string name="update_install_waiting">Waiting for Android installer response.</string>
+    <string name="update_install_confirm">Android requires your confirmation.</string>
+    <string name="update_install_confirm_button">Open Android confirmation</string>
+    <string name="update_install_failed">Update preparation or installation failed or was cancelled.</string>
+    <string name="update_install_success">Android reported successful installation.</string>
 </resources>

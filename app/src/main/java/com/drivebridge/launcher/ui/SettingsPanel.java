@@ -32,6 +32,7 @@ public final class SettingsPanel extends ScrollView {
         /** Called when weather is switched on; the phone screen asks for location there. */
         void weatherEnabled(Consumer<Boolean> granted);
         default void verifyUpdate() {}
+        default void installUpdate() {}
     }
 
     private final Prefs prefs;
@@ -40,7 +41,9 @@ public final class SettingsPanel extends ScrollView {
     private final Hooks hooks;
     private final LinearLayout content;
     private final boolean phoneMode;
-    private TextView updateStatus, updateLink, verifyButton, verificationStatus;
+    private TextView updateStatus, updateLink, verifyButton, verificationStatus, installButton, installStatus;
+    private int installLabel, installAction=R.string.update_install;
+    private boolean installEnabled=true;
     private int verificationLabel;
     private boolean verificationRunning;
     private com.drivebridge.launcher.core.ReleaseVersion.Result updateResult;
@@ -188,6 +191,11 @@ public final class SettingsPanel extends ScrollView {
             aboutCard.addView(verifyButton,new LinearLayout.LayoutParams(-2,-2));
             verificationStatus=Ui.text(context,"",14,false,R.color.text_muted);
             aboutCard.addView(verificationStatus,new LinearLayout.LayoutParams(-1,-2));
+            installButton=Ui.pill(context,context.getString(installAction));
+            installButton.setOnClickListener(v->hooks.installUpdate());
+            aboutCard.addView(installButton,new LinearLayout.LayoutParams(-2,-2));
+            installStatus=Ui.text(context,"",14,false,R.color.text_muted);
+            aboutCard.addView(installStatus,new LinearLayout.LayoutParams(-1,-2));
             renderUpdateStatus();
         }
         if (previousScroll > 0) post(() -> scrollTo(0, previousScroll));
@@ -204,11 +212,20 @@ public final class SettingsPanel extends ScrollView {
         renderUpdateStatus();
     }
 
+    public void setInstallState(int label,int action,boolean enabled){
+        installLabel=label;installAction=action;installEnabled=enabled;renderUpdateStatus();
+    }
+
     private void renderUpdateStatus() {
         if (!phoneMode || updateStatus == null || updateLink == null) return;
         boolean available=updateResult!=null&&updateResult.status()==com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE;
         Ui.visible(verifyButton,available);
-        verifyButton.setEnabled(!verificationRunning);
+        verifyButton.setEnabled(!verificationRunning && installAction==R.string.update_install);
+        Ui.visible(installButton,available);
+        installButton.setText(installAction);
+        installButton.setEnabled(installEnabled&&!verificationRunning);
+        Ui.visible(installStatus,installLabel!=0);
+        if(installLabel!=0)installStatus.setText(installLabel);
         Ui.visible(verificationStatus,verificationLabel!=0);
         if(verificationLabel!=0)verificationStatus.setText(verificationLabel);
         if (updateResult == null) {

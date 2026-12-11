@@ -3,6 +3,7 @@ package com.drivebridge.launcher;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,7 +30,10 @@ public final class PhoneSettingsActivity extends Activity {
 
     private final ExecutorService background = Executors.newSingleThreadExecutor();
     private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
-    private boolean updateStarted, verificationRunning;
+    private boolean updateStarted, verificationRunning, phoneResumed, committed;
+    private int installSession=-1;
+    private volatile boolean destroyed;
+    private final Runnable installPoll=this::refreshInstallState;
     private com.drivebridge.launcher.core.ReleaseVersion.Result discovered;
     private final Handler main = new Handler(Looper.getMainLooper());
     private IconCache icons;
@@ -53,6 +57,7 @@ public final class PhoneSettingsActivity extends Activity {
         panel = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() { return null; }
             @Override public void verifyUpdate() { verifyAvailableUpdate(); }
+            @Override public void installUpdate() { installAvailableUpdate(); }
             @Override public void weatherEnabled(Consumer<Boolean> granted) {
                 if (Weather.hasPermission(PhoneSettingsActivity.this)) { granted.accept(true); return; }
                 pendingLocation = granted;
@@ -115,6 +120,98 @@ public final class PhoneSettingsActivity extends Activity {
         });
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        phoneResumed=true;
+        refreshInstallState();
+    }
+
+    @Override protected void onPause() {
+        phoneResumed=false;
+        main.removeCallbacks(installPoll);
+        super.onPause();
+    }
+
+    private void installAvailableUpdate() {
+        if(!phoneResumed||verificationRunning||destroyed)return;
+        if(installSession>=0){
+            if(!committed){
+                try{
+                    com.drivebridge.launcher.settings.UpdateResultReceiver.track(installSession);
+                    com.drivebridge.launcher.settings.UpdateInstaller.commit(this,installSession);
+                    committed=true;
+                    refreshInstallState();
+                }catch(Exception failed){
+                    discardInstall();
+                    panel.setInstallState(R.string.update_install_failed,R.string.update_install,false);
+                }
+            }else{
+                Intent confirmation=com.drivebridge.launcher.settings.UpdateResultReceiver.takeConfirmation(installSession);
+                if(confirmation!=null){
+                    try{
+                        startActivity(confirmation);
+                        panel.setInstallState(R.string.update_install_waiting,R.string.update_install,false);
+                    }catch(RuntimeException failed){
+                        discardInstall();
+                        panel.setInstallState(R.string.update_install_failed,R.string.update_install,true);
+                    }
+                }
+            }
+            return;
+        }
+        if(discovered==null||discovered.status()!=com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE)return;
+        if(!getPackageManager().canRequestPackageInstalls()){
+            try{
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:"+getPackageName())));
+                panel.setInstallState(R.string.update_install_permission,R.string.update_install,true);
+            }catch(RuntimeException unavailable){panel.setInstallState(R.string.update_install_failed,R.string.update_install,true);}
+            return;
+        }
+        verificationRunning=true;
+        panel.setVerificationState(R.string.update_verifying,true);
+        panel.setInstallState(R.string.update_install_preparing,R.string.update_install,false);
+        String tag=discovered.version();
+        updateWorker.execute(()->{
+            var result=com.drivebridge.launcher.settings.UpdateInstaller.prepare(getApplicationContext(),tag);
+            if(destroyed){com.drivebridge.launcher.settings.UpdateInstaller.abandon(getApplicationContext(),result.sessionId());return;}
+            main.post(()->{
+                if(destroyed){com.drivebridge.launcher.settings.UpdateInstaller.abandon(getApplicationContext(),result.sessionId());return;}
+                verificationRunning=false;
+                installSession=result.sessionId();
+                committed=false;
+                panel.setVerificationState(0,false);
+                panel.setInstallState(installSession>=0?R.string.update_install_ready:R.string.update_install_failed,
+                        installSession>=0?R.string.update_install_continue:R.string.update_install,true);
+            });
+        });
+    }
+
+    private void refreshInstallState(){
+        main.removeCallbacks(installPoll);
+        if(!phoneResumed||installSession<0||!committed)return;
+        int status=com.drivebridge.launcher.settings.UpdateResultReceiver.status(installSession);
+        if(status==android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION){
+            panel.setInstallState(R.string.update_install_confirm,R.string.update_install_confirm_button,true);
+        }else if(status==Integer.MIN_VALUE){
+            panel.setInstallState(R.string.update_install_waiting,R.string.update_install,false);
+        }else{
+            discardInstall();
+            panel.setInstallState(status==android.content.pm.PackageInstaller.STATUS_SUCCESS?
+                    R.string.update_install_success:R.string.update_install_failed,R.string.update_install,true);
+            return;
+        }
+        main.postDelayed(installPoll,500);
+    }
+
+    private void discardInstall(){
+        int id=installSession;
+        installSession=-1;committed=false;
+        main.removeCallbacks(installPoll);
+        com.drivebridge.launcher.settings.UpdateResultReceiver.forget(id);
+        com.drivebridge.launcher.settings.UpdateInstaller.abandon(this,id);
+    }
+
     @Override protected void onStop() {
         icons.foreground(false);
         super.onStop();
@@ -126,6 +223,8 @@ public final class PhoneSettingsActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        destroyed=true;
+        discardInstall();
         main.removeCallbacksAndMessages(null);
         pendingLocation = null;
         background.shutdownNow();
