@@ -80,7 +80,7 @@ public class FavoritesTest {
         assertEquals(Set.of("b/B", "c/C"), f.membershipSnapshot());
         try {
             before.add("d/D");
-            fail("Membership snapshot must be immutable");
+            org.junit.Assert.fail("Membership snapshot must be immutable");
         } catch (UnsupportedOperationException expected) {
             assertFalse(f.contains("d/D"));
         }
