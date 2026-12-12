@@ -1,0 +1,63 @@
+# DB-P10 Advanced Widgets — preflight
+
+Status: IN_PROGRESS (2026-12-12). Tracking: [DriveBridge-Launcher #4](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/4). Plan: [MASTER_PLAN](https://github.com/hp8crn9vmd-code/DriveBridge/blob/main/docs/engineering/MASTER_PLAN.md) section 10 ("Workspace Editor").
+
+## Scope (issue #4, plan section 10)
+
+Widgets:
+- Real clock/date, navigation, music, weather, phone, favorites, voice entry, connectivity, and optional performance widgets.
+- Investigate native Android AppWidget hosting, with permissions and provider support.
+- No placeholder or fake widgets.
+
+Editor:
+- Versioned saved layouts, real preview, grid alignment and collision avoidance.
+- Add/remove, drag/drop, resize, undo, reset, cancel/save, and multiple presets or profiles.
+
+Editing and entertainment video only in safe stationary contexts. Unknown driving state must not be treated as verified parked.
+
+Acceptance (issue #4):
+- Real provider data and permissions; no fake widgets.
+- Gesture, persistence and responsive layout tests.
+- Editing only in a safe context.
+- Exact commits, runs, results and limitations recorded.
+
+The owner deferred emulator runs to the release-candidate batch (2026-12-11). Steps here are unit and build evidence until then.
+
+## Inventory on main f5cc22b (not completion)
+
+| Plan item | Present | Gap |
+| --- | --- | --- |
+| Versioned saved layouts | `WidgetLayout` v5 with v1–v4 migration, bounded decode, defaults | One layout only |
+| Real preview | The editor preview arranges tiles with the live grid plan | Tiles show names, not widget content |
+| Grid alignment and collision avoidance | A one- or two-column flow from `cells()`; overlap is impossible by construction | Not free-form placement (the plan says free-form is not proven) |
+| Add/remove | Visibility toggles for the eight kinds; the last visible widget cannot be hidden | No instances beyond the fixed set |
+| Drag/drop | Identity-based drop with a revision token (`WidgetEditHistory.drop`). Runtime verified on standalone API 36 (DB-P01 harness, run 47898745929) | Projected touch not verified |
+| Resize | Compact/wide toggle | No size other than one or two columns |
+| Undo, reset, cancel/save | Present. The draft never mutates the saved layout; verified in the DB-P01 harness | — |
+| Presets/profiles | None | Missing |
+| Clock/date | Real system time (`ClockText`) | — |
+| Navigation | Shortcut to the chosen navigation app | No route data. None is available without a navigation-provider API, so not claimed |
+| Music | Host now-playing with media commands (`MusicWidget`) | — |
+| Weather | Open-Meteo with coarse, rounded location, after permission | Network failure shows "unavailable" |
+| Phone, voice | Shortcuts to the chosen apps | No call state in the widget |
+| Favorites | Six user-selected apps | — |
+| Connectivity | Host connection state (`HostObservation`) | No phone network state |
+| Performance | None | Optional in the plan |
+| Native AppWidget hosting | None | Investigation required |
+| Safe editing context | The editor opens from the home page at any time | **No driving-state source exists in the launcher or the shared SDK.** Editing is therefore not gated |
+
+## Steps
+
+1. **Safe editing context.** Driving state is unknown, so it cannot be treated as parked. Proposed:
+   - the car-screen editor opens only after an explicit "Vehicle is parked" confirmation each time, labelled as the driver's statement, not a verified state;
+   - the phone settings screen offers the same editor without the car-screen gate.
+
+   Any future verified source would replace the confirmation.
+2. **Real preview.** Preview tiles render a scaled snapshot of each widget's current content (clock, weather, music, favorites), not names.
+3. **Presets.** A bounded, versioned set of named widget layouts with switching. Names come from a fixed list (for example Day, Night, Trip), so no free text is typed on the car screen.
+4. **Connectivity.** Add the phone's network class (none, Wi-Fi, cellular) and validation state through `ConnectivityManager`. No SSID, operator or address, per the telemetry rules.
+5. **AppWidget investigation.** Document `AppWidgetHost` binding (`BIND_APPWIDGET` consent through `ACTION_APPWIDGET_BIND`), provider sizing, update cost and projection constraints. Prototype only if feasible without fake widgets.
+6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
+7. **Optional performance widget.** Only measured values from the existing telemetry. Deferred until DB-P02/P12 measurements exist.
+8. **Runtime** (gestures, persistence, responsive layouts and projected touch) in the release-candidate batch.
+9. **Acceptance review.**
