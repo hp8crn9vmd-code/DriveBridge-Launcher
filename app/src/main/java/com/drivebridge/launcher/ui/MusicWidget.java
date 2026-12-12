@@ -46,6 +46,12 @@ public final class MusicWidget extends LinearLayout {
         clear(false);
     }
 
+    /** Editor preview: the track shown now, or the current status. */
+    public String previewText() {
+        String track = com.drivebridge.launcher.core.WidgetPreviewText.join(title.getText(), artist.getText());
+        return track != null ? track : com.drivebridge.launcher.core.WidgetPreviewText.clip(status.getText());
+    }
+
     public void clear(boolean allowed) {
         title.setText("");
         artist.setText("");

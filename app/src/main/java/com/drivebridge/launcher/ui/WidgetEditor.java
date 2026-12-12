@@ -23,15 +23,22 @@ public final class WidgetEditor {
     private final Context context;
     private final LinearLayout rows;
     private final int previewWidthDp;
+    private final java.util.function.Function<WidgetLayout.Kind,String> preview;
     private record DragToken(WidgetEditor owner,WidgetLayout.Kind kind,long revision){}
-    private WidgetEditor(Context context,WidgetLayout current,int previewWidthDp){
+    private WidgetEditor(Context context,WidgetLayout current,int previewWidthDp,java.util.function.Function<WidgetLayout.Kind,String> preview){
         this.context=context;history=new WidgetEditHistory(current);this.previewWidthDp=Math.max(1,previewWidthDp);
+        this.preview=preview;
         rows=new LinearLayout(context);rows.setOrientation(LinearLayout.VERTICAL);
         int pad=Ui.dp(context,16);rows.setPadding(pad,pad,pad,pad);
         render();
     }
     public static void open(Context context,WidgetLayout current,int previewWidthDp,Consumer<WidgetLayout> save){
-        var editor=new WidgetEditor(context,current,previewWidthDp);
+        open(context,current,previewWidthDp,save,null);
+    }
+    /** preview gives each widget's live content; null where it is not available (the phone editor). */
+    public static void open(Context context,WidgetLayout current,int previewWidthDp,Consumer<WidgetLayout> save,
+                            java.util.function.Function<WidgetLayout.Kind,String> preview){
+        var editor=new WidgetEditor(context,current,previewWidthDp,preview);
         ScrollView scroll=new ScrollView(context);scroll.addView(editor.rows);
         AlertDialog dialog=new AlertDialog.Builder(context).setTitle(R.string.widget_edit)
             .setView(scroll).setNegativeButton(R.string.action_cancel,null)
@@ -87,9 +94,24 @@ public final class WidgetEditor {
                 row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);
                 rows.addView(row,new LinearLayout.LayoutParams(-1,-2));used=0;last=cell.row();
             }
-            TextView tile=Ui.text(context,context.getString(label(cell.kind())),14,true,R.color.text);
+            String name=context.getString(label(cell.kind()));
+            String live=preview==null?null:preview.apply(cell.kind());
+            TextView tile=Ui.text(context,name,14,true,R.color.text);
+            if(live!=null){
+                // Live content from the widget itself, never sample data.
+                var text=new android.text.SpannableStringBuilder(name).append('\n');
+                int start=text.length();
+                text.append(live);
+                text.setSpan(new android.text.style.ForegroundColorSpan(Ui.color(context,R.color.text_muted)),start,text.length(),0);
+                text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.NORMAL),start,text.length(),0);
+                text.setSpan(new android.text.style.RelativeSizeSpan(.86f),start,text.length(),0);
+                tile.setText(text);
+                tile.setMaxLines(3);
+            }
             tile.setGravity(Gravity.CENTER);tile.setBackground(Ui.glass(context,12));
-            tile.setContentDescription(context.getString(R.string.widget_preview_tile,context.getString(label(cell.kind()))));
+            int tilePad=Ui.dp(context,6);tile.setPadding(tilePad,tilePad,tilePad,tilePad);
+            tile.setContentDescription(live==null?context.getString(R.string.widget_preview_tile,name)
+                    :context.getString(R.string.widget_preview_tile_live,name,live));
             tile.setOnLongClickListener(v->beginDrag(v,cell.kind()));
             tile.setOnClickListener(v->{
                 for(var widget:draft().widgets())if(widget.kind()==cell.kind()){
@@ -97,7 +119,7 @@ public final class WidgetEditor {
                 }
             });
             installDragTarget(tile,cell.kind(),columns>1);
-            var p=new LinearLayout.LayoutParams(0,Ui.dp(context,76),cell.span());int gap=Ui.dp(context,4);
+            var p=new LinearLayout.LayoutParams(0,Ui.dp(context,preview==null?76:88),cell.span());int gap=Ui.dp(context,4);
             p.setMargins(gap,gap,gap,gap);row.addView(tile,p);used+=cell.span();
         }
         if(row!=null&&used<columns)row.addView(new View(context),new LinearLayout.LayoutParams(0,1,columns-used));

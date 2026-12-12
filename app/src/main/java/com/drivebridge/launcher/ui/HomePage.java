@@ -176,15 +176,30 @@ public final class HomePage extends ScrollView {
                 com.drivebridge.launcher.core.EditingContext.Surface.CAR_SCREEN,
                 com.drivebridge.launcher.core.EditingContext.current());
         switch(decision){
-            case ALLOW->WidgetEditor.open(context,layout,dp,prefs::setWidgetLayout);
+            case ALLOW->WidgetEditor.open(context,layout,dp,prefs::setWidgetLayout,this::previewText);
             case BLOCK->{}
             case CONFIRM_PARKED->new android.app.AlertDialog.Builder(context).setTitle(R.string.widget_edit)
                     .setMessage(R.string.widget_edit_parked_message)
                     .setPositiveButton(R.string.widget_edit_parked_confirm,(d,w)->{
-                        if(isAttachedToWindow())WidgetEditor.open(context,prefs.widgetLayout(),dp,prefs::setWidgetLayout);
+                        if(isAttachedToWindow())WidgetEditor.open(context,prefs.widgetLayout(),dp,prefs::setWidgetLayout,this::previewText);
                     })
                     .setNegativeButton(R.string.action_cancel,null).show();
         }
+    }
+
+    /** DB-P10 real preview: what each widget shows now, from the same views. */
+    public String previewText(WidgetLayout.Kind kind){
+        return switch(kind){
+            case CLOCK->com.drivebridge.launcher.core.WidgetPreviewText.join(clock.getText(),date.getText());
+            case NAVIGATION->com.drivebridge.launcher.core.WidgetPreviewText.clip(navigationLabel.getText());
+            case FAVORITES->com.drivebridge.launcher.core.WidgetPreviewText.favorites(
+                    shown.stream().map(app->app.label).toList(),2);
+            case WEATHER->com.drivebridge.launcher.core.WidgetPreviewText.clip(weather.getText());
+            case MUSIC->music.previewText();
+            case VOICE->voiceCard.previewText();
+            case PHONE->phoneCard.previewText();
+            case CONNECTION->com.drivebridge.launcher.core.WidgetPreviewText.clip(connectionStatus.getText());
+        };
     }
 
     public void reloadLayout(){layout=prefs.widgetLayout();renderWidgets();}
