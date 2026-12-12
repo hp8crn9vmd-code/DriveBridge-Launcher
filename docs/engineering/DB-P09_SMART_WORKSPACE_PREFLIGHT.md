@@ -23,7 +23,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
 
 | Plan item | Present | Gap |
 | --- | --- | --- |
-| Modes | `WorkspaceRenderPlan` presents MAIN_ONLY, MUSIC_LEFT/RIGHT (app + music widget) and CATALOG (app + catalog). A host split pair gives two apps | No named six-mode model. Minimal and Custom Workspace are not defined as modes |
+| Modes | `WorkspaceRenderPlan` presents MAIN_ONLY, MUSIC_LEFT/RIGHT (app + music widget) and CATALOG (app + catalog). A host split pair gives two apps | No named six-mode model (addressed in step 3). Minimal and Custom Workspace are not defined by the plan |
 | Dock edges | `Prefs.dockEdge` −1 (legacy bottom) and 0–3. Host-observed bounds are confirmed by `WorkspaceConfirmation` against the shared SDK | — |
 | Ratios | `Prefs.splitRatio` 250–750. Catalog ratio through the shared `CatalogWorkspace` | — |
 | Saved app pairs | One resume pair (`resume_first/second/ratio`) after an observed split | No user-saved list of pairs (addressed in step 2) |
@@ -42,7 +42,7 @@ Shared SDK geometry (`profile-sdk`, `WorkspaceBounds`, `CatalogWorkspace`) is ex
    - App + catalog tiling on every edge and side across 101 ratios.
 
    A mutation (rounding the host conversion up instead of down) is caught only with the remainder scales 4/3 and 5/3, which were added for that reason.
-2. **Saved app pairs (this change).** `core/SavedPairs`:
+2. **Saved app pairs** ([PR #21](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/pull/21), merged as `5cbfa00`). `core/SavedPairs`:
    - stores at most 8 ordered pairs (first window, second window, first-window share 250–750), most recent first;
    - uses a versioned form (`v1`); unknown versions, malformed lines, same-package pairs, out-of-range ratios and duplicates are dropped, never thrown;
    - re-saving a pair moves it to the front and updates its ratio; a full list evicts the oldest.
@@ -53,6 +53,23 @@ Shared SDK geometry (`profile-sdk`, `WorkspaceBounds`, `CatalogWorkspace`) is ex
    - A pair is saved only when the host observes exactly the requested apps and ratio after a user choice. Restores, failures and resets never save. Uninstalled apps are hidden, not deleted.
 
    Evidence: `SavedPairsTest` (8 tests); local unit tests 175/0 and `assembleDebug`. The dialog and the observation hook are UI code and are not unit-tested; the paired runtime check is in the release-candidate batch.
-3. **Mode model.** Name the six modes over the existing presentations, without new fake capabilities. Not started.
+3. **Mode model (this change).** `core/WorkspaceMode` names the six plan modes over the existing composition and adds no capability:
+
+   | Mode | Reported when | Available when |
+   | --- | --- | --- |
+   | Minimal | Home with no placed application | Always |
+   | Full App | One placed application, whole content area | An application is placed |
+   | Dual Apps | A split pair whose apps and ratio were observed | The host reports split support |
+   | App + Catalog | A placed application beside the catalog at host-confirmed bounds | The host reports catalog support and an application is placed |
+   | App + Widgets | A placed application beside the music widget column | The measured viewport affords the column and an application is placed |
+   | Custom Workspace | Never | Not implemented |
+
+   - A requested but unconfirmed split or catalog is a transition, never a mode.
+   - The launcher logs the mode name on change for diagnostics, with no application identity.
+   - Evidence: `WorkspaceModeTest` (4 tests, including that Custom is never reported); local unit tests 179/0 and `assembleDebug`.
+   - **Owner questions.**
+     - The plan does not define Minimal or Custom Workspace. Minimal is interpreted here as the home with no placed application.
+     - Custom Workspace has no user-defined layout model, so it is reported as not implemented rather than presented. It needs an owner definition before work starts.
+     - App + Widgets currently means the music column only; the home widget editor does not place widgets beside an application.
 4. **Paired runtime** (resize, touches, edges, orientations, reconnect) in the release-candidate batch.
 5. **Acceptance review.**
