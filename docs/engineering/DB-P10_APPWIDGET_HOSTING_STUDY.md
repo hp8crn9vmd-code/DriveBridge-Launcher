@@ -37,3 +37,7 @@ Feasible as a bounded prototype, with no private API, no new dangerous permissio
 4. **Evidence.** Unit tests for the model, ID lifecycle and size mapping. Runtime in the release-candidate batch: binding consent, rendering on the owned display, click display and task ownership, provider removal.
 
 Not in scope: widgets on the lock screen, widget stacks, or any widget that requires `BIND_APPWIDGET` without consent.
+
+## Prototype (EV-226)
+
+Built to the proposed design, steps 1–3. Step 4's runtime checks are open; see the preflight, step 5.

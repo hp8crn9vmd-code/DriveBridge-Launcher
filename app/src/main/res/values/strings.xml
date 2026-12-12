@@ -127,6 +127,16 @@
     <string name="phone_network_cellular">mobile data</string>
     <string name="phone_network_ethernet">Ethernet</string>
     <string name="phone_network_other">other</string>
+    <string name="native_widget_section">Android widgets</string>
+    <string name="native_widget_scope">Widgets from installed apps, shown below the home widgets on the car screen. Android asks for consent the first time. Up to 4.</string>
+    <string name="native_widget_add">Add Android widget…</string>
+    <string name="native_widget_option">%1$s (%2$s)</string>
+    <string name="native_widget_remove">Remove %1$s</string>
+    <string name="native_widget_missing">Unavailable widget</string>
+    <string name="native_widget_added">Widget added.</string>
+    <string name="native_widget_failed">The widget could not be added.</string>
+    <string name="native_widget_full">Up to 4 Android widgets. Remove one first.</string>
+    <string name="native_widget_none">No installed app offers widgets.</string>
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>

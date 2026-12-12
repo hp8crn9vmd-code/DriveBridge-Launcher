@@ -134,6 +134,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private WorkspaceMode observedMode;
     /** DB-P10 connectivity widget: the default network's class and validation, while started. */
     private android.net.ConnectivityManager.NetworkCallback networkCallback;
+    /** DB-P10 native widgets: hosted on this display while started, bound only from the phone. */
+    private android.appwidget.AppWidgetHost widgetHost;
+    private final java.util.Map<Integer, android.appwidget.AppWidgetHostView> nativeViews = new java.util.HashMap<>();
+    private boolean widgetHostListening;
     /** DB-P09 Custom Workspace restore in progress, owned by one session; null when idle. */
     private WorkspaceRestore workspaceRestore;
     private int restoreSession;
@@ -241,6 +245,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         started = true;
         icons.foreground(true);
         watchPhoneNetwork();
+        startNativeWidgets();
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
             bars.hide(WindowInsets.Type.systemBars());
@@ -276,6 +281,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     @Override protected void onStop() {
         stopPhoneNetwork();
+        stopNativeWidgets();
         cancelWorkspaceRestore();
         invalidateNotifications();
         invalidateMedia();
@@ -487,6 +493,48 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         } catch (RuntimeException unavailable) {
             home.setPhoneNetwork(null);
         }
+    }
+
+    private void startNativeWidgets() {
+        if (widgetHost == null) widgetHost = new android.appwidget.AppWidgetHost(this, com.drivebridge.launcher.settings.NativeWidgetFlow.HOST_ID);
+        try {
+            widgetHost.startListening();
+            widgetHostListening = true;
+        } catch (RuntimeException unavailable) {
+            widgetHostListening = false;
+        }
+        refreshNativeWidgets();
+    }
+
+    private void stopNativeWidgets() {
+        if (widgetHost == null || !widgetHostListening) return;
+        try { widgetHost.stopListening(); } catch (RuntimeException ignored) { }
+        widgetHostListening = false;
+    }
+
+    private void refreshNativeWidgets() {
+        if (widgetHost == null) return;
+        var manager = android.appwidget.AppWidgetManager.getInstance(this);
+        List<android.appwidget.AppWidgetHostView> views = new ArrayList<>();
+        List<Integer> heights = new ArrayList<>();
+        java.util.Set<Integer> kept = new java.util.HashSet<>();
+        float density = getResources().getDisplayMetrics().density;
+        for (var entry : prefs.nativeWidgets().entries()) {
+            var info = manager == null ? null : manager.getAppWidgetInfo(entry.id());
+            // A missing provider gets the system error view from createView, never a substitute.
+            var view = nativeViews.get(entry.id());
+            var shownInfo = view == null ? null : view.getAppWidgetInfo();
+            // Reuse the view while its provider is unchanged; info objects are fresh copies each call.
+            if (view == null || !java.util.Objects.equals(shownInfo == null ? null : shownInfo.provider, info == null ? null : info.provider)) {
+                view = widgetHost.createView(this, entry.id(), info);
+                nativeViews.put(entry.id(), view);
+            }
+            kept.add(entry.id());
+            views.add(view);
+            heights.add(com.drivebridge.launcher.core.NativeWidgets.heightDp(info == null ? 0 : Math.round(info.minHeight / density)));
+        }
+        nativeViews.keySet().retainAll(kept);
+        home.setNativeWidgets(views, heights);
     }
 
     private void stopPhoneNetwork() {
@@ -1896,6 +1944,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case "music_right":
                 arrange();
                 layoutChanged();
+                break;
+            case "native_widgets":
+                refreshNativeWidgets();
                 break;
             case "home_widget_layout":
                 home.reloadLayout();

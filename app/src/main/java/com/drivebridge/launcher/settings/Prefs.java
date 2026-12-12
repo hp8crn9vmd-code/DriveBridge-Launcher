@@ -140,6 +140,13 @@ public final class Prefs {
     public int homeWidthDp() { return Math.max(1, Math.min(4096, prefs.getInt("home_width_dp", 720))); }
     public void setHomeWidthDp(int dp) { prefs.edit().putInt("home_width_dp", Math.max(1, Math.min(4096, dp))).apply(); }
 
+    public com.drivebridge.launcher.core.NativeWidgets nativeWidgets() {
+        return com.drivebridge.launcher.core.NativeWidgets.decode(prefs.getString("native_widgets", null));
+    }
+    public void setNativeWidgets(com.drivebridge.launcher.core.NativeWidgets widgets) {
+        prefs.edit().putString("native_widgets", widgets.encode()).apply();
+    }
+
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
     public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
 }
