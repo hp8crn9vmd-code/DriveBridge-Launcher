@@ -160,6 +160,14 @@ public final class SettingsPanel extends ScrollView {
             content.addView(add, params);
         }
 
+        if (phoneMode) {
+            // DB-P10: the phone screen is outside the projected view, so editing needs no parked statement here.
+            section(R.string.widget_edit_phone_section);
+            TextView editWidgets = Ui.pill(context, context.getString(R.string.widget_edit));
+            editWidgets.setOnClickListener(v -> WidgetEditor.open(context, prefs.widgetLayout(), prefs.homeWidthDp(), prefs::setWidgetLayout));
+            content.addView(editWidgets, new LinearLayout.LayoutParams(-2, -2));
+        }
+
         Runnable phone = hooks.phoneScreen();
         if (phone != null) {
             section(R.string.settings_phone_screen);

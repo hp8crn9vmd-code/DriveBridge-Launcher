@@ -57,7 +57,7 @@ public final class HomePage extends ScrollView {
         edit.setOnClickListener(v->{
             int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
             int dp=(int)(inner/getResources().getDisplayMetrics().density);
-            WidgetEditor.open(context,layout,dp,prefs::setWidgetLayout);
+            openEditorSafely(context,dp);
         });
         content.addView(edit,new LinearLayout.LayoutParams(-2,-2));
         widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
@@ -155,6 +155,10 @@ public final class HomePage extends ScrollView {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (w != oldw) post(this::renderWidgets);
+        int inner = Math.max(0, w - content.getPaddingLeft() - content.getPaddingRight());
+        int dp = (int) (inner / getResources().getDisplayMetrics().density);
+        // Lets the phone editor preview the car-screen grid; a width only, no identity.
+        if (dp > 0 && dp != prefs.homeWidthDp()) prefs.setHomeWidthDp(dp);
     }
 
     private LinearLayout card(Context context){
@@ -166,6 +170,23 @@ public final class HomePage extends ScrollView {
     public boolean musicEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.MUSIC && w.visible()); }
     public void clearMusic(boolean allowed) { music.clear(allowed); }
     public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); }
+    /** DB-P10: driving state is unknown, so the car-screen editor needs the driver's statement each time. */
+    private void openEditorSafely(Context context,int dp){
+        var decision=com.drivebridge.launcher.core.EditingContext.decide(
+                com.drivebridge.launcher.core.EditingContext.Surface.CAR_SCREEN,
+                com.drivebridge.launcher.core.EditingContext.current());
+        switch(decision){
+            case ALLOW->WidgetEditor.open(context,layout,dp,prefs::setWidgetLayout);
+            case BLOCK->{}
+            case CONFIRM_PARKED->new android.app.AlertDialog.Builder(context).setTitle(R.string.widget_edit)
+                    .setMessage(R.string.widget_edit_parked_message)
+                    .setPositiveButton(R.string.widget_edit_parked_confirm,(d,w)->{
+                        if(isAttachedToWindow())WidgetEditor.open(context,prefs.widgetLayout(),dp,prefs::setWidgetLayout);
+                    })
+                    .setNegativeButton(R.string.action_cancel,null).show();
+        }
+    }
+
     public void reloadLayout(){layout=prefs.widgetLayout();renderWidgets();}
     public void setTime(CharSequence time,CharSequence day){
         if(!android.text.TextUtils.equals(clock.getText(),time))clock.setText(time);

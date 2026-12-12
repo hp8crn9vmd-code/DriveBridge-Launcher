@@ -44,7 +44,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
 | Connectivity | Host connection state (`HostObservation`) | No phone network state |
 | Performance | None | Optional in the plan |
 | Native AppWidget hosting | None | Investigation required |
-| Safe editing context | The editor opens from the home page at any time | **No driving-state source exists in the launcher or the shared SDK.** Editing is therefore not gated |
+| Safe editing context | The editor opens from the home page at any time | **No driving-state source exists in the launcher or the shared SDK.** Editing is therefore not gated (addressed in step 1) |
 
 ## Steps
 
@@ -53,6 +53,19 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
    - the phone settings screen offers the same editor without the car-screen gate.
 
    Any future verified source would replace the confirmation.
+
+   **Done (EV-221).**
+   - `core/EditingContext` decides from the surface and driving state:
+     - the state is UNKNOWN today;
+     - UNKNOWN on the car screen requires the driver's statement;
+     - VERIFIED_PARKED and MOVING are reserved for a verified source and produce ALLOW and BLOCK;
+     - the phone is always ALLOW.
+   - The car-screen "Edit" asks every time, stating that DriveBridge cannot detect movement. Confirming opens the editor on the latest saved layout.
+   - The phone settings screen gains "Home widgets → Edit".
+     - It previews the last measured car-screen home width (`home_width_dp`; a width only, default 720 dp).
+     - A save reaches the car screen through the existing preference listener.
+   - Evidence: `EditingContextTest` (3 tests); local unit tests 199/0 and `assembleDebug`. The dialogs are UI code and are not unit-tested.
+   - Limitation: the statement is the driver's, not a verified state. Entertainment video gating is outside the launcher's scope here.
 2. **Real preview.** Preview tiles render a scaled snapshot of each widget's current content (clock, weather, music, favorites), not names.
 3. **Presets.** A bounded, versioned set of named widget layouts with switching. Names come from a fixed list (for example Day, Night, Trip), so no free text is typed on the car screen.
 4. **Connectivity.** Add the phone's network class (none, Wi-Fi, cellular) and validation state through `ConnectivityManager`. No SSID, operator or address, per the telemetry rules.
