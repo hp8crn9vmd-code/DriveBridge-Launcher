@@ -67,6 +67,7 @@ public final class AppDrawer extends LinearLayout {
         ImageView glass = new ImageView(context);
         glass.setImageResource(R.drawable.ic_search);
         glass.setImageTintList(ColorStateList.valueOf(Ui.color(context, R.color.text_muted)));
+        glass.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         bar.addView(glass, new LayoutParams(Ui.dp(context, 22), Ui.dp(context, 22)));
         resizeControls = new LinearLayout(context);
         resizeControls.setOrientation(VERTICAL);
@@ -126,9 +127,9 @@ public final class AppDrawer extends LinearLayout {
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setPadding(Ui.dp(context, 12), Ui.dp(context, 12), 0, Ui.dp(context, 12));
         bar.addView(search, new LayoutParams(0, -2, 1));
-        android.widget.ImageButton clear = Ui.iconButton(context, R.drawable.ic_close, R.string.settings_remove);
+        android.widget.ImageButton clear = Ui.iconButton(context, R.drawable.ic_close, R.string.apps_search_clear);
         clear.setOnClickListener(v -> search.setText(""));
-        bar.addView(clear, new LayoutParams(Ui.dp(context, 44), Ui.dp(context, 44)));
+        bar.addView(clear, new LayoutParams(Ui.dp(context, Ui.MIN_TOUCH_DP), Ui.dp(context, Ui.MIN_TOUCH_DP)));
         addView(bar, new LayoutParams(-1, -2));
 
         empty = Ui.text(context, context.getString(R.string.apps_empty), 15, false, R.color.text_muted);

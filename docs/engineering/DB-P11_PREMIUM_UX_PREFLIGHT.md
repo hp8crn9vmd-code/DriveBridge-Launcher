@@ -61,6 +61,29 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). Vi
    - a palette contrast test keeps every text and surface pair at 4.5:1 or more;
    - each of the loading, permission, unsupported and failure states is listed, and any missing one is added;
    - controls that do the same thing in two places on one screen, and settings with no effect, are listed and removed.
+
+   **Done (EV-230), code-level audit of main `f74fb8b`.** Every `setOnClickListener` in the launcher (35 controls in 9 files) was reviewed.
+
+   Fixed:
+   - Text pills ("Edit", "Layout", settings and update actions) were about 44 dp tall. `Ui.pill` now has a 48 dp minimum height and width and is announced as a button.
+   - Icon buttons from `Ui.iconButton` now have a 48 dp minimum.
+   - The catalog search clear button was 44 dp and was announced as "Remove". It is now 48 dp and "Clear search".
+   - The decorative search glyph is hidden from screen readers.
+   - The car-screen status message was not announced when it changed and gave no hint that a tap dismisses it. It is now a polite live region, at least 48 dp tall, announced as a button with the action "Dismiss".
+   - `Ui.MIN_TOUCH_DP = 48` names the rule.
+
+   Checked, no change:
+   - Labels: dock favorites, app tiles, music controls, settings row buttons and widget preview tiles already carry labels. The catalog divider stays hidden, with its accessible slider (EV-217).
+   - Touch targets: dock cells, music controls (48 and 52 dp) and settings row buttons (48 dp) already meet the minimum.
+   - Settings with an effect: each of the ten phone settings is read by the car screen: music panel, its side, 24-hour clock, navigation on connect, weather, navigation, voice and phone apps, favorites and dock edge.
+   - Duplicates: the dock menu "Map" and the home navigation card open the same app. Kept, because the dock stays reachable over other apps while the home card does not. No other control repeats on one screen.
+   - States present: host not responding, host layout unsupported or waiting, weather permission or unavailable, music waiting, catalog unavailable in two-app mode, favorites full, native widget missing or limit reached, and each update state. No missing state was found at code level.
+
+   Contrast: `core/Contrast` computes WCAG 2 ratios. `ContrastTest` reads `colors.xml` and requires 4.5:1 for text, muted text and accent on the three surfaces. The lowest pair today is muted text on `surface_high` at 6.3:1. Glass fill gradients are no lighter than `surface_high`.
+
+   Evidence: `ContrastTest` (2 tests); local unit tests 220/0 and `assembleDebug`.
+
+   Limitations: no accessibility service run (TalkBack, Switch Access) and no visual check. Both are in the release-candidate batch. Type size at projection density is not reviewed.
 2. **Reduced motion.** A "Reduce motion" setting, on by default while the driving state is unknown, that removes the press-scale feedback and any future transitions. The system "Remove animations" setting also turns it on. Unknown driving state is not treated as parked.
 3. **First-run setup on the phone.** A short, skippable checklist shown once: navigation app, favorites, voice and phone shortcuts, dock edge, and optional weather permission. It uses the existing settings only and adds none.
 4. **Themes.** A small fixed set of palettes (for example the current dark theme and a dimmer night palette), each covered by the contrast test from step 1. No free color picker on the car screen.

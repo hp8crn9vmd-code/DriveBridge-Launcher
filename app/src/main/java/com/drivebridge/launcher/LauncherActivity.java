@@ -394,6 +394,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         statusParams.setMargins(pad, pad, pad, pad);
         mainArea.addView(status, statusParams);
         status.setOnClickListener(v -> Ui.visible(status, false));
+        status.setMinHeight(Ui.dp(this, Ui.MIN_TOUCH_DP));
+        // Status changes are announced; a tap dismisses the message.
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        Ui.asButton(status, getString(R.string.action_dismiss));
         Ui.visible(status, false);
 
         dock = new DockBar(this, icons, this);
