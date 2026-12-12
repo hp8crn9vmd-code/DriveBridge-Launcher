@@ -131,7 +131,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     };
 
     private final BroadcastReceiver catalogChanges=new BroadcastReceiver(){
-        @Override public void onReceive(Context context,Intent intent){catalogLabels.clear();}
+        @Override public void onReceive(Context context,Intent intent){
+            catalogLabels.clear();
+            if (icons != null && intent.getData() != null) {
+                icons.invalidatePackage(intent.getData().getSchemeSpecificPart());
+            }
+        }
     };
 
     // ---------------------------------------------------------------- lifecycle
