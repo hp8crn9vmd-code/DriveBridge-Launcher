@@ -110,6 +110,26 @@ def tap_text(nodes, value):
     tap(matches[0])
 
 
+def tap_local_network_permission(label, action):
+    deadline = time.monotonic() + 18
+    xml = ""
+    while time.monotonic() < deadline:
+        try:
+            xml, nodes = screen()
+        except (ET.ParseError, subprocess.CalledProcessError):
+            continue
+        for controller in ("com.google.android.permissioncontroller", "com.android.permissioncontroller"):
+            matches = [node for node in nodes if node.get("package") == controller
+                       and node.get("resource-id") == f"{controller}:id/permission_{action}_button"]
+            if len(matches) == 1:
+                (OUT / f"{label}.xml").write_text(xml, encoding="utf-8")
+                tap(matches[0])
+                print(f"VERIFIED {label}", flush=True)
+                return
+    (OUT / f"{label}.xml").write_text(xml, encoding="utf-8")
+    raise AssertionError(f"Missing Android local network permission {action} button")
+
+
 def wait_closed(adapter, count):
     end = time.monotonic() + 7
     while time.monotonic() < end:
@@ -121,6 +141,8 @@ def wait_closed(adapter, count):
 
 
 def run(adapter):
+    api = int(adb("shell", "getprop", "ro.build.version.sdk").strip())
+    (OUT / "android-api.txt").write_text(f"{api}\n", encoding="ascii")
     adb("shell", "wm", "size", "720x1280")
     adb("shell", "wm", "density", "160")
     adb("shell", "svc", "wifi", "enable")
@@ -138,6 +160,14 @@ def run(adapter):
     adb("shell", "input", "text", "10.0.2.2")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     tap_text(await_screen("local-adapter-address", "10.0.2.2", "Connect to adapter"), "Connect to adapter")
+    if api >= 37:
+        tap_local_network_permission("android-local-network-deny", "deny")
+        nodes = await_screen("permission-denied-without-data",
+                             "Allow local network access to connect to the adapter.", *MISSING)
+        with adapter.lock:
+            assert adapter.connections == 0, "Permission denial opened the adapter socket"
+        tap_text(nodes, "Connect to adapter")
+        tap_local_network_permission("android-local-network-allow", "allow")
     await_screen("live-diagnostic-readings", "Live ECU data", *READINGS)
 
     with adapter.lock:
@@ -151,7 +181,7 @@ def run(adapter):
     # Bring the existing diagnostics activity to the front through Android's app switcher task.
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
         "-f", "0x10200000", "-n", PACKAGE + "/.PhoneSettingsActivity")
-    xml, nodes = screen()
+    _, nodes = screen()
     if not any(node.get("text") == "Connect to adapter" for node in nodes):
         tap_text(await_screen("reopen-settings-entry", "OBD-II diagnostics"), "OBD-II diagnostics")
     nodes = await_screen("idle-after-background", "Connect to adapter", *MISSING)
