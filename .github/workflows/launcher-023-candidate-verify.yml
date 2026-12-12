@@ -55,7 +55,12 @@ jobs:
           if grep -q '^application-debuggable' signed-assets/APK-METADATA.txt; then echo "::error::Debuggable release"; exit 1; fi
           mkdir -p published
           gh release download v0.2.2 --repo "$GITHUB_REPOSITORY" --pattern 'DriveBridge-Launcher-v0.2.2.apk' --dir published
-          echo "a3475ddbbc9eb4614866141973e1777386a948449dbe94f17e286c256bec6  published/DriveBridge-Launcher-v0.2.2.apk" | sha256sum -c -
+          expected_sha256='a3475ddbbc9eb4614866141973e1777386a948449dbe94f17e286c246256bec6'
+          [[ "$expected_sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid pinned SHA-256"; exit 1; }
+          actual_sha256="$(sha256sum published/DriveBridge-Launcher-v0.2.2.apk)"
+          actual_sha256="${actual_sha256%% *}"
+          [[ "$actual_sha256" == "$expected_sha256" ]] || { echo "::error::Previous APK SHA-256 mismatch"; exit 1; }
+          echo "VERIFIED: previous APK SHA-256 matches pinned digest"
           "$signer" verify --verbose --print-certs published/DriveBridge-Launcher-v0.2.2.apk > prior-release/signature.txt
           echo "Compare verified signer certificate digests"
           python3 - <<'PY'
