@@ -19,6 +19,21 @@ import com.drivebridge.launcher.R;
 public final class Ui {
     private Ui() {}
 
+    /** Minimum touch target for every interactive control (DB-P11 audit). */
+    public static final int MIN_TOUCH_DP = 48;
+
+    /** Announce a custom clickable view as a button, optionally naming what a tap does. */
+    public static void asButton(View view, CharSequence clickLabel) {
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+                if (clickLabel != null) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, clickLabel));
+            }
+        });
+    }
+
     public static int dp(Context context, float value) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
                 context.getResources().getDisplayMetrics()));
@@ -120,6 +135,8 @@ public final class Ui {
         button.setTooltipText(context.getString(labelId));
         int pad = dp(context, 10);
         button.setPadding(pad, pad, pad, pad);
+        button.setMinimumWidth(dp(context, MIN_TOUCH_DP));
+        button.setMinimumHeight(dp(context, MIN_TOUCH_DP));
         return button;
     }
 
@@ -135,6 +152,9 @@ public final class Ui {
         int h = dp(context, 18), v = dp(context, 12);
         view.setPadding(h, v, h, v);
         view.setBackground(pressable(context, color(context, R.color.surface_high), dp(context, 24)));
+        view.setMinHeight(dp(context, MIN_TOUCH_DP));
+        view.setMinWidth(dp(context, MIN_TOUCH_DP));
+        asButton(view, null);
         return view;
     }
 
