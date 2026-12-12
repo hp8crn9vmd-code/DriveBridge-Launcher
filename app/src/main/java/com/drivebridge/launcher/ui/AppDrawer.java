@@ -33,6 +33,7 @@ public final class AppDrawer extends LinearLayout {
     private final EditText search;
     private final LinearLayout resizeControls;
     private final android.widget.SeekBar ratioSlider;
+    public static final int PADDING_DP = 16;
     static final int DISCRETE_STEP = 50;
     static final long DISCRETE_SETTLE_MS = 600L;
     private final Runnable discreteCommit = this::commitDiscreteRatio;
@@ -56,7 +57,7 @@ public final class AppDrawer extends LinearLayout {
         setFocusableInTouchMode(true);
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
         setBackground(Ui.workspaceBackdrop(context));
-        int pad = Ui.dp(context, 16);
+        int pad = Ui.dp(context, PADDING_DP);
         setPadding(pad, pad, pad, 0);
 
         LinearLayout bar = new LinearLayout(context);
