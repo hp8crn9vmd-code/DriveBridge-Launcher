@@ -53,7 +53,7 @@ Shared SDK geometry (`profile-sdk`, `WorkspaceBounds`, `CatalogWorkspace`) is ex
    - A pair is saved only when the host observes exactly the requested apps and ratio after a user choice. Restores, failures and resets never save. Uninstalled apps are hidden, not deleted.
 
    Evidence: `SavedPairsTest` (8 tests); local unit tests 175/0 and `assembleDebug`. The dialog and the observation hook are UI code and are not unit-tested; the paired runtime check is in the release-candidate batch.
-3. **Mode model (this change).** `core/WorkspaceMode` names the six plan modes over the existing composition and adds no capability:
+3. **Mode model** ([PR #22](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/pull/22), merged as `45c93b7`). `core/WorkspaceMode` names the six plan modes over the existing composition and adds no capability:
 
    | Mode | Reported when | Available when |
    | --- | --- | --- |
@@ -72,4 +72,35 @@ Shared SDK geometry (`profile-sdk`, `WorkspaceBounds`, `CatalogWorkspace`) is ex
      - Custom Workspace has no user-defined layout model, so it is reported as not implemented rather than presented. It needs an owner definition before work starts.
      - App + Widgets currently means the music column only; the home widget editor does not place widgets beside an application.
 4. **Paired runtime** (resize, touches, edges, orientations, reconnect) in the release-candidate batch.
-5. **Acceptance review.**
+5. **Acceptance review.** Interim review below; the final review follows step 4.
+
+## Interim acceptance review (2026-12-12, EV-216)
+
+This is not a completion claim. DB-P09 stays IN_PROGRESS. Steps 1–3 have unit and build evidence only. Per the owner decision, no emulator, device or vehicle run was made for them.
+
+| Issue #3 criterion | Status | Evidence | Open |
+| --- | --- | --- | --- |
+| Paired runtime tests for resize and touches | Not met on this main | Earlier paired API36 runs passed the split, reconnect and catalog gates on older mains (`LAUNCHER_COMPETITIVE_PLAN.md`, L01). They did not cover divider resize or touch mapping | Paired run on the release candidate |
+| 100 resizes, and all edge and orientation transitions | Geometry level only | `WorkspaceMatrixTest`: 101 ratios × 4 edges × 10 projections × 5 scales, and 1,280 edge and orientation transitions (PR #20) | The same counts as runtime operations against the host |
+| Task continuity and reconnect | Partial, earlier build | Observed resume record and `SplitResumePolicy` (unit); earlier paired reconnect gates passed | Continuity is not measured; rerun on the release candidate |
+| Commits, runs, results and limitations recorded | Met so far | Preflight steps 1–3; host ledger EV-214 to EV-216 | — |
+
+Plan items (section 10):
+
+| Plan item | State |
+| --- | --- |
+| Six modes | Named over the observed composition (PR #22). Five can be presented. Custom Workspace is not implemented. Minimal is an interpretation |
+| All dock edges | Present. Geometry is checked on all four edges (PR #20) |
+| Saved app pairs | Present (PR #21), unit-tested; the launch path is unchanged |
+| Configurable ratios | Split 25–75 % in five steps; catalog ratio through the shared SDK |
+| Live app beside a responsive catalog | Present at host-confirmed bounds; geometry is checked on every edge |
+| Direct divider drag, bounded rate, observed bounds | The catalog divider applies on release with stale-gesture guards. Continuous resize is a future task, as the plan says. The split divider has no drag |
+| Transitions without unnecessary relaunch, and restore | Staged split, observed confirmation and short-reconnect restore exist. Relaunch count is not measured |
+| Catalog controls accessible and correct under scaling | Geometry is correct across 5 scales; accessibility is not reviewed |
+
+Open items, in order:
+1. Owner definitions of Minimal and Custom Workspace, and whether App + Widgets should include more than the music column.
+2. A decision on whether the split divider needs direct drag in this phase. The plan names direct divider drag, and only the catalog has it.
+3. An accessibility review of the catalog controls under scaling.
+4. The paired runtime: resize, touches, edges, orientations, continuity and reconnect in the release-candidate batch.
+5. Final acceptance review.
