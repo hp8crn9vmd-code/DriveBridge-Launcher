@@ -71,7 +71,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private static final int LAYOUT_ATTEMPTS = 8;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private final com.drivebridge.launcher.core.LatestCatalogWork catalogWork = new com.drivebridge.launcher.core.LatestCatalogWork();
     private final com.drivebridge.launcher.core.CatalogLabelCache catalogLabels = new com.drivebridge.launcher.core.CatalogLabelCache(256,120000L);
     private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
     private final Handler weatherMain = new Handler(Looper.getMainLooper());
@@ -259,6 +259,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         invalidateSingleLaunch();
         cancelCatalogGesture();
         started = false;
+        catalogWork.discardPending();
         syncWeather();
         icons.foreground(false);
         setHostObservation(com.drivebridge.launcher.core.HostObservation.INACTIVE);
@@ -296,7 +297,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         main.removeCallbacksAndMessages(null);
         host.close();
         icons.shutdown();
-        background.shutdownNow();
+        catalogWork.close();
         weatherWorker.shutdownNow();
         weatherMain.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -316,7 +317,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
         }
         arrange();
-        background.execute(() -> {
+        catalogWork.submit(() -> {
             List<AppEntry> loaded = AppCatalog.load(this,catalogLabels);
             main.post(() -> { if (started && run == session) setApps(loaded); });
         });
