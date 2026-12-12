@@ -99,7 +99,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). Vi
    - Evidence: `MotionPolicyTest` (3 tests); local unit tests 223/0 and `assembleDebug`.
    - Limitations:
      - not run on a device;
-     - low-power and thermal inputs are not used, because the launcher receives no thermal signal from the host. Android's battery saver can set the animation scale, which this then follows.
+     - low-power and thermal inputs are not used, because the launcher receives no low-power or thermal signal from the host today.
 3. **First-run setup on the phone.** A short, skippable checklist shown once: navigation app, favorites, voice and phone shortcuts, dock edge, and optional weather permission. It uses the existing settings only and adds none.
 4. **Themes.** A small fixed set of palettes (for example the current dark theme and a dimmer night palette), each covered by the contrast test from step 1. No free color picker on the car screen.
 5. **Update checks.** An optional periodic check of the official stable release metadata, with a notice on the phone. Download, verification and installation stay user-started and confirmed in the Android installer, as today. No silent installation.
