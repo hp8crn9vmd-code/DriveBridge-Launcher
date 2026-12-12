@@ -12,7 +12,7 @@ Active joint program DB-P01–DB-P14. The [canonical master plan](https://github
 | DB-P06 | Video Performance | [DriveBridge #8](https://github.com/hp8crn9vmd-code/DriveBridge/issues/8) | Baseline only |
 | DB-P07 | Input Performance | [DriveBridge #9](https://github.com/hp8crn9vmd-code/DriveBridge/issues/9) | Partial emulator evidence |
 | DB-P08 | Audio & Calls | [DriveBridge #10](https://github.com/hp8crn9vmd-code/DriveBridge/issues/10) | Planned; non-silent validation pending |
-| DB-P09 | Smart Workspace | [DriveBridge-Launcher #3](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/3) | Partial runtime evidence; not complete |
+| DB-P09 | Smart Workspace | [DriveBridge-Launcher #3](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/3) | IN_PROGRESS — [preflight](DB-P09_SMART_WORKSPACE_PREFLIGHT.md); geometry matrix of edges, orientations, scales and 101 ratios (unit evidence); saved pairs and mode model open; paired runtime deferred to the release-candidate batch |
 | DB-P10 | Advanced Widgets | [DriveBridge-Launcher #4](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/4) | Partial unit/build evidence |
 | DB-P11 | Premium UX | [DriveBridge-Launcher #5](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/5) | Partial implementation; UX validation pending |
 | DB-P12 | Power & Recovery | [DriveBridge #11](https://github.com/hp8crn9vmd-code/DriveBridge/issues/11) | Partial emulator evidence |
