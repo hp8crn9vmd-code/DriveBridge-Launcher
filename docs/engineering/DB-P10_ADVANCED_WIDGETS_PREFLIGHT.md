@@ -43,7 +43,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
 | Favorites | Six user-selected apps | — |
 | Connectivity | Host connection state (`HostObservation`) | No phone network state (addressed in step 4) |
 | Performance | None | Optional in the plan |
-| Native AppWidget hosting | None | Investigation required |
+| Native AppWidget hosting | None | Investigation required (study and prototype in step 5) |
 | Safe editing context | The editor opens from the home page at any time | **No driving-state source exists in the launcher or the shared SDK.** Editing is therefore not gated (addressed in step 1) |
 
 ## Steps
@@ -101,6 +101,25 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
    - Consent and configuration happen on the phone only.
    - The main risk is a widget click starting an activity on the owned display outside the host's pane placement. It must be verified at runtime.
    - Nothing was run.
+
+   **Prototype built (EV-226).**
+   - `core/NativeWidgets` is a versioned list of at most 4 bound widget IDs with their provider, plus a bounded height (72–240 dp from the provider minimum). Corrupt entries are dropped.
+   - Phone (`settings/NativeWidgetFlow`, settings section "Android widgets"):
+     - the picker lists real installed providers;
+     - an ID is allocated, then bound, or the system `ACTION_APPWIDGET_BIND` consent is shown on the phone;
+     - the provider's configuration activity runs if declared;
+     - the ID is stored only after success and freed on cancel or failure;
+     - removing a widget frees its ID.
+   - Car screen:
+     - an `AppWidgetHost` with the same host ID listens only while the launcher is started;
+     - views come from `createView` (the system error view for a missing provider) and appear below the built-in grid, one full-width row each;
+     - the provider is told its drawn size through `updateAppWidgetSize`;
+     - phone changes arrive through the preference listener.
+   - Evidence: `NativeWidgetsTest` (4 tests); local unit tests 215/0 and `assembleDebug`.
+   - Limitations:
+     - nothing has run on an emulator, so consent, rendering on the owned display and click placement (risk 1) are unverified;
+     - a pending bind is lost if the phone activity is recreated mid-flow, leaving an unused allocated ID until the next removal;
+     - native widgets are not part of presets or the editor.
 6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
 7. **Optional performance widget.** Only measured values from the existing telemetry. Deferred until DB-P02/P12 measurements exist.
 8. **Runtime** (gestures, persistence, responsive layouts and projected touch) in the release-candidate batch.

@@ -43,6 +43,12 @@ public final class PhoneSettingsActivity extends Activity {
     private SettingsPanel panel;
     private List<AppEntry> apps = new ArrayList<>();
     private Consumer<Boolean> pendingLocation;
+    private com.drivebridge.launcher.settings.NativeWidgetFlow nativeWidgetFlow;
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (nativeWidgetFlow != null) nativeWidgetFlow.onActivityResult(requestCode, resultCode);
+    }
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(com.drivebridge.launcher.ui.EnglishUi.wrap(base));
@@ -52,6 +58,7 @@ public final class PhoneSettingsActivity extends Activity {
         super.onCreate(state);
         icons = new IconCache(this);
         Prefs prefs = new Prefs(this);
+        nativeWidgetFlow = new com.drivebridge.launcher.settings.NativeWidgetFlow(this, prefs, () -> { if (panel != null) panel.rebuild(); });
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -61,6 +68,7 @@ public final class PhoneSettingsActivity extends Activity {
             @Override public Runnable phoneScreen() { return null; }
             @Override public void verifyUpdate() { verifyAvailableUpdate(); }
             @Override public void installUpdate() { installAvailableUpdate(); }
+            @Override public com.drivebridge.launcher.settings.NativeWidgetFlow nativeWidgets() { return nativeWidgetFlow; }
             @Override public void weatherEnabled(Consumer<Boolean> granted) {
                 if (Weather.hasPermission(PhoneSettingsActivity.this)) { granted.accept(true); return; }
                 pendingLocation = granted;

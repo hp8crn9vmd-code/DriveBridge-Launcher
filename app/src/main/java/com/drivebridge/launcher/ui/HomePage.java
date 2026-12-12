@@ -34,6 +34,9 @@ public final class HomePage extends ScrollView {
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
     private TextView presetPill;
+    private LinearLayout nativeWidgets;
+    private List<android.appwidget.AppWidgetHostView> nativeViews=List.of();
+    private List<Integer> nativeHeights=List.of();
     private final GridLayout grid;
     private final IconCache icons;
     private final Consumer<AppEntry> open;
@@ -72,6 +75,8 @@ public final class HomePage extends ScrollView {
         content.addView(tools,new LinearLayout.LayoutParams(-2,-2));
         widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(widgets,new LinearLayout.LayoutParams(-1,-2));
+        nativeWidgets=new LinearLayout(context);nativeWidgets.setOrientation(LinearLayout.VERTICAL);
+        content.addView(nativeWidgets,new LinearLayout.LayoutParams(-1,-2));
 
         navigation = new LinearLayout(context);
         navigation.setGravity(Gravity.CENTER_VERTICAL);
@@ -181,7 +186,7 @@ public final class HomePage extends ScrollView {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != oldw) post(this::renderWidgets);
+        if (w != oldw) { post(this::renderWidgets); post(this::renderNativeWidgets); }
         int inner = Math.max(0, w - content.getPaddingLeft() - content.getPaddingRight());
         int dp = (int) (inner / getResources().getDisplayMetrics().density);
         // Lets the phone editor preview the car-screen grid; a width only, no identity.
@@ -227,6 +232,34 @@ public final class HomePage extends ScrollView {
             case PHONE->phoneCard.previewText();
             case CONNECTION->com.drivebridge.launcher.core.WidgetPreviewText.join(connectionStatus.getText(),phoneNetwork.getText());
         };
+    }
+
+    /**
+     * DB-P10 native widgets, below the built-in grid, one full-width row each at the provider's
+     * bounded minimum height. The views come from the system host; nothing is drawn in their place.
+     */
+    public void setNativeWidgets(List<android.appwidget.AppWidgetHostView> views,List<Integer> heightsDp){
+        nativeViews=List.copyOf(views);nativeHeights=List.copyOf(heightsDp);
+        renderNativeWidgets();
+    }
+
+    private void renderNativeWidgets(){
+        nativeWidgets.removeAllViews();
+        int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
+        float density=getResources().getDisplayMetrics().density;
+        for(int i=0;i<nativeViews.size();i++){
+            var view=nativeViews.get(i);
+            if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
+            int height=nativeHeights.get(i);
+            if(inner>0){
+                // Tell the provider the size it is drawn at, so responsive layouts can choose.
+                var size=new android.util.SizeF(inner/density-8,height);
+                view.updateAppWidgetSize(new android.os.Bundle(),List.of(size));
+            }
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,Ui.dp(getContext(),height));
+            p.setMargins(Ui.dp(getContext(),4),Ui.dp(getContext(),8),Ui.dp(getContext(),4),0);
+            nativeWidgets.addView(view,p);
+        }
     }
 
     public void reloadLayout(){layout=prefs.widgetLayout();updatePresetPill();renderWidgets();}

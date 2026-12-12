@@ -33,6 +33,8 @@ public final class SettingsPanel extends ScrollView {
         void weatherEnabled(Consumer<Boolean> granted);
         default void verifyUpdate() {}
         default void installUpdate() {}
+        /** Phone only: native widget flow, or null where binding is not offered. */
+        default com.drivebridge.launcher.settings.NativeWidgetFlow nativeWidgets() { return null; }
     }
 
     private final Prefs prefs;
@@ -173,6 +175,27 @@ public final class SettingsPanel extends ScrollView {
             LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-2, -2);
             presetParams.topMargin = Ui.dp(context, 8);
             content.addView(preset, presetParams);
+
+            var flow = hooks.nativeWidgets();
+            if (flow != null && flow.available()) {
+                section(R.string.native_widget_section);
+                TextView scope = Ui.text(context, context.getString(R.string.native_widget_scope), 13, false, R.color.text_muted);
+                content.addView(scope, new LinearLayout.LayoutParams(-1, -2));
+                List<String> hosted = flow.hostedLabels();
+                for (int i = 0; i < hosted.size(); i++) {
+                    final int index = i;
+                    TextView row = Ui.pill(context, context.getString(R.string.native_widget_remove, hosted.get(i)));
+                    row.setOnClickListener(v -> flow.remove(index));
+                    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
+                    rp.topMargin = Ui.dp(context, 8);
+                    content.addView(row, rp);
+                }
+                TextView add = Ui.pill(context, context.getString(R.string.native_widget_add));
+                add.setOnClickListener(v -> flow.choose());
+                LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
+                ap.topMargin = Ui.dp(context, 8);
+                content.addView(add, ap);
+            }
         }
 
         Runnable phone = hooks.phoneScreen();
