@@ -101,6 +101,22 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). Vi
      - not run on a device;
      - low-power and thermal inputs are not used, because the launcher receives no low-power or thermal signal from the host today.
 3. **First-run setup on the phone.** A short, skippable checklist shown once: navigation app, favorites, voice and phone shortcuts, dock edge, and optional weather permission. It uses the existing settings only and adds none.
+
+   **Done (EV-232).** A "Get started" card at the top of the phone settings:
+   - Items:
+     - navigation app and favorites (required);
+     - voice app, phone app and weather (optional);
+     - dock position as guidance, since it is chosen on the car screen where the host supports it.
+   - `core/SetupChecklist` derives each status only from stored values, so it never claims a step the user has not done. It counts the required steps left.
+   - A tap on an item jumps to that existing setting, without scroll animation. The items are links to settings, not second copies of them.
+   - "Skip setup" or, when ready, "Finish" hides the card for good (`setup_hidden`). Existing installs see it once as well.
+   - The card updates when a setting changes, including weather. Section titles are marked as accessibility headings.
+   - Nothing is shown on the car screen.
+   - Evidence: `SetupChecklistTest` (3 tests); local unit tests 226/0 and `assembleDebug`.
+   - Limitations:
+     - not run on a device;
+     - the card is phone-only;
+     - there is no way to show it again after hiding. Every item stays reachable in the settings below.
 4. **Themes.** A small fixed set of palettes (for example the current dark theme and a dimmer night palette), each covered by the contrast test from step 1. No free color picker on the car screen.
 5. **Update checks.** An optional periodic check of the official stable release metadata, with a notice on the phone. Download, verification and installation stay user-started and confirmed in the Android installer, as today. No silent installation.
 6. **Runtime** (portrait and landscape visual tests, UX tasks, accessibility services, motion with the host) in the release-candidate batch.
