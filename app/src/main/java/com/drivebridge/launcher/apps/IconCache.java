@@ -35,7 +35,8 @@ public final class IconCache {
         Drawable.ConstantState cached = cache.get(key);
         if (cached != null) { view.setImageDrawable(cached.newDrawable(context.getResources()).mutate()); return; }
         view.setImageDrawable(null);
-        if (!pending.add(key, view)) return;
+        var ticket = pending.add(key, view);
+        if (ticket == null) return;
         final long stamp = retention.generation();
         loader.execute(() -> {
             Drawable icon = null;
@@ -51,8 +52,8 @@ public final class IconCache {
             Drawable result = icon;
             main.post(() -> {
                 if (closed) return;
-                var waiting = pending.complete(key);
-                if (result == null) return;
+                var waiting = pending.complete(key, ticket);
+                if (waiting == null || result == null) return;
                 Drawable.ConstantState state = result.getConstantState();
                 if (state != null && retention.canRetain(stamp)) cache.put(key, state);
                 // Non-cloneable drawables must not share mutable bounds or callbacks.
@@ -65,6 +66,16 @@ public final class IconCache {
                 }
             });
         });
+    }
+
+    /** Package broadcasts run on the UI thread. Do not accept a pre-update worker result. */
+    public void invalidatePackage(String packageName) {
+        if (closed || packageName == null || packageName.isEmpty()) return;
+        pending.invalidatePackage(packageName);
+        String prefix = packageName + "/";
+        for (String key : cache.snapshot().keySet()) {
+            if (key.startsWith(prefix)) cache.remove(key);
+        }
     }
 
     /** Discard cache ownership without touching drawables already attached to visible views. */
