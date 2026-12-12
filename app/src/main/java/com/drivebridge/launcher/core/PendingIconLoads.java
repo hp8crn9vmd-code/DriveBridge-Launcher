@@ -40,11 +40,24 @@ public final class PendingIconLoads<T> {
         return new ArrayList<>(load.targets.keySet());
     }
 
-    /** Invalidate one package, not similarly prefixed package names. */
-    public void invalidatePackage(String packageName) {
-        if (packageName == null || packageName.isEmpty()) return;
+    /**
+     * Invalidate one package, not similarly prefixed package names. Returns the still-reachable
+     * targets of each invalidated request: their pre-update result is now rejected, so the caller
+     * must request them again or they would stay empty.
+     */
+    public Map<String, List<T>> invalidatePackage(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return Map.of();
         String prefix = packageName + "/";
-        loads.keySet().removeIf(key -> key.startsWith(prefix));
+        Map<String, List<T>> orphaned = new HashMap<>();
+        var entries = loads.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            if (!entry.getKey().startsWith(prefix)) continue;
+            var targets = new ArrayList<>(entry.getValue().targets.keySet());
+            if (!targets.isEmpty()) orphaned.put(entry.getKey(), targets);
+            entries.remove();
+        }
+        return orphaned;
     }
 
     public void clear() { loads.clear(); }

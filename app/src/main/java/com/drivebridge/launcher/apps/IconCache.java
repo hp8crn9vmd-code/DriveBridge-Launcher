@@ -26,6 +26,9 @@ public final class IconCache {
 
     public IconCache(Context context) { this.context = context.getApplicationContext(); }
 
+    /** Delay before a view whose request found the worker queue full asks again. */
+    static final long OVERLOAD_RETRY_MS = 250L;
+
     /** Called on the UI thread; one worker request serves all current views of a component. */
     public void into(ImageView view, ComponentName component) {
         if (closed) return;
@@ -34,6 +37,11 @@ public final class IconCache {
         Drawable.ConstantState cached = cache.get(key);
         if (cached != null) { view.setImageDrawable(cached.newDrawable(context.getResources()).mutate()); return; }
         view.setImageDrawable(null);
+        request(view, component, key);
+    }
+
+    /** Join or start the worker request for a view still bound to [key]; the view's image is kept. */
+    private void request(ImageView view, ComponentName component, String key) {
         var ticket = pending.add(key, view);
         if (ticket == null) return;
         final long stamp = retention.generation();
@@ -66,22 +74,45 @@ public final class IconCache {
             });
         });
         if (!admitted) {
-            // No worker owns this ticket. Remove only its waiters and show a generic icon.
-            // A normal subsequent binding retries; never cache this overload placeholder.
+            // No worker owns this ticket. Show a generic icon (never cached) and ask again
+            // shortly for each view still bound to this component, so a stationary grid tile
+            // is not left with the placeholder once the queue drains.
             var waiting = pending.complete(key, ticket);
             if (waiting != null) for (ImageView target : waiting) {
-                if (key.equals(target.getTag())) target.setImageResource(android.R.drawable.sym_def_app_icon);
+                if (!key.equals(target.getTag())) continue;
+                target.setImageResource(android.R.drawable.sym_def_app_icon);
+                retryLater(target, component, key);
             }
         }
+    }
+
+    private void retryLater(ImageView view, ComponentName component, String key) {
+        var weak = new java.lang.ref.WeakReference<>(view);
+        main.postDelayed(() -> {
+            ImageView target = weak.get();
+            if (closed || target == null || !key.equals(target.getTag())) return;
+            Drawable.ConstantState cached = cache.get(key);
+            if (cached != null) { target.setImageDrawable(cached.newDrawable(context.getResources()).mutate()); return; }
+            request(target, component, key);
+        }, OVERLOAD_RETRY_MS);
     }
 
     /** Package broadcasts run on the UI thread. Do not accept a pre-update worker result. */
     public void invalidatePackage(String packageName) {
         if (closed || packageName == null || packageName.isEmpty()) return;
-        pending.invalidatePackage(packageName);
+        var orphaned = pending.invalidatePackage(packageName);
         String prefix = packageName + "/";
         for (String key : cache.snapshot().keySet()) {
             if (key.startsWith(prefix)) cache.remove(key);
+        }
+        // Views waiting on an invalidated request would otherwise stay empty: request the
+        // updated icon for those still bound to it. Already displayed icons are not refreshed.
+        for (var entry : orphaned.entrySet()) {
+            ComponentName component = ComponentName.unflattenFromString(entry.getKey());
+            if (component == null) continue;
+            for (ImageView target : entry.getValue()) {
+                if (entry.getKey().equals(target.getTag())) request(target, component, entry.getKey());
+            }
         }
     }
 

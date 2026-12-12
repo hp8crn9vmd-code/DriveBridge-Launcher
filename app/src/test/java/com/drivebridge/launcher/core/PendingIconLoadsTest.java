@@ -46,13 +46,34 @@ public class PendingIconLoadsTest {
         var a = loads.add("com.maps/Main", first);
         var b = loads.add("com.maps/Other", second);
         var c = loads.add("com.maps.extra/Main", other);
-        loads.invalidatePackage("com.maps");
+        var orphaned = loads.invalidatePackage("com.maps");
+        assertEquals(Set.of("com.maps/Main", "com.maps/Other"), orphaned.keySet());
+        assertEquals(java.util.List.of(first), orphaned.get("com.maps/Main"));
+        assertEquals(java.util.List.of(second), orphaned.get("com.maps/Other"));
         var updated = loads.add("com.maps/Main", fresh);
         assertNotNull(updated);
         assertNull(loads.complete("com.maps/Main", a));
         assertNull(loads.complete("com.maps/Other", b));
         assertEquals(Set.of(other), new HashSet<>(loads.complete("com.maps.extra/Main", c)));
         assertEquals(Set.of(fresh), new HashSet<>(loads.complete("com.maps/Main", updated)));
+    }
+
+    @Test public void invalidationReturnsWaitingTargetsSoTheyCanBeRequestedAgain() {
+        var loads = new PendingIconLoads<Object>();
+        Object tile = new Object(), dock = new Object();
+        var stale = loads.add("com.maps/Main", tile);
+        assertNull(loads.add("com.maps/Main", dock));
+        var orphaned = loads.invalidatePackage("com.maps");
+        assertEquals(Set.of(tile, dock), new HashSet<>(orphaned.get("com.maps/Main")));
+        // The caller re-requests both: one new ticket, and the stale result cannot consume it.
+        var fresh = loads.add("com.maps/Main", tile);
+        assertNotNull(fresh);
+        assertNull(loads.add("com.maps/Main", dock));
+        assertNull(loads.complete("com.maps/Main", stale));
+        assertEquals(Set.of(tile, dock), new HashSet<>(loads.complete("com.maps/Main", fresh)));
+        assertTrue(loads.invalidatePackage("com.maps").isEmpty());
+        assertTrue(loads.invalidatePackage("").isEmpty());
+        assertTrue(loads.invalidatePackage(null).isEmpty());
     }
 
     @Test public void duplicateCompletionCannotConsumeLaterRequest() {
