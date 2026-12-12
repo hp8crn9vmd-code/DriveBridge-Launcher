@@ -62,7 +62,7 @@ Shared SDK geometry (`profile-sdk`, `WorkspaceBounds`, `CatalogWorkspace`) is ex
    | Dual Apps | A split pair whose apps and ratio were observed | The host reports split support |
    | App + Catalog | A placed application beside the catalog at host-confirmed bounds | The host reports catalog support and an application is placed |
    | App + Widgets | A placed application beside the music widget column | The measured viewport affords the column and an application is placed |
-   | Custom Workspace | Never | Not implemented |
+   | Custom Workspace | Never (a restored workspace presents as its own mode) | Always available to save; restore checks each capability (EV-219) |
 
    - A requested but unconfirmed split or catalog is a transition, never a mode.
    - The launcher logs the mode name on change for diagnostics, with no application identity.
@@ -99,7 +99,7 @@ Plan items (section 10):
 | Catalog controls accessible and correct under scaling | Geometry is correct across 5 scales; accessibility is not reviewed |
 
 Open items, in order:
-1. Owner definitions of Minimal and Custom Workspace, and whether App + Widgets should include more than the music column. Decided (EV-218); Custom Workspace is to be built.
+1. Owner definitions of Minimal and Custom Workspace, and whether App + Widgets should include more than the music column. Decided (EV-218); Custom Workspace built (EV-219).
 2. A decision on whether the split divider needs direct drag in this phase. The plan names direct divider drag, and only the catalog has it. Decided (EV-218): in-place resize without relaunch; a direct drag is host-dependent.
 3. An accessibility review of the catalog controls under scaling. Done by code review (EV-217); the divider touch band is decided and widened (EV-218).
 4. The paired runtime: resize, touches, edges, orientations, continuity and reconnect in the release-candidate batch.
@@ -143,3 +143,42 @@ Implementation (this change):
 
   If the host never reports the new ratio, the existing 20 s verification ends two-app mode, as for any unconfirmed split.
 - Evidence: two new `CatalogDividerBandTest` cases; local unit tests 183/0 and `assembleDebug`. The resize path and the band layout are UI code and are not unit-tested; runtime is in the release-candidate batch.
+
+## Custom Workspace (2026-12-12, EV-219)
+
+Built to the EV-218 decision.
+
+Storage, `core/SavedWorkspaces`:
+- up to 6 workspaces, most recent first, in a versioned form (`v1`);
+- each holds the dock edge (−1 legacy, 0–3), a presentable mode, its applications and the split or catalog ratio;
+- corrupt lines, unknown modes and invalid mode/app/ratio combinations are dropped;
+- the same layout is replaced, with its ratio updated.
+
+Restore, `core/WorkspaceRestore`, one observed step at a time:
+1. Exit a different split if needed.
+2. Set the dock edge and wait for host confirmation.
+3. Then, depending on the mode:
+   - Minimal: show home.
+   - Full App or App + Widgets: launch or reveal the application. An application that is already placed is revealed, not relaunched.
+   - App + Catalog: open the catalog at the saved ratio and wait for confirmed bounds.
+   - Two Apps: request the saved pair and ratio through the observed split path.
+
+Restore rules:
+- Each step is issued once. A step that ends without reaching its target fails the restore instead of retrying.
+- The restore waits while a split, reset, launch or edge request is pending.
+- Unsupported host capabilities fail.
+- The restore is bounded to 45 s, owned by one session, cancelled on stop, and superseded by any deliberate dock action.
+
+User interface:
+- The dock menu has "Workspaces" (restore, or remove) and "Save this workspace".
+- Saving is refused while a layout is unconfirmed or a restore is running.
+- Workspaces whose apps are uninstalled are hidden, not deleted.
+- Labels use the mode, application names, ratio and dock edge. There is no free-text input on the car screen.
+
+`WorkspaceMode.CUSTOM` availability is now AVAILABLE, and the unused NOT_IMPLEMENTED value is removed.
+
+Evidence: `SavedWorkspacesTest` (4 tests) and `WorkspaceRestoreTest` (9 scenarios: edge then catalog, busy, rejected edge, unsupported edge, pair exchange and ratio check, failed split, catalog close without relaunch, rejected launch, Minimal, unsupported capabilities); local unit tests 196/0 and `assembleDebug`.
+
+Limitations:
+- The activity wiring (step execution, timers, dialogs) is UI code and is not unit-tested. Runtime is in the release-candidate batch.
+- App + Widgets restore sets the music column preference; the column appears only where the measured viewport affords it.

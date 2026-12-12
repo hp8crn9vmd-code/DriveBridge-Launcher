@@ -31,6 +31,8 @@ public final class DockBar extends LinearLayout {
         void configureSplit();
         void chooseDockEdge();
         void toggleCatalog();
+        void saveWorkspace();
+        void chooseWorkspace();
         void notifications();
         void settings();
         void open(AppEntry app);
@@ -101,7 +103,9 @@ public final class DockBar extends LinearLayout {
             String label = getContext().getString(R.string.dock_notifications);
             menu.add(0, 4, 3, notificationCount > 0 ? label + " (" + Math.min(notificationCount, 999) + ")" : label);
         }
-        menu.add(0, 5, 4, R.string.dock_settings);
+        menu.add(0, 8, 7, R.string.dock_workspaces);
+        menu.add(0, 9, 8, R.string.dock_workspace_save);
+        menu.add(0, 5, 9, R.string.dock_settings);
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: actions.back(); return true;
@@ -111,6 +115,8 @@ public final class DockBar extends LinearLayout {
                 case 5: actions.settings(); return true;
                 case 6: actions.chooseDockEdge(); return true;
                 case 7: actions.toggleCatalog(); return true;
+                case 8: actions.chooseWorkspace(); return true;
+                case 9: actions.saveWorkspace(); return true;
                 default: return false;
             }
         });

@@ -27,6 +27,8 @@ import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.CatalogIndex;
 import com.drivebridge.launcher.core.SavedPairs;
+import com.drivebridge.launcher.core.SavedWorkspaces;
+import com.drivebridge.launcher.core.WorkspaceRestore;
 import com.drivebridge.launcher.core.LaunchRequestGate;
 import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
@@ -130,6 +132,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private CatalogConfirmation.Applied catalogApplied;
     private WorkspaceRenderPlan renderedWorkspace;
     private WorkspaceMode observedMode;
+    /** DB-P09 Custom Workspace restore in progress, owned by one session; null when idle. */
+    private WorkspaceRestore workspaceRestore;
+    private int restoreSession;
+    private long restoreDeadline;
+    private boolean restoreActing;
+    private final Runnable restoreTick = this::advanceWorkspaceRestore;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -264,6 +272,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onStop() {
+        cancelWorkspaceRestore();
         invalidateNotifications();
         invalidateMedia();
         invalidateSingleLaunch();
@@ -454,6 +463,181 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         traceWorkspaceMode();
     }
 
+    private WorkspaceMode currentWorkspaceMode() {
+        return renderedWorkspace == null ? null : WorkspaceMode.observed(target && current != null, splitRequested,
+                splitConfirmed, renderedWorkspace.kind());
+    }
+
+    @Override public void saveWorkspace() {
+        WorkspaceMode mode = currentWorkspaceMode();
+        if (mode == null || workspaceRestore != null || splitPending || resetInterruptedSplit || launchRequests.pending()
+                || (catalogRequested && catalogApplied == null)) {
+            showStatus(R.string.workspace_wait);
+            return;
+        }
+        String first = mode == WorkspaceMode.MINIMAL || current == null ? null : current.flattenToString();
+        String next = mode == WorkspaceMode.DUAL_APPS && second != null ? second.flattenToString() : null;
+        int ratio = mode == WorkspaceMode.DUAL_APPS ? prefs.splitRatio() : mode == WorkspaceMode.APP_CATALOG ? catalogRatio : 0;
+        if (!SavedWorkspaces.valid(appliedEdge, mode, first, next, ratio)) { showStatus(R.string.workspace_wait); return; }
+        SavedWorkspaces saved = prefs.savedWorkspaces();
+        saved.save(new SavedWorkspaces.Workspace(appliedEdge, mode, first, next, ratio));
+        prefs.setSavedWorkspaces(saved);
+        toast(getString(R.string.workspace_saved));
+    }
+
+    @Override public void chooseWorkspace() {
+        cancelWorkspaceRestoreByUser();
+        choiceEpoch++;
+        final WorkspaceChoice choiceToken = workspaceChoice();
+        if (choiceToken == null) { showStatus(R.string.status_connecting); return; }
+        List<SavedWorkspaces.Workspace> available = new ArrayList<>();
+        for (SavedWorkspaces.Workspace w : prefs.savedWorkspaces().items())
+            if ((w.first() == null || catalog.find(w.first()) != null) && (w.second() == null || catalog.find(w.second()) != null))
+                available.add(w);
+        if (available.isEmpty()) { showStatus(R.string.workspace_none); return; }
+        List<String> items = new ArrayList<>();
+        for (SavedWorkspaces.Workspace w : available) items.add(workspaceLabel(w));
+        items.add(getString(R.string.workspace_remove));
+        new AlertDialog.Builder(this).setTitle(R.string.dock_workspaces)
+                .setItems(items.toArray(new String[0]), (dialog, index) -> {
+                    if (!choiceToken.matches(workspaceChoice())) return;
+                    if (index < available.size()) startWorkspaceRestore(available.get(index));
+                    else removeWorkspace(available, choiceToken);
+                }).setNegativeButton(R.string.action_cancel, null).show();
+    }
+
+    private void removeWorkspace(List<SavedWorkspaces.Workspace> available, WorkspaceChoice choiceToken) {
+        String[] labels = available.stream().map(this::workspaceLabel).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle(R.string.workspace_remove)
+                .setItems(labels, (dialog, index) -> {
+                    if (!choiceToken.matches(workspaceChoice())) return;
+                    SavedWorkspaces saved = prefs.savedWorkspaces();
+                    if (saved.remove(available.get(index))) {
+                        prefs.setSavedWorkspaces(saved);
+                        showStatus(R.string.workspace_removed);
+                    }
+                }).setNegativeButton(R.string.action_cancel, null).show();
+    }
+
+    private String workspaceLabel(SavedWorkspaces.Workspace w) {
+        int mode = switch (w.mode()) {
+            case MINIMAL -> R.string.mode_minimal;
+            case FULL_APP -> R.string.mode_full_app;
+            case DUAL_APPS -> R.string.mode_dual_apps;
+            case APP_CATALOG -> R.string.mode_app_catalog;
+            case APP_WIDGETS -> R.string.mode_app_widgets;
+            case CUSTOM -> R.string.mode_minimal;
+        };
+        int edge = switch (w.edge()) {
+            case 0 -> R.string.dock_placement_bottom;
+            case 1 -> R.string.dock_placement_top;
+            case 2 -> R.string.dock_placement_left;
+            case 3 -> R.string.dock_placement_right;
+            default -> R.string.dock_placement_legacy;
+        };
+        if (w.first() == null) return getString(R.string.workspace_label, getString(mode), getString(edge));
+        String apps = appLabel(w.first());
+        if (w.second() != null) apps += " + " + appLabel(w.second());
+        if (w.ratio() > 0) {
+            int share = Math.round(w.ratio() / 10f);
+            apps += " (" + share + " / " + (100 - share) + ")";
+        }
+        return getString(R.string.workspace_label_apps, getString(mode), apps, getString(edge));
+    }
+
+    private String appLabel(String component) {
+        AppEntry app = catalog.find(component);
+        return app == null ? component : app.label;
+    }
+
+    private void startWorkspaceRestore(SavedWorkspaces.Workspace w) {
+        cancelWorkspaceRestore();
+        if (!started || !ready) { showStatus(R.string.status_connecting); return; }
+        workspaceRestore = new WorkspaceRestore(w);
+        restoreSession = session;
+        restoreDeadline = android.os.SystemClock.elapsedRealtime() + 45000L;
+        autoLaunch.cancel();
+        restoreEligible = false;
+        showStatus(R.string.workspace_restoring);
+        splitTrace("workspace-restore-start=" + w.mode().name());
+        main.post(restoreTick);
+    }
+
+    private void cancelWorkspaceRestore() {
+        main.removeCallbacks(restoreTick);
+        workspaceRestore = null;
+    }
+
+    /** A deliberate user action supersedes a restore in progress; the restore's own steps do not. */
+    private void cancelWorkspaceRestoreByUser() {
+        if (restoreActing || workspaceRestore == null) return;
+        splitTrace("workspace-restore-superseded");
+        cancelWorkspaceRestore();
+    }
+
+    private void advanceWorkspaceRestore() {
+        WorkspaceRestore restore = workspaceRestore;
+        if (restore == null) return;
+        if (!started || session != restoreSession) { cancelWorkspaceRestore(); return; }
+        if (android.os.SystemClock.elapsedRealtime() >= restoreDeadline) { finishWorkspaceRestore(false); return; }
+        SavedWorkspaces.Workspace w = restore.target();
+        WorkspaceRestore.Action action = restore.next(new WorkspaceRestore.Observed(
+                !ready || splitPending || resetInterruptedSplit, host.canEdgeWorkspace(), host.canSplit(),
+                host.canCatalogWorkspace(), appliedEdge, placementUserRequested, target && current != null,
+                current == null ? null : current.flattenToString(), launchRequests.pending(), splitRequested,
+                splitConfirmed, second == null ? null : second.flattenToString(), prefs.splitRatio(),
+                catalogRequested, catalogApplied != null));
+        if (action != WorkspaceRestore.Action.WAIT) splitTrace("workspace-restore-step=" + action.name());
+        restoreActing = true;
+        try {
+            switch (action) {
+                case WAIT -> { }
+                case SET_EDGE -> {
+                    catalogRequested = false;
+                    desiredEdge = w.edge();
+                    placementUserRequested = true;
+                    target = false;
+                    showPage(Page.HOME);
+                    layoutChanged();
+                }
+                case EXIT_SPLIT -> stopSplit();
+                case CLOSE_CATALOG -> {
+                    catalogRequested = false;
+                    showPage(Page.HOME);
+                    layoutChanged();
+                }
+                case SHOW_HOME -> home();
+                case LAUNCH_FIRST -> {
+                    if (w.mode() == WorkspaceMode.APP_WIDGETS) prefs.setMusicVisible(true);
+                    else if (w.mode() == WorkspaceMode.FULL_APP) prefs.setMusicVisible(false);
+                    showPage(Page.HOME);
+                    launch(ComponentName.unflattenFromString(w.first()));
+                }
+                case OPEN_CATALOG -> {
+                    catalogRatio = w.ratio();
+                    toggleCatalog();
+                }
+                case REQUEST_SPLIT -> {
+                    prefs.setSplitRatio(w.ratio());
+                    saveConfirmedPair = false;
+                    requestSplit(ComponentName.unflattenFromString(w.first()), ComponentName.unflattenFromString(w.second()));
+                }
+                case DONE -> { finishWorkspaceRestore(true); return; }
+                case FAIL -> { finishWorkspaceRestore(false); return; }
+            }
+        } finally {
+            restoreActing = false;
+        }
+        main.postDelayed(restoreTick, 400);
+    }
+
+    private void finishWorkspaceRestore(boolean restored) {
+        splitTrace("workspace-restore-" + (restored ? "done" : "failed"));
+        cancelWorkspaceRestore();
+        if (restored) { hideStatus(); toast(getString(R.string.workspace_restored)); }
+        else showStatus(R.string.workspace_failed);
+    }
+
     /** Diagnostic only: records the DB-P09 mode name on change, never an app identity. */
     private void traceWorkspaceMode() {
         if (renderedWorkspace == null) return;
@@ -480,6 +664,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void toggleCatalog() {
+        cancelWorkspaceRestoreByUser();
         if (launchRequests.pending()) return;
         if (!started || !ready || !host.canCatalogWorkspace() || splitPending || resetInterruptedSplit) return;
         if (catalogRequested) { catalogRequested=false; showPage(Page.HOME); layoutChanged(); return; }
@@ -604,6 +789,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void chooseDockEdge() {
+        cancelWorkspaceRestoreByUser();
         if (!host.canEdgeWorkspace()) return;
         choiceEpoch++;
         final WorkspaceChoice choiceToken = workspaceChoice();
@@ -715,6 +901,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     // ---------------------------------------------------------------- dock actions
 
     @Override public void home() {
+        cancelWorkspaceRestoreByUser();
         invalidateSingleLaunch();
         catalogRequested=false;
         autoLaunch.cancel();
@@ -783,6 +970,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void map() {
+        cancelWorkspaceRestoreByUser();
         restoreEligible = false;
         ComponentName nav = prefs.navigationApp();
         if (nav == null) { settings(); return; }
@@ -801,6 +989,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void open(AppEntry app) {
+        cancelWorkspaceRestoreByUser();
         restoreEligible = false;
         autoLaunch.cancel();
         if (splitRequested) launchSplitApp(ProfileContract.PANE_SECOND, app.component);
@@ -814,6 +1003,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void toggleSplit() {
+        cancelWorkspaceRestoreByUser();
         if (!host.canSplit() || splitPending || resetInterruptedSplit) return;
         if (splitRequested) {
             stopSplit();
@@ -821,6 +1011,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override public void configureSplit() {
+        cancelWorkspaceRestoreByUser();
         choiceEpoch++;
         final WorkspaceChoice choiceToken = workspaceChoice();
         if (!host.canSplit() || choiceToken == null || dockPx <= 0) {

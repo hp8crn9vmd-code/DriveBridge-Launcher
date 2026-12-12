@@ -13,13 +13,14 @@ import java.util.Objects;
  *   <li>DUAL_APPS: a host split pair whose apps and ratio the launcher observed.</li>
  *   <li>APP_CATALOG: a placed application beside the catalog at host-confirmed bounds.</li>
  *   <li>APP_WIDGETS: a placed application beside the music widget column.</li>
- *   <li>CUSTOM: not implemented; no user-defined workspace layout exists.</li>
+ *   <li>CUSTOM: a user-saved workspace ({@link SavedWorkspaces}) restored by {@link WorkspaceRestore}.
+ *   Once restored it presents as its underlying mode, so it is never the observed mode.</li>
  * </ul>
  */
 public enum WorkspaceMode {
     MINIMAL, FULL_APP, DUAL_APPS, APP_CATALOG, APP_WIDGETS, CUSTOM;
 
-    public enum Availability { AVAILABLE, HOST_UNSUPPORTED, VIEWPORT_TOO_SMALL, NEEDS_APP, NOT_IMPLEMENTED }
+    public enum Availability { AVAILABLE, HOST_UNSUPPORTED, VIEWPORT_TOO_SMALL, NEEDS_APP }
 
     /**
      * The mode now presented, or null while a split or catalog transition is unconfirmed:
@@ -48,7 +49,8 @@ public enum WorkspaceMode {
             case APP_WIDGETS:
                 if (!viewportMusic) return Availability.VIEWPORT_TOO_SMALL;
                 return appPlaced ? Availability.AVAILABLE : Availability.NEEDS_APP;
-            default: return Availability.NOT_IMPLEMENTED;
+            // Any presented mode can be saved; each restore step checks host support itself.
+            default: return Availability.AVAILABLE;
         }
     }
 }
