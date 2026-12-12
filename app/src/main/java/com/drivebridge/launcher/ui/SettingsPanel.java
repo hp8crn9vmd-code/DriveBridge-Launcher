@@ -164,7 +164,8 @@ public final class SettingsPanel extends ScrollView {
             // DB-P10: the phone screen is outside the projected view, so editing needs no parked statement here.
             section(R.string.widget_edit_phone_section);
             TextView editWidgets = Ui.pill(context, context.getString(R.string.widget_edit));
-            editWidgets.setOnClickListener(v -> WidgetEditor.open(context, prefs.widgetLayout(), prefs.homeWidthDp(), prefs::setWidgetLayout));
+            editWidgets.setOnClickListener(v -> WidgetEditor.open(context, prefs.widgetLayout(), prefs.homeWidthDp(),
+                    prefs::setWidgetLayout, this::phonePreview));
             content.addView(editWidgets, new LinearLayout.LayoutParams(-2, -2));
         }
 
@@ -247,6 +248,37 @@ public final class SettingsPanel extends ScrollView {
             case UNAVAILABLE -> updateStatus.setText(R.string.update_unavailable);
         }
         Ui.visible(updateLink,updateResult.status()==com.drivebridge.launcher.core.ReleaseVersion.Status.AVAILABLE);
+    }
+
+    /**
+     * Phone editor preview from sources the phone has: time, chosen apps and favorites.
+     * Weather, music and connection exist only while the car screen runs, so they show none.
+     */
+    private String phonePreview(com.drivebridge.launcher.core.WidgetLayout.Kind kind) {
+        return switch (kind) {
+            case CLOCK -> {
+                var value = com.drivebridge.launcher.core.ClockText.format(java.time.Instant.now(),
+                        java.time.ZoneId.systemDefault(), prefs.clock24h());
+                yield com.drivebridge.launcher.core.WidgetPreviewText.join(value.time(), value.date());
+            }
+            case NAVIGATION -> appLabel(prefs.navigationApp());
+            case VOICE -> appLabel(prefs.voiceApp());
+            case PHONE -> appLabel(prefs.phoneApp());
+            case FAVORITES -> {
+                List<String> labels = new java.util.ArrayList<>();
+                for (String key : prefs.favorites().items()) {
+                    for (AppEntry app : apps.get()) if (app.key.equals(key)) { labels.add(app.label); break; }
+                }
+                yield com.drivebridge.launcher.core.WidgetPreviewText.favorites(labels, 2);
+            }
+            default -> null;
+        };
+    }
+
+    private String appLabel(android.content.ComponentName component) {
+        if (component == null) return null;
+        for (AppEntry app : apps.get()) if (app.component.equals(component)) return com.drivebridge.launcher.core.WidgetPreviewText.clip(app.label);
+        return null;
     }
 
     private void section(int label) {

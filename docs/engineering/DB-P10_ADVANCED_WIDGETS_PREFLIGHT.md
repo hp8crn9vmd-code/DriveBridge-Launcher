@@ -28,7 +28,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
 | Plan item | Present | Gap |
 | --- | --- | --- |
 | Versioned saved layouts | `WidgetLayout` v5 with v1–v4 migration, bounded decode, defaults | One layout only |
-| Real preview | The editor preview arranges tiles with the live grid plan | Tiles show names, not widget content |
+| Real preview | The editor preview arranges tiles with the live grid plan | Tiles show names, not widget content (addressed in step 2) |
 | Grid alignment and collision avoidance | A one- or two-column flow from `cells()`; overlap is impossible by construction | Not free-form placement (the plan says free-form is not proven) |
 | Add/remove | Visibility toggles for the eight kinds; the last visible widget cannot be hidden | No instances beyond the fixed set |
 | Drag/drop | Identity-based drop with a revision token (`WidgetEditHistory.drop`). Runtime verified on standalone API 36 (DB-P01 harness, run 47898745929) | Projected touch not verified |
@@ -67,6 +67,13 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
    - Evidence: `EditingContextTest` (3 tests); local unit tests 199/0 and `assembleDebug`. The dialogs are UI code and are not unit-tested.
    - Limitation: the statement is the driver's, not a verified state. Entertainment video gating is outside the launcher's scope here.
 2. **Real preview.** Preview tiles render a scaled snapshot of each widget's current content (clock, weather, music, favorites), not names.
+
+   **Done (EV-222).** Each preview tile shows its widget's name and the content that widget shows now, read from the same view or source. No sample data is used.
+   - Car-screen editor: clock and date; navigation, voice and phone app labels; the first two favorites and a count; weather line; track and artist, or music status; connection state.
+   - Phone editor: time, chosen app labels and favorites. Weather, music and connection exist only while the car screen runs, so they show the name only.
+   - `core/WidgetPreviewText` bounds the text to 48 characters and skips empty parts. Screen readers hear the name and the content.
+   - Evidence: `WidgetPreviewTextTest` (4 tests); local unit tests 203/0 and `assembleDebug`.
+   - Limitation: the preview is a text snapshot taken when the editor renders, not a scaled image.
 3. **Presets.** A bounded, versioned set of named widget layouts with switching. Names come from a fixed list (for example Day, Night, Trip), so no free text is typed on the car screen.
 4. **Connectivity.** Add the phone's network class (none, Wi-Fi, cellular) and validation state through `ConnectivityManager`. No SSID, operator or address, per the telemetry rules.
 5. **AppWidget investigation.** Document `AppWidgetHost` binding (`BIND_APPWIDGET` consent through `ACTION_APPWIDGET_BIND`), provider sizing, update cost and projection constraints. Prototype only if feasible without fake widgets.

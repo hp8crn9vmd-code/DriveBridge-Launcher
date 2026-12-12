@@ -41,6 +41,9 @@ public final class AppShortcutWidget extends LinearLayout {
         bind(null);
     }
 
+    /** Editor preview: the label shown now. */
+    public String previewText() { return com.drivebridge.launcher.core.WidgetPreviewText.clip(label.getText()); }
+
     public void bind(AppEntry app) {
         if(app==null){
             icon.setTag(null);
