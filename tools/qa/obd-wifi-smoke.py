@@ -114,19 +114,21 @@ def tap_text(nodes, value):
 def tap_local_network_permission(label, action):
     deadline = time.monotonic() + 18
     xml = ""
+    controllers = {"com.google.android.permissioncontroller", "com.android.permissioncontroller"}
+    button_ids = {f"{controller}:id/permission_{action}_button" for controller in controllers}
     while time.monotonic() < deadline:
         try:
             xml, nodes = screen()
         except (ET.ParseError, subprocess.CalledProcessError):
             continue
-        for controller in ("com.google.android.permissioncontroller", "com.android.permissioncontroller"):
-            matches = [node for node in nodes if node.get("package") == controller
-                       and node.get("resource-id") == f"{controller}:id/permission_{action}_button"]
-            if len(matches) == 1:
-                (OUT / f"{label}.xml").write_text(xml, encoding="utf-8")
-                tap(matches[0])
-                print(f"VERIFIED {label}", flush=True)
-                return
+        # Google builds report the Google package with AOSP resource IDs.
+        matches = [node for node in nodes if node.get("package") in controllers
+                   and node.get("resource-id") in button_ids and node.get("clickable") == "true"]
+        if len(matches) == 1:
+            (OUT / f"{label}.xml").write_text(xml, encoding="utf-8")
+            tap(matches[0])
+            print(f"VERIFIED {label}", flush=True)
+            return
     (OUT / f"{label}.xml").write_text(xml, encoding="utf-8")
     raise AssertionError(f"Missing Android local network permission {action} button")
 
