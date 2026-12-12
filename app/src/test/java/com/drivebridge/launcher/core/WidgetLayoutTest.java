@@ -20,7 +20,9 @@ public class WidgetLayoutTest{
     @Test public void equivalentVisiblePlansAvoidReparenting(){
         var layout=WidgetLayout.defaults();
         assertEquals(layout.renderPlan(320),layout.renderPlan(639));
-        assertEquals(layout.renderPlan(640),layout.renderPlan(1280));
+        assertEquals(layout.renderPlan(640),layout.renderPlan(959));
+        assertEquals(layout.renderPlan(960),layout.renderPlan(1280));
+        assertNotEquals(layout.renderPlan(959),layout.renderPlan(960));
         assertEquals(layout.renderPlan(800),layout.change(WEATHER,false,true).renderPlan(800));
         assertNotEquals(layout.renderPlan(639),layout.renderPlan(640));
         assertNotEquals(layout.renderPlan(800),layout.change(WEATHER,true,false).renderPlan(800));
@@ -42,7 +44,7 @@ public class WidgetLayoutTest{
         assertEquals(java.util.List.of(new WidgetLayout.Widget(FAVORITES,true,false),
             new WidgetLayout.Widget(CLOCK,false,true),new WidgetLayout.Widget(NAVIGATION,true,true),
             new WidgetLayout.Widget(WEATHER,true,false),new WidgetLayout.Widget(MUSIC,false,true),new WidgetLayout.Widget(VOICE,false,false),new WidgetLayout.Widget(CONNECTION,false,false),new WidgetLayout.Widget(PHONE,false,false)),migrated.widgets());
-        assertTrue(migrated.encode().startsWith("v5;"));
+        assertTrue(migrated.encode().startsWith("v6;"));
         assertEquals(migrated.widgets(),WidgetLayout.decode(migrated.encode()).widgets());
     }
     @Test public void musicVisibilityIsOptionalAndPersists(){
@@ -88,12 +90,46 @@ public class WidgetLayoutTest{
             assertEquals(Integer.bitCount(visible),cells.size());
             java.util.HashSet<String> occupied=new java.util.HashSet<>();
             for(var cell:cells)for(int col=cell.column();col<cell.column()+cell.span();col++){
-                assertTrue(col>=0&&col<(dp>=640?2:1));
+                assertTrue(col>=0&&col<WidgetLayout.columns(dp));
                 assertTrue(occupied.add(cell.row()+":"+col));
             }
             assertEquals(model.widgets(),WidgetLayout.decode(model.encode()).widgets());
             count++;
         }
         assertEquals(391680,count);
+    }
+
+    @Test public void spansAreClampedToTheGridAndNeverOverlap(){
+        for(int dp:new int[]{320,640,800,960,1280})for(int a=1;a<=WidgetLayout.FULL;a++)for(int b=1;b<=WidgetLayout.FULL;b++){
+            var model=WidgetLayout.defaults().change(CLOCK,true,a).change(NAVIGATION,true,b).change(FAVORITES,true,1);
+            int columns=WidgetLayout.columns(dp);
+            java.util.HashSet<String> occupied=new java.util.HashSet<>();
+            for(var cell:model.cells(dp)){
+                assertTrue(cell.span()>=1&&cell.span()<=columns);
+                for(int col=cell.column();col<cell.column()+cell.span();col++){
+                    assertTrue(col<columns);
+                    assertTrue(occupied.add(cell.row()+":"+col));
+                }
+            }
+            assertEquals(model.widgets(),WidgetLayout.decode(model.encode()).widgets());
+        }
+    }
+    @Test public void columnsAndSpanCycling(){
+        assertEquals(1,WidgetLayout.columns(639));
+        assertEquals(2,WidgetLayout.columns(640));
+        assertEquals(3,WidgetLayout.columns(960));
+        assertEquals(WidgetLayout.FULL,WidgetLayout.nextSpan(1,1));
+        assertEquals(1,WidgetLayout.nextSpan(WidgetLayout.FULL,3));
+        assertEquals(2,WidgetLayout.nextSpan(1,3));
+        assertEquals(WidgetLayout.FULL,WidgetLayout.nextSpan(2,3));
+        assertEquals(WidgetLayout.FULL,WidgetLayout.nextSpan(1,2));
+    }
+    @Test public void v5WideMigratesToFullAndInvalidSpansFallBack(){
+        var v5=WidgetLayout.defaults().encode().replace("v6","v5").replaceAll("(,[01]),1(;|$)","$1,0$2").replace(",4",",1");
+        assertEquals(WidgetLayout.defaults().widgets(),WidgetLayout.decode(v5).widgets());
+        var bad=WidgetLayout.defaults().encode().replace("CLOCK,1,1","CLOCK,1,5");
+        assertEquals(WidgetLayout.defaults().widgets(),WidgetLayout.decode(bad).widgets());
+        var zero=WidgetLayout.defaults().change(WEATHER,true,3).encode().replace("WEATHER,1,3","WEATHER,1,0");
+        assertEquals(WidgetLayout.defaults().widgets(),WidgetLayout.decode(zero).widgets());
     }
 }

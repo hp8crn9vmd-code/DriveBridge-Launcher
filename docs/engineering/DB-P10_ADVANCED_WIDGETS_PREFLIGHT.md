@@ -121,6 +121,9 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
      - a pending bind is lost if the phone activity is recreated mid-flow, leaving an unused allocated ID until the next removal;
      - native widgets are not part of presets or the editor.
 6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
+   - Status: implemented (unit and build evidence). Layout format `v6` stores a span per widget (1–3 columns or full row; `v5` wide maps to full row, compact to 1).
+   - The grid has 1 column below 640 dp, 2 from 640 dp and 3 from 960 dp. Spans are clamped to the grid, so no cell overlaps or leaves the grid (tested across widths and span pairs).
+   - The editor size button and the tile action cycle 1 → 2 → full row, skipping sizes the current width cannot show. Runtime on a receiver is part of the release-candidate batch.
 7. **Optional performance widget.** Only measured values from the existing telemetry. Deferred until DB-P02/P12 measurements exist.
 8. **Runtime** (gestures, persistence, responsive layouts and projected touch) in the release-candidate batch.
 9. **Acceptance review.**

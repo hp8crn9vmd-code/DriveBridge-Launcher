@@ -137,6 +137,7 @@
     <string name="native_widget_failed">The widget could not be added.</string>
     <string name="native_widget_full">Up to 4 Android widgets. Remove one first.</string>
     <string name="native_widget_none">No installed app offers widgets.</string>
+    <string name="widget_span">%1$d columns</string>
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>
