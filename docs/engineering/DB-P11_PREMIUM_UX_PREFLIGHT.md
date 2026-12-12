@@ -138,7 +138,19 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). Vi
      - no automatic switch by time of day;
      - system dialogs use the Android Material dark theme, not the palette.
 5. **Update checks.** An optional periodic check of the official stable release metadata, with a notice on the phone. Download, verification and installation stay user-started and confirmed in the Android installer, as today. No silent installation.
+
+   **Done (EV-236), approved by the owner with DB-P11 (2026-12-12).**
+   - `core/UpdateSchedule`: when the car screen starts, the official stable release metadata is checked at most once every 24 h. A clock moved backwards makes a check due, so a wrong clock cannot block checks.
+   - The existing `ReleaseCheck` is used: GitHub release metadata only, bounded to 256 KiB, with no personal data in the request.
+   - A newer version shows a status message on the car screen for 8 s, once per version: "available, review and install it from the phone: Settings, About".
+   - Download, checksum and signing-identity verification and installation stay user-started on the phone and confirmed in the Android installer. Nothing installs silently.
+   - Phone settings → About gains "Check for stable updates once a day (no automatic install)". It is on by default; turning it off stops the daily check. Opening phone settings still checks, as before.
+   - Evidence: `UpdateScheduleTest` (3 tests); local unit tests 233/0 and `assembleDebug`.
+   - Limitations:
+     - not run on a device (EV-234 exception);
+     - no check while the car screen is not started;
+     - the request reaches the GitHub API, as the existing phone check already does.
 6. **Runtime** (portrait and landscape visual tests, UX tasks, accessibility services, motion with the host) in the release-candidate batch.
 7. **Acceptance review.**
 
-Order: 1 → 2 → 3 → 4 → 5, then 6 and 7. Step 5 changes network behavior, so it waits for the owner's confirmation.
+Order: 1 → 2 → 3 → 4 → 5, then 6 and 7. Step 5 changes network behavior; the owner approved it with DB-P11 (2026-12-12).

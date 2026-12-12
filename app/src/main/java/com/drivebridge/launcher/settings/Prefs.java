@@ -41,6 +41,13 @@ public final class Prefs {
     public com.drivebridge.launcher.core.Palette palette() { return com.drivebridge.launcher.core.Palette.of(prefs.getString("theme", null)); }
     public void setPalette(com.drivebridge.launcher.core.Palette value) { prefs.edit().putString("theme", value.id()).apply(); }
 
+    public boolean autoUpdateCheck() { return prefs.getBoolean("auto_update_check", true); }
+    public void setAutoUpdateCheck(boolean value) { prefs.edit().putBoolean("auto_update_check", value).apply(); }
+    public long lastUpdateCheck() { return prefs.getLong("update_checked_at", 0); }
+    public void setLastUpdateCheck(long at) { prefs.edit().putLong("update_checked_at", at).apply(); }
+    public String announcedUpdate() { return prefs.getString("update_announced", null); }
+    public void setAnnouncedUpdate(String version) { prefs.edit().putString("update_announced", version).apply(); }
+
     public boolean setupHidden() { return prefs.getBoolean("setup_hidden", false); }
     public void setSetupHidden(boolean value) { prefs.edit().putBoolean("setup_hidden", value).apply(); }
 
