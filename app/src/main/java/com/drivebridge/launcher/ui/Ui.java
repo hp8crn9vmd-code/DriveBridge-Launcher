@@ -39,7 +39,31 @@ public final class Ui {
                 context.getResources().getDisplayMetrics()));
     }
 
-    public static int color(Context context, int id) { return context.getColor(id); }
+    private static com.drivebridge.launcher.core.Palette palette = com.drivebridge.launcher.core.Palette.DARK;
+
+    /** DB-P11: the active palette for views built from now on. */
+    public static void setPalette(com.drivebridge.launcher.core.Palette value) { palette = value; }
+    public static com.drivebridge.launcher.core.Palette palette() { return palette; }
+
+    /** Palette colors by resource id; other ids come from resources. */
+    public static int color(Context context, int id) {
+        if (id == R.color.bg) return palette.bg();
+        if (id == R.color.surface) return palette.surface();
+        if (id == R.color.surface_high) return palette.surfaceHigh();
+        if (id == R.color.outline) return palette.outline();
+        if (id == R.color.text) return palette.text();
+        if (id == R.color.text_muted) return palette.textMuted();
+        if (id == R.color.accent) return palette.accent();
+        if (id == R.color.accent_dim) return palette.accentDim();
+        return context.getColor(id);
+    }
+
+    /** Window background and system bar colors for the active palette. */
+    public static void applyWindow(android.view.Window window) {
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(palette.bg()));
+        window.setStatusBarColor(palette.bg());
+        window.setNavigationBarColor(palette.bg());
+    }
 
     public static GradientDrawable rounded(int color, float radiusPx) {
         GradientDrawable shape = new GradientDrawable();
@@ -51,7 +75,7 @@ public final class Ui {
     /** A quiet opaque canvas that remains readable under every local card, without blur capture. */
     public static Drawable workspaceBackdrop(Context context) {
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff192630,0xff121b24,0xff101720});
+                palette.backdrop());
     }
 
     private static boolean motionReduced = com.drivebridge.launcher.core.MotionPolicy.DEFAULT_REDUCED;
@@ -102,9 +126,9 @@ public final class Ui {
     /** Static glass-like material: bounded gradient and edge highlight, no live blur or frame loop. */
     public static Drawable glass(Context context, float radiusDp) {
         GradientDrawable material = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff263443, 0xff19232f, 0xff151d27});
+                palette.glass());
         material.setCornerRadius(dp(context, radiusDp));
-        material.setStroke(Math.max(1, dp(context, 1)), 0xff394959);
+        material.setStroke(Math.max(1, dp(context, 1)), palette.glassStroke());
         return material;
     }
 
@@ -112,9 +136,9 @@ public final class Ui {
     public static Drawable dockGlass(Context context, boolean vertical) {
         GradientDrawable glass = new GradientDrawable(vertical ? GradientDrawable.Orientation.LEFT_RIGHT
                 : GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xff25323d,0xff1b2732,0xff18212b});
+                palette.dock());
         glass.setCornerRadius(dp(context,14));
-        glass.setStroke(Math.max(1,dp(context,1)),0xff35434f);
+        glass.setStroke(Math.max(1,dp(context,1)),palette.dockStroke());
         return glass;
     }
 

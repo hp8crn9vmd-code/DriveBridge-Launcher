@@ -168,6 +168,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         super.onCreate(state);
         getWindow().setDecorFitsSystemWindows(false);
         prefs = new Prefs(this);
+        Ui.setPalette(prefs.palette());
+        Ui.applyWindow(getWindow());
         applyMotion(false);
         icons = new IconCache(this);
         if (state != null) {
@@ -1974,6 +1976,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 break;
             case "reduce_motion":
                 applyMotion(true);
+                break;
+            case "theme":
+                // Views take their colors when built; recreation is the same path as a rotation.
+                if (prefs.palette() != Ui.palette()) recreate();
                 break;
             case "favorites": {
                 Favorites favorites = prefs.favorites();

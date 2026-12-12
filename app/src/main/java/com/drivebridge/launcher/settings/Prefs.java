@@ -38,6 +38,9 @@ public final class Prefs {
     public boolean musicOnRight() { return prefs.getBoolean(MUSIC_RIGHT, false); }
     public void setMusicOnRight(boolean value) { prefs.edit().putBoolean(MUSIC_RIGHT, value).apply(); }
 
+    public com.drivebridge.launcher.core.Palette palette() { return com.drivebridge.launcher.core.Palette.of(prefs.getString("theme", null)); }
+    public void setPalette(com.drivebridge.launcher.core.Palette value) { prefs.edit().putString("theme", value.id()).apply(); }
+
     public boolean setupHidden() { return prefs.getBoolean("setup_hidden", false); }
     public void setSetupHidden(boolean value) { prefs.edit().putBoolean("setup_hidden", value).apply(); }
 

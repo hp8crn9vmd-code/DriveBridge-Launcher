@@ -88,6 +88,10 @@
     <string name="setup_go">Go to setting</string>
     <string name="setup_finish">Finish</string>
     <string name="setup_skip">Skip setup</string>
+    <string name="settings_theme">Theme: %1$s</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_night">Night (dimmer)</string>
     <string name="settings_reduce_motion">Reduce motion (recommended while driving)</string>
     <string name="settings_auto_map">Open navigation app on connect</string>
     <string name="settings_weather">Show weather (uses approximate location)</string>

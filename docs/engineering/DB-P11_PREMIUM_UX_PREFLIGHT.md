@@ -118,6 +118,25 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). Vi
      - the card is phone-only;
      - there is no way to show it again after hiding. Every item stays reachable in the settings below.
 4. **Themes.** A small fixed set of palettes (for example the current dark theme and a dimmer night palette), each covered by the contrast test from step 1. No free color picker on the car screen.
+
+   **Done (EV-235).**
+   - `core/Palette` has two fixed palettes:
+     - "Dark", the default and unchanged;
+     - "Night (dimmer)", with darker surfaces and dimmer text and accent.
+   - No free color choice is offered.
+   - Every color the app draws comes from the active palette: the eight named colors, the backdrop, glass and dock gradients, and the window and system bars. Translucent highlights and ripple masks stay as they were.
+   - Phone settings → Display gains "Theme: <name>", a one-tap choice.
+   - The car screen redraws when the theme changes, through the existing preference listener. Activity recreation is the same path a rotation already takes. The phone screen redraws itself.
+   - `PaletteTest`:
+     - "Dark" matches `colors.xml`;
+     - every palette keeps text, muted text and accent at 4.5:1 or more on every surface and gradient stop (the lowest Night pair is 5.3:1);
+     - Night is dimmer than Dark;
+     - unknown ids fall back to Dark.
+   - Evidence: local unit tests 230/0 and `assembleDebug`.
+   - Limitations:
+     - not run on a device;
+     - no automatic switch by time of day;
+     - system dialogs use the Android Material dark theme, not the palette.
 5. **Update checks.** An optional periodic check of the official stable release metadata, with a notice on the phone. Download, verification and installation stay user-started and confirmed in the Android installer, as today. No silent installation.
 6. **Runtime** (portrait and landscape visual tests, UX tasks, accessibility services, motion with the host) in the release-candidate batch.
 7. **Acceptance review.**

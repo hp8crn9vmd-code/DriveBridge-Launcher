@@ -100,6 +100,11 @@ public final class SettingsPanel extends ScrollView {
         });
         toggle(display, R.string.settings_clock_24h, prefs.clock24h(), prefs::setClock24h);
         toggle(display, R.string.settings_reduce_motion, prefs.reduceMotion(), prefs::setReduceMotion);
+        TextView theme = Ui.pill(context, context.getString(R.string.settings_theme, themeLabel(context, prefs.palette())));
+        theme.setOnClickListener(v -> chooseTheme(context));
+        LinearLayout.LayoutParams themeParams = new LinearLayout.LayoutParams(-2, -2);
+        themeParams.topMargin = Ui.dp(context, 8);
+        display.addView(theme, themeParams);
 
         section(R.string.settings_connection_group);
         LinearLayout connection = group();
@@ -320,6 +325,29 @@ public final class SettingsPanel extends ScrollView {
         view.setAccessibilityHeading(true);
         sections.put(label, view);
         content.addView(view);
+    }
+
+    private static String themeLabel(Context context, com.drivebridge.launcher.core.Palette palette) {
+        return context.getString(palette == com.drivebridge.launcher.core.Palette.NIGHT ? R.string.theme_night : R.string.theme_dark);
+    }
+
+    /** DB-P11: a fixed choice of palettes. The car screen redraws through the preference listener. */
+    private void chooseTheme(Context context) {
+        var all = com.drivebridge.launcher.core.Palette.ALL;
+        String[] labels = new String[all.length];
+        int checked = 0;
+        for (int i = 0; i < all.length; i++) {
+            labels[i] = themeLabel(context, all[i]);
+            if (all[i] == prefs.palette()) checked = i;
+        }
+        new android.app.AlertDialog.Builder(context).setTitle(R.string.settings_theme_title)
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    d.dismiss();
+                    if (all[which] == prefs.palette()) return;
+                    prefs.setPalette(all[which]);
+                    if (phoneMode && context instanceof android.app.Activity activity) activity.recreate();
+                })
+                .setNegativeButton(R.string.action_cancel, null).show();
     }
 
     private boolean checklistShown() {

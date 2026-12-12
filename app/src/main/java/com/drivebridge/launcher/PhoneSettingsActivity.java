@@ -58,6 +58,8 @@ public final class PhoneSettingsActivity extends Activity {
         super.onCreate(state);
         icons = new IconCache(this);
         Prefs prefs = new Prefs(this);
+        Ui.setPalette(prefs.palette());
+        Ui.applyWindow(getWindow());
         nativeWidgetFlow = new com.drivebridge.launcher.settings.NativeWidgetFlow(this, prefs, () -> { if (panel != null) panel.rebuild(); });
 
         LinearLayout root = new LinearLayout(this);
