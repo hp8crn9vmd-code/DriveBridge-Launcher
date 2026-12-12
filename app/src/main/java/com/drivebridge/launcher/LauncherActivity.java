@@ -32,6 +32,7 @@ import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
 import com.drivebridge.launcher.core.WorkspaceConfirmation;
 import com.drivebridge.launcher.core.WorkspaceChoice;
+import com.drivebridge.launcher.core.WorkspaceMode;
 import com.drivebridge.launcher.core.WorkspaceRenderPlan;
 import com.drivebridge.launcher.core.CatalogConfirmation;
 import com.drivebridge.launcher.core.CatalogDrag;
@@ -128,6 +129,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private int catalogRatio = 650;
     private CatalogConfirmation.Applied catalogApplied;
     private WorkspaceRenderPlan renderedWorkspace;
+    private WorkspaceMode observedMode;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -447,6 +449,17 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         dock.setMusicActive(next.music());
         dock.showClock(!next.music());
         syncWeather();
+        traceWorkspaceMode();
+    }
+
+    /** Diagnostic only: records the DB-P09 mode name on change, never an app identity. */
+    private void traceWorkspaceMode() {
+        if (renderedWorkspace == null) return;
+        WorkspaceMode mode = WorkspaceMode.observed(target && current != null, splitRequested, splitConfirmed,
+                renderedWorkspace.kind());
+        if (mode == observedMode) return;
+        observedMode = mode;
+        splitTrace("workspace-mode=" + (mode == null ? "transition" : mode.name()));
     }
 
     private void positionDock() {
@@ -789,6 +802,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void refreshSplitControl() {
         if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed,
                 resetInterruptedSplit || splitPending || (splitRequested && !splitConfirmed));
+        traceWorkspaceMode();
     }
 
     @Override public void toggleSplit() {
