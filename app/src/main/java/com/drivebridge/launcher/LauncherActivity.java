@@ -358,6 +358,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         divider = Ui.text(this,"",18,true,R.color.text);
         divider.setGravity(Gravity.CENTER);
         divider.setContentDescription(getString(R.string.catalog_divider));
+        // Drag only; the catalog's size slider is the accessible equivalent shown with it.
+        divider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         divider.setBackground(Ui.glass(this,10));
         divider.setOnTouchListener(this::dragCatalog);
         mainArea.addView(divider,new FrameLayout.LayoutParams(1,1));

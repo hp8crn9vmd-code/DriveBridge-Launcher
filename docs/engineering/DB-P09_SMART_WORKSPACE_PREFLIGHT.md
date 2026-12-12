@@ -101,6 +101,22 @@ Plan items (section 10):
 Open items, in order:
 1. Owner definitions of Minimal and Custom Workspace, and whether App + Widgets should include more than the music column.
 2. A decision on whether the split divider needs direct drag in this phase. The plan names direct divider drag, and only the catalog has it.
-3. An accessibility review of the catalog controls under scaling.
+3. An accessibility review of the catalog controls under scaling. Done by code review (EV-217); the divider touch band is open.
 4. The paired runtime: resize, touches, edges, orientations, continuity and reconnect in the release-candidate batch.
 5. Final acceptance review.
+
+## Catalog accessibility review (2026-12-12, EV-217)
+
+This is a code review of the catalog controls; no TalkBack, keyboard or font-scale run was made.
+
+| Finding | Severity | Action |
+| --- | --- | --- |
+| The size slider committed only after a touch gesture. TalkBack adjust actions, keyboard and D-pad changed the label but never applied the ratio, so non-touch users could not resize and the shown value was wrong | Defect | Fixed. A non-touch change is committed 600 ms after input settles, through `CatalogResizeGate.discrete`: enabled configuration only, never during a touch gesture, range 250–750, not the applied value. Otherwise the slider returns to the applied value |
+| A keyboard or D-pad step moved the slider by 0.1 percentage point (500 steps) | Usability | Fixed. The step is now 5 percentage points |
+| The divider is drag-only but was announced as "Drag to resize" to screen readers | Usability | Fixed. It is hidden from accessibility services. The slider, shown at the same time, is the equivalent |
+| The divider's touch band is 24 dp, below the 48 dp target guidance | Open | Widening it takes 24 dp from the catalog or overlaps catalog items. Needs an owner choice; the 48 dp slider remains available |
+| The divider's drag preview is 18 sp text in a 24 dp band and may clip at large font scales | Open, cosmetic | Visual only during a drag; not measured |
+| The slider is 48 dp high and has a content description and a value label | Meets guidance | — |
+| Geometry under 5 launcher/host scales | Correct (PR #20) | — |
+
+Evidence: two new `CatalogResizeGateTest` cases; local unit tests 181/0 and `assembleDebug`. The settle timer and the view wiring are UI code and are not unit-tested. A TalkBack and keyboard run belongs to the release-candidate batch.
