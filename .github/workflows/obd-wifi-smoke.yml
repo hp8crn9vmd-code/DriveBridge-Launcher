@@ -47,8 +47,11 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Exercise OBD-II Wi-Fi and screen lifecycle
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          OBD_EXPECTED_API: ${{ matrix.api }}
         with:
-          api-level: ${{ matrix.api }}
+          # The action installs this tooling platform separately from the booted system image.
+          api-level: 36
           system-image-api-level: ${{ matrix.system-image }}
           target: google_apis
           arch: x86_64

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the phone Settings entry and Wi-Fi socket against a deterministic adapter."""
 
+import os
 import re
 import socketserver
 import subprocess
@@ -143,6 +144,7 @@ def wait_closed(adapter, count):
 def run(adapter):
     api = int(adb("shell", "getprop", "ro.build.version.sdk").strip())
     (OUT / "android-api.txt").write_text(f"{api}\n", encoding="ascii")
+    assert api == int(os.environ.get("OBD_EXPECTED_API", api)), f"Unexpected Android API {api}"
     adb("shell", "wm", "size", "720x1280")
     adb("shell", "wm", "density", "160")
     adb("shell", "svc", "wifi", "enable")
