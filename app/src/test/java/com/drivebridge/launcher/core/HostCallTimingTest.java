@@ -67,6 +67,12 @@ public class HostCallTimingTest {
         assertEquals(4, t.snapshot().completed());
     }
 
+    @Test public void diagnosticLineContainsOnlyExplicitNumericAggregates() {
+        var snapshot = new HostCallTiming.Snapshot(17, 2, 1, 3, 4, 501, 1002, 12);
+        assertEquals("completed=17; rejected=2; exceptions=1; slowWaits=3; slowExecutions=4; "
+                + "maxWaitMs=501; maxExecutionMs=1002; inFlightMs=12", snapshot.diagnosticLine());
+    }
+
     @Test public void thresholdBoundariesAndMaximaAreExact() {
         AtomicLong clock = new AtomicLong();
         HostCallTiming t = new HostCallTiming(clock::get);
