@@ -86,6 +86,11 @@
     <string name="split_choose_navigation">Choose a navigation app or open an app first.</string>
     <string name="split_no_apps">No different application is available.</string>
     <string name="split_choose_second">Choose second application</string>
+    <string name="split_saved_pairs">Saved app pairs</string>
+    <string name="split_new_pair">New pair…</string>
+    <string name="split_remove_pair">Remove a saved pair…</string>
+    <string name="split_pair_label">%1$s + %2$s (%3$s)</string>
+    <string name="split_pair_removed">Saved pair removed.</string>
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>
