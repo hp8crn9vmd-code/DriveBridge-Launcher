@@ -82,7 +82,7 @@
     <string name="settings_move_down">Move down</string>
     <string name="settings_remove">Remove</string>
     <string name="phone_intro">This app adds a car desktop to DriveBridge. In DriveBridge open Profile and choose DriveBridge Launcher. The settings below are shared with the car screen.</string>
-    <string name="dock_split">Single or two apps; hold to configure</string>
+    <string name="dock_split">Single or two apps; hold to choose apps or change sizes</string>
     <string name="split_choose_navigation">Choose a navigation app or open an app first.</string>
     <string name="split_no_apps">No different application is available.</string>
     <string name="split_choose_second">Choose second application</string>
@@ -91,6 +91,7 @@
     <string name="split_remove_pair">Remove a saved pair…</string>
     <string name="split_pair_label">%1$s + %2$s (%3$s)</string>
     <string name="split_pair_removed">Saved pair removed.</string>
+    <string name="split_change_size">Change window sizes</string>
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>

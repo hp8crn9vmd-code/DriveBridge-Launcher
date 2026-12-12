@@ -497,10 +497,16 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             return;
         }
         dividerHorizontal = catalogApplied.left() > 0;
-        int size=Ui.dp(this,24);
+        // A 48 dp touch band drawn as a 24 dp strip; the extra area lies over the drawer's padding.
+        int size=Ui.dp(this,com.drivebridge.launcher.core.CatalogDividerBand.TOUCH_DP);
+        int offset=Ui.dp(this,com.drivebridge.launcher.core.CatalogDividerBand.catalogOffsetDp(AppDrawer.PADDING_DP));
+        int inset=size-Ui.dp(this,com.drivebridge.launcher.core.CatalogDividerBand.VISUAL_DP);
         var p= new FrameLayout.LayoutParams(-1,-1);
-        if(dividerHorizontal)p.leftMargin=size;else p.topMargin=size;
+        if(dividerHorizontal)p.leftMargin=offset;else p.topMargin=offset;
         drawer.setLayoutParams(p);
+        divider.setBackground(new android.graphics.drawable.InsetDrawable(Ui.glass(this,10),
+                0,0,dividerHorizontal?inset:0,dividerHorizontal?0:inset));
+                divider.setPadding(0,0,dividerHorizontal?inset:0,dividerHorizontal?0:inset);
         divider.setText(dividerHorizontal ? "⋮" : "⋯");
         divider.setLayoutParams(dividerHorizontal
                 ? new FrameLayout.LayoutParams(size,-1,Gravity.LEFT)
@@ -821,6 +827,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             showStatus(R.string.status_connecting);
             return;
         }
+        if (splitRequested) {
+            // An observed pair is resized in place; a different pair starts after exiting two-app mode.
+            if (splitConfirmed) chooseRatio(R.string.split_change_size, ratio -> {
+                if (choiceToken.matches(workspaceChoice())) resizeSplit(ratio);
+            });
+            return;
+        }
         List<SavedPairs.Pair> saved = prefs.savedPairs().available(catalog.keys());
         if (!saved.isEmpty()) { chooseSavedPair(saved, choiceToken); return; }
         chooseNewPair(choiceToken);
@@ -890,20 +903,56 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void chooseSplitRatio(ComponentName first, ComponentName next, WorkspaceChoice choiceToken) {
+        chooseRatio(R.string.split_ratio, ratio -> {
+            if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
+                prefs.setSplitRatio(ratio);
+                saveConfirmedPair = true;
+                requestSplit(first, next);
+            }
+        });
+    }
+
+    private void chooseRatio(int title, java.util.function.IntConsumer chosen) {
         int[] ratios = {250, 333, 500, 667, 750};
         String[] labels = {"25 / 75", "33 / 67", "50 / 50", "67 / 33", "75 / 25"};
         int selected = 2;
         for (int i = 0; i < ratios.length; i++) if (ratios[i] == prefs.splitRatio()) selected = i;
         int[] choice = {selected};
-        new AlertDialog.Builder(this).setTitle(R.string.split_ratio)
+        new AlertDialog.Builder(this).setTitle(title)
                 .setSingleChoiceItems(labels, selected, (dialog, index) -> choice[0] = index)
-                .setPositiveButton(R.string.action_ok, (dialog, which) -> {
-                    if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
-                        prefs.setSplitRatio(ratios[choice[0]]);
-                        saveConfirmedPair = true;
-                        requestSplit(first, next);
-                    }
-                }).setNegativeButton(R.string.action_cancel, null).show();
+                .setPositiveButton(R.string.action_ok, (dialog, which) -> chosen.accept(ratios[choice[0]]))
+                .setNegativeButton(R.string.action_cancel, null).show();
+    }
+
+    /**
+     * DB-P09: change the ratio of an observed pair without relaunching either app. Only the
+     * layout is requested again; the pair counts as confirmed only after the host reports the
+     * new ratio, and a declined request keeps the previous ratio.
+     */
+    private void resizeSplit(int ratio) {
+        if (!started || !ready || !splitRequested || !splitConfirmed || splitPending || resetInterruptedSplit ||
+                !host.canSplit() || dockPx <= 0 || ratio == prefs.splitRatio()) return;
+        final int previous = prefs.splitRatio();
+        final int run = session, operation = splitOperation;
+        prefs.setSplitRatio(ratio);
+        splitConfirmed = false;
+        lastResumeWrite = 0L;
+        saveConfirmedPair = true;
+        verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
+        main.removeCallbacks(layoutRetry);
+        layoutRevision++;
+        splitTrace("split-resize-request");
+        refreshSplitControl();
+        requestSplitGeometry(true, true, accepted -> {
+            if (!started || run != session || operation != splitOperation || !splitRequested) return;
+            splitTrace("split-resize-accepted=" + accepted);
+            if (!accepted) {
+                prefs.setSplitRatio(previous);
+                saveConfirmedPair = false;
+                showStatus(R.string.split_rejected);
+            }
+            scheduleSplitPoll(600);
+        });
     }
 
     private boolean liveSplit(int run, int operation) {
