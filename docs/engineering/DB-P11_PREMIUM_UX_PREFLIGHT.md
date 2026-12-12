@@ -1,0 +1,71 @@
+# DB-P11 Premium UX — preflight
+
+Status: IN_PROGRESS (2026-12-12). Tracking: [DriveBridge-Launcher #5](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/5). Plan: [MASTER_PLAN](https://github.com/hp8crn9vmd-code/DriveBridge/blob/main/docs/engineering/MASTER_PLAN.md) section 09 ("Launcher premium UX").
+
+## Scope (issue #5, plan section 09)
+
+Visual system:
+- A minimal glass-inspired design with calm neutral colors, restrained animation, original app icons and legible type.
+- Small visual icons with adequate touch targets.
+
+Home and dock:
+- A thin dock on any of four edges with six user-selected favorites.
+- A compact 12-hour clock by default and a numeric date.
+- A configurable layout with no duplicate controls or fake settings.
+
+Behavior:
+- Reduce movement while driving and in low-power or thermal conditions.
+- A short guided setup on first connection; auto-start where supported afterwards.
+- Clear loading, permission, unsupported and failure states.
+- No intrusive overlays replacing standard app workflows.
+- Safe, accessible settings; intuitive gestures; optional themes; a reduced-motion mode; automatic updates.
+
+Acceptance (issue #5):
+- Implementation reviewed against the canonical plan.
+- Visual tests in portrait and landscape.
+- UX tasks and accessibility.
+- No duplicate controls or fake settings.
+- Motion constrained when driving.
+- Exact commits, runs, measured results and limitations recorded.
+
+The owner deferred emulator runs to the release-candidate batch (2026-12-11). Visual tests in portrait and landscape and UX tasks are therefore runtime items for that batch. Steps here are unit and build evidence until then.
+
+## Inventory on main ff8120e (not completion)
+
+| Plan item | Present | Gap |
+| --- | --- | --- |
+| Glass-inspired, calm neutral palette | Static gradients with an edge highlight (`Ui.glass`, `Ui.dockGlass`); no live blur or frame loop. Dark neutral palette (`colors.xml`) | Contrast is not tested. Measured now: body text 11.0–15.6:1, muted text 6.3–8.9:1, accent 7.3–10.3:1 against the three surfaces (WCAG AA needs 4.5:1). A test is needed to keep this true |
+| Restrained animation | Only finite press feedback (scale 0.94, 90/140 ms) on icons; framework animators honor the system animation scale | No in-app reduced-motion setting |
+| Original icons, legible type | Icons come from the installed apps (`IconCache`) | Type sizes are not reviewed against projection density |
+| Small icons, adequate targets | Dock cells are 48 dp; icon buttons pad a smaller glyph | Not audited across all controls |
+| Four-edge thin dock | Present (DB-P09) | — |
+| Six favorites | `Favorites.MAX = 6`, user-selected on the phone | — |
+| 12-hour clock default, numeric date | `clock24h` defaults to false; date `dd.MM.uuuu` (`ClockText`) | — |
+| Configurable layout | Widget editor, presets, spans (DB-P10); dock edge; music panel side | — |
+| No duplicate controls or fake settings | Not audited | An audit is needed (step 1) |
+| Reduce movement while driving or low power | No driving-state source; no low-power or thermal input | Needs a rule that does not treat unknown as parked (step 2) |
+| First-connection guided setup | None. Settings are found by the user on the phone | Missing (step 3) |
+| Auto-start afterwards | Opening the chosen navigation app on connect (`AutoLaunchGate`, setting "Open navigation app on connect"). Starting the launcher itself is the host's job | — |
+| Loading, permission, unsupported and failure states | Present for host link, weather permission, music, catalog, native widgets and updates (strings exist for each) | Not reviewed as a set (step 1) |
+| No intrusive overlays | The launcher draws no overlays over other apps | — |
+| Accessible settings and controls | Icon buttons carry content descriptions and tooltips; the catalog divider review was done in DB-P09 (EV-217) | No full accessibility pass |
+| Optional themes | One dark theme | Missing (step 4) |
+| Reduced-motion mode | System animation scale only | Missing (step 2) |
+| Automatic updates | Manual check of the official stable release, download with checksum and signing-identity checks, staging, then the Android installer with user confirmation | No periodic check (step 5) |
+
+## Steps
+
+1. **Audit: accessibility, states and duplicates.** Code-level pass over every car-screen and phone control:
+   - each icon-only control has a label;
+   - each touch target is at least 48 dp;
+   - a palette contrast test keeps every text and surface pair at 4.5:1 or more;
+   - each of the loading, permission, unsupported and failure states is listed, and any missing one is added;
+   - controls that do the same thing in two places on one screen, and settings with no effect, are listed and removed.
+2. **Reduced motion.** A "Reduce motion" setting, on by default while the driving state is unknown, that removes the press-scale feedback and any future transitions. The system "Remove animations" setting also turns it on. Unknown driving state is not treated as parked.
+3. **First-run setup on the phone.** A short, skippable checklist shown once: navigation app, favorites, voice and phone shortcuts, dock edge, and optional weather permission. It uses the existing settings only and adds none.
+4. **Themes.** A small fixed set of palettes (for example the current dark theme and a dimmer night palette), each covered by the contrast test from step 1. No free color picker on the car screen.
+5. **Update checks.** An optional periodic check of the official stable release metadata, with a notice on the phone. Download, verification and installation stay user-started and confirmed in the Android installer, as today. No silent installation.
+6. **Runtime** (portrait and landscape visual tests, UX tasks, accessibility services, motion with the host) in the release-candidate batch.
+7. **Acceptance review.**
+
+Order: 1 → 2 → 3 → 4 → 5, then 6 and 7. Step 5 changes network behavior, so it waits for the owner's confirmation.
