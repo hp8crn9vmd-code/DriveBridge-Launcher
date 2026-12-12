@@ -97,6 +97,7 @@ public final class SettingsPanel extends ScrollView {
             right.setEnabled(checked);
         });
         toggle(display, R.string.settings_clock_24h, prefs.clock24h(), prefs::setClock24h);
+        toggle(display, R.string.settings_reduce_motion, prefs.reduceMotion(), prefs::setReduceMotion);
 
         section(R.string.settings_connection_group);
         LinearLayout connection = group();

@@ -38,6 +38,9 @@ public final class Prefs {
     public boolean musicOnRight() { return prefs.getBoolean(MUSIC_RIGHT, false); }
     public void setMusicOnRight(boolean value) { prefs.edit().putBoolean(MUSIC_RIGHT, value).apply(); }
 
+    public boolean reduceMotion() { return prefs.getBoolean("reduce_motion", com.drivebridge.launcher.core.MotionPolicy.DEFAULT_REDUCED); }
+    public void setReduceMotion(boolean value) { prefs.edit().putBoolean("reduce_motion", value).apply(); }
+
     public boolean clock24h() { return prefs.getBoolean(CLOCK_24H, false); }
     public void setClock24h(boolean value) { prefs.edit().putBoolean(CLOCK_24H, value).apply(); }
 

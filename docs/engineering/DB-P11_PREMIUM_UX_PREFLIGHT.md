@@ -85,6 +85,21 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). Vi
 
    Limitations: no accessibility service run (TalkBack, Switch Access) and no visual check. Both are in the release-candidate batch. Type size at projection density is not reviewed.
 2. **Reduced motion.** A "Reduce motion" setting, on by default while the driving state is unknown, that removes the press-scale feedback and any future transitions. The system "Remove animations" setting also turns it on. Unknown driving state is not treated as parked.
+
+   **Done (EV-231).**
+   - `core/MotionPolicy` decides from three inputs:
+     - Android's "Remove animations" (`ValueAnimator.areAnimatorsEnabled()`) always reduces;
+     - a verified "moving" state always reduces (nothing produces it today);
+     - otherwise the user's "Reduce motion" setting decides, default on.
+   - Unknown driving state is never treated as parked.
+   - The launcher's only own motion is the finite press-scale feedback on app icons and the navigation icon. Reduced motion removes it, from new views and from views already shown.
+   - The decision is re-applied on resume (Android's setting can change meanwhile) and when the phone setting changes.
+   - Phone settings → Display gains "Reduce motion (recommended while driving)".
+   - Kept: ripple press highlights and system dialog and scroll animations. They are standard Android feedback and follow Android's animation scale.
+   - Evidence: `MotionPolicyTest` (3 tests); local unit tests 223/0 and `assembleDebug`.
+   - Limitations:
+     - not run on a device;
+     - low-power and thermal inputs are not used, because the launcher receives no low-power or thermal signal from the host today.
 3. **First-run setup on the phone.** A short, skippable checklist shown once: navigation app, favorites, voice and phone shortcuts, dock edge, and optional weather permission. It uses the existing settings only and adds none.
 4. **Themes.** A small fixed set of palettes (for example the current dark theme and a dimmer night palette), each covered by the contrast test from step 1. No free color picker on the car screen.
 5. **Update checks.** An optional periodic check of the official stable release metadata, with a notice on the phone. Download, verification and installation stay user-started and confirmed in the Android installer, as today. No silent installation.

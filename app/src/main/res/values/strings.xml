@@ -68,6 +68,7 @@
     <string name="settings_music_panel">Show music panel</string>
     <string name="settings_music_right">Music panel on the right</string>
     <string name="settings_clock_24h">24-hour clock</string>
+    <string name="settings_reduce_motion">Reduce motion (recommended while driving)</string>
     <string name="settings_auto_map">Open navigation app on connect</string>
     <string name="settings_weather">Show weather (uses approximate location)</string>
     <string name="settings_navigation_app">Navigation app</string>
