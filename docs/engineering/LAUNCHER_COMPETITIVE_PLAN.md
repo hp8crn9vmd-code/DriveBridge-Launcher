@@ -48,4 +48,5 @@ Start with the existing HostLink session boundary. Session reference and generat
   - Local unit tests 160/0; the retry scheduling is UI code and is not unit-tested.
   - The paired runtime regression is deferred to the release-candidate batch.
   - No measured performance gain.
+  - Merged as `3e682de`.
 - L02–L10 PLANNED; OBD DEFERRED.

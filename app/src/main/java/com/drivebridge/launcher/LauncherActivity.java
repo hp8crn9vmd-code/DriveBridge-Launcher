@@ -26,6 +26,7 @@ import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AutoLaunchGate;
 import com.drivebridge.launcher.core.CatalogIndex;
+import com.drivebridge.launcher.core.SavedPairs;
 import com.drivebridge.launcher.core.LaunchRequestGate;
 import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
@@ -109,6 +110,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final Runnable splitPoll = this::readSplitStatus;
     private int splitOperation;
     private boolean restoringSplit;
+    /** Set by a user pair choice; cleared on reset and consumed by the first exact observation. */
+    private boolean saveConfirmedPair;
     private static final String SPLIT_LOG = "DriveBridgeSplit";
     private void splitTrace(String event) { android.util.Log.i(SPLIT_LOG, event); }
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
@@ -802,6 +805,55 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             showStatus(R.string.status_connecting);
             return;
         }
+        List<SavedPairs.Pair> saved = prefs.savedPairs().available(catalog.keys());
+        if (!saved.isEmpty()) { chooseSavedPair(saved, choiceToken); return; }
+        chooseNewPair(choiceToken);
+    }
+
+    /** DB-P09 saved pairs: launched through the same observed split path as a new pair. */
+    private void chooseSavedPair(List<SavedPairs.Pair> saved, WorkspaceChoice choiceToken) {
+        List<String> items = new ArrayList<>();
+        for (SavedPairs.Pair pair : saved) items.add(pairLabel(pair));
+        items.add(getString(R.string.split_new_pair));
+        items.add(getString(R.string.split_remove_pair));
+        new AlertDialog.Builder(this).setTitle(R.string.split_saved_pairs)
+                .setItems(items.toArray(new String[0]), (dialog, index) -> {
+                    if (!choiceToken.matches(workspaceChoice()) || !host.canSplit()) return;
+                    if (index < saved.size()) {
+                        SavedPairs.Pair pair = saved.get(index);
+                        ComponentName first = ComponentName.unflattenFromString(pair.first);
+                        ComponentName next = ComponentName.unflattenFromString(pair.second);
+                        if (first == null || next == null || dockPx <= 0) return;
+                        prefs.setSplitRatio(pair.ratio);
+                        saveConfirmedPair = true;
+                        requestSplit(first, next);
+                    } else if (index == saved.size()) {
+                        chooseNewPair(choiceToken);
+                    } else removeSavedPair(saved, choiceToken);
+                }).setNegativeButton(R.string.action_cancel, null).show();
+    }
+
+    private void removeSavedPair(List<SavedPairs.Pair> saved, WorkspaceChoice choiceToken) {
+        String[] labels = saved.stream().map(this::pairLabel).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle(R.string.split_remove_pair)
+                .setItems(labels, (dialog, index) -> {
+                    if (!choiceToken.matches(workspaceChoice())) return;
+                    SavedPairs pairs = prefs.savedPairs();
+                    if (pairs.remove(saved.get(index).first, saved.get(index).second)) {
+                        prefs.setSavedPairs(pairs);
+                        showStatus(R.string.split_pair_removed);
+                    }
+                }).setNegativeButton(R.string.action_cancel, null).show();
+    }
+
+    private String pairLabel(SavedPairs.Pair pair) {
+        AppEntry a = catalog.find(pair.first), b = catalog.find(pair.second);
+        int share = Math.round(pair.ratio / 10f);
+        String ratio = share + " / " + (100 - share);
+        return getString(R.string.split_pair_label, a == null ? pair.first : a.label, b == null ? pair.second : b.label, ratio);
+    }
+
+    private void chooseNewPair(WorkspaceChoice choiceToken) {
         ComponentName first = prefs.navigationApp() != null ? prefs.navigationApp() : current;
         if (first == null) {
             settings();
@@ -832,6 +884,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 .setPositiveButton(R.string.action_ok, (dialog, which) -> {
                     if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
                         prefs.setSplitRatio(ratios[choice[0]]);
+                        saveConfirmedPair = true;
                         requestSplit(first, next);
                     }
                 }).setNegativeButton(R.string.action_cancel, null).show();
@@ -953,6 +1006,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void resetSplit(boolean retainPreviouslyObserved) {
         splitOperation++;
+        saveConfirmedPair = false;
         if (!retainPreviouslyObserved) prefs.clearSplitResume();
         main.removeCallbacks(splitPoll);
         splitPending = false;
@@ -1024,6 +1078,15 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 if (splitRequested && observed) {
                     lastObservation = android.os.SystemClock.elapsedRealtime();
                     splitConfirmed = true;
+                    if (saveConfirmedPair) {
+                        // Only a user-chosen pair, observed exactly as requested, becomes a saved pair.
+                        saveConfirmedPair = false;
+                        SavedPairs pairs = prefs.savedPairs();
+                        if (pairs.save(current.flattenToString(), second.flattenToString(), prefs.splitRatio())) {
+                            prefs.setSavedPairs(pairs);
+                            splitTrace("saved-pair-recorded");
+                        }
+                    }
                     long now = System.currentTimeMillis();
                     if (SplitResumePolicy.shouldRefreshObservedRecord(state.getBoolean(ProfileContract.SPLIT_VISIBLE),
                             target,lastResumeWrite,now)) {
