@@ -114,6 +114,13 @@ public final class Prefs {
         prefs.edit().putString("saved_split_pairs", pairs.encode()).apply();
     }
 
+    public com.drivebridge.launcher.core.SavedWorkspaces savedWorkspaces() {
+        return com.drivebridge.launcher.core.SavedWorkspaces.decode(prefs.getString("saved_workspaces", null));
+    }
+    public void setSavedWorkspaces(com.drivebridge.launcher.core.SavedWorkspaces workspaces) {
+        prefs.edit().putString("saved_workspaces", workspaces.encode()).apply();
+    }
+
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
     public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
 }

@@ -24,14 +24,14 @@ public class WorkspaceModeTest {
         assertNull(WorkspaceMode.observed(false, false, false, CATALOG));
     }
 
-    @Test public void customIsNeverObservedAndIsNotImplemented() {
+    @Test public void customIsNeverObservedButIsAvailableToSave() {
         for (boolean app : new boolean[]{false, true})
             for (boolean split : new boolean[]{false, true})
                 for (boolean confirmed : new boolean[]{false, true})
                     for (WorkspaceRenderPlan.Kind kind : WorkspaceRenderPlan.Kind.values())
                         if (WorkspaceMode.observed(app, split, confirmed, kind) == WorkspaceMode.CUSTOM)
                             throw new AssertionError("Custom observed");
-        assertEquals(NOT_IMPLEMENTED, WorkspaceMode.CUSTOM.availability(true, true, true, true));
+        assertEquals(AVAILABLE, WorkspaceMode.CUSTOM.availability(false, false, false, false));
     }
 
     @Test public void availabilityExplainsWhyAModeCannotBeShown() {
