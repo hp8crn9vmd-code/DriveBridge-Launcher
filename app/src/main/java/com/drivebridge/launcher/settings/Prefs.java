@@ -121,6 +121,10 @@ public final class Prefs {
         prefs.edit().putString("saved_workspaces", workspaces.encode()).apply();
     }
 
+    /** Last measured car-screen home width in dp, for the phone editor preview. */
+    public int homeWidthDp() { return Math.max(1, Math.min(4096, prefs.getInt("home_width_dp", 720))); }
+    public void setHomeWidthDp(int dp) { prefs.edit().putInt("home_width_dp", Math.max(1, Math.min(4096, dp))).apply(); }
+
     public Favorites favorites() { return Favorites.decode(prefs.getString(FAVORITES, "")); }
     public void setFavorites(Favorites favorites) { prefs.edit().putString(FAVORITES, favorites.encode()).apply(); }
 }

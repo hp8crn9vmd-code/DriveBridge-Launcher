@@ -109,6 +109,9 @@
     <string name="mode_dual_apps">Two apps</string>
     <string name="mode_app_catalog">App + catalog</string>
     <string name="mode_app_widgets">App + music</string>
+    <string name="widget_edit_parked_message">Edit widgets only while the vehicle is parked. DriveBridge cannot detect whether the vehicle is moving, so this relies on your confirmation. You can also edit widgets on the phone.</string>
+    <string name="widget_edit_parked_confirm">Vehicle is parked</string>
+    <string name="widget_edit_phone_section">Home widgets</string>
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>
