@@ -168,6 +168,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         super.onCreate(state);
         getWindow().setDecorFitsSystemWindows(false);
         prefs = new Prefs(this);
+        applyMotion(false);
         icons = new IconCache(this);
         if (state != null) {
             page = Page.values()[Math.max(0, Math.min(Page.values().length - 1, state.getInt("page")))];
@@ -263,6 +264,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        applyMotion(true);
         readNotifications();
         maybeAutoLaunch();
     }
@@ -1939,6 +1941,16 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
+    // ---------------------------------------------------------------- motion
+
+    /** DB-P11: the user setting, Android's "Remove animations" and the (unknown) driving state. */
+    private void applyMotion(boolean existingViews) {
+        boolean reduced = com.drivebridge.launcher.core.MotionPolicy.reduced(prefs.reduceMotion(),
+                android.animation.ValueAnimator.areAnimatorsEnabled(),
+                com.drivebridge.launcher.core.EditingContext.current());
+        Ui.setMotionReduced(existingViews ? getWindow().getDecorView() : null, reduced);
+    }
+
     // ---------------------------------------------------------------- settings changes
 
     @Override public void onSharedPreferenceChanged(SharedPreferences shared, String key) {
@@ -1959,6 +1971,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 break;
             case "clock_24h":
                 updateClock();
+                break;
+            case "reduce_motion":
+                applyMotion(true);
                 break;
             case "favorites": {
                 Favorites favorites = prefs.favorites();

@@ -54,14 +54,39 @@ public final class Ui {
                 new int[]{0xff192630,0xff121b24,0xff101720});
     }
 
+    private static boolean motionReduced = com.drivebridge.launcher.core.MotionPolicy.DEFAULT_REDUCED;
+
+    /** DB-P11: apply the reduced-motion decision to new views and to marked views under root. */
+    public static void setMotionReduced(View root, boolean reduced) {
+        motionReduced = reduced;
+        if (root != null) applyMotion(root);
+    }
+
+    private static void applyMotion(View view) {
+        if (Boolean.TRUE.equals(view.getTag(R.id.motion_feedback))) installFeedback(view);
+        if (view instanceof android.view.ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) applyMotion(group.getChildAt(i));
+    }
+
     /** Finite icon feedback only. The parent's hit rectangle never moves.
-     * Framework animators honor the system animation duration scale. */
+     * Framework animators honor the system animation duration scale. Removed under reduced motion. */
     public static void iconFeedback(View icon) {
+        icon.setDuplicateParentStateEnabled(true);
+        icon.setTag(R.id.motion_feedback, Boolean.TRUE);
+        installFeedback(icon);
+    }
+
+    private static void installFeedback(View icon) {
+        if (motionReduced) {
+            icon.setStateListAnimator(null);
+            icon.setScaleX(1f);
+            icon.setScaleY(1f);
+            return;
+        }
         android.animation.StateListAnimator states = new android.animation.StateListAnimator();
         states.addState(new int[]{android.R.attr.state_enabled,android.R.attr.state_pressed},
                 scaleAnimator(icon,.94f,90));
         states.addState(new int[]{},scaleAnimator(icon,1f,140));
-        icon.setDuplicateParentStateEnabled(true);
         icon.setStateListAnimator(states);
     }
 
