@@ -1466,6 +1466,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                             target,lastResumeWrite,now)) {
                         prefs.saveObservedSplit(current, second, prefs.splitRatio(), now);
                         lastResumeWrite = now;
+                        // DB-P12: say what was restored. Windows only; each app restores its own content.
+                        if (restoringSplit) toast(getString(R.string.split_restored));
                         restoringSplit = false;
                         splitTrace("observed-record-saved");
                     }

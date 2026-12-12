@@ -127,7 +127,8 @@
     <string name="workspace_remove">Remove a saved workspace…</string>
     <string name="workspace_removed">Saved workspace removed.</string>
     <string name="workspace_restoring">Restoring workspace…</string>
-    <string name="workspace_restored">Workspace restored.</string>
+    <string name="workspace_restored">Workspace windows restored. Each app restores its own content, such as playback or a route.</string>
+    <string name="split_restored">Your last two apps were reopened. Each app restores its own content.</string>
     <string name="workspace_failed">The workspace could not be fully restored.</string>
     <string name="workspace_label">%1$s · %2$s</string>
     <string name="workspace_label_apps">%1$s · %2$s · %3$s</string>
