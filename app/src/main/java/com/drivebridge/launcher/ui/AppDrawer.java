@@ -33,6 +33,9 @@ public final class AppDrawer extends LinearLayout {
     private final EditText search;
     private final LinearLayout resizeControls;
     private final android.widget.SeekBar ratioSlider;
+    static final int DISCRETE_STEP = 50;
+    static final long DISCRETE_SETTLE_MS = 600L;
+    private final Runnable discreteCommit = this::commitDiscreteRatio;
     private final TextView ratioLabel;
     private final CatalogResizeGate resizeGate = new CatalogResizeGate();
     private java.util.function.IntConsumer resizeCommit = ignored -> {};
@@ -69,6 +72,8 @@ public final class AppDrawer extends LinearLayout {
         ratioLabel = Ui.text(context,"",14,false,R.color.text);
         ratioSlider = new android.widget.SeekBar(context);
         ratioSlider.setMax(500);
+        // Keyboard and D-pad steps of 5 percentage points instead of 0.1.
+        ratioSlider.setKeyProgressIncrement(DISCRETE_STEP);
         ratioSlider.setContentDescription(context.getString(R.string.catalog_ratio));
         resizeControls.addView(ratioLabel,new LayoutParams(-1,-2));
         resizeControls.addView(ratioSlider,new LayoutParams(-1,Ui.dp(context,48)));
@@ -84,8 +89,14 @@ public final class AppDrawer extends LinearLayout {
         ratioSlider.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
             @Override public void onProgressChanged(android.widget.SeekBar b,int progress,boolean user){
                 ratioLabel.setText(context.getString(R.string.catalog_ratio_value,(progress+250)/10.0));
+                // Accessibility actions and keys change progress without a touch gesture.
+                // Commit their final value once input settles, through the same gate.
+                if (user && !resizeGate.tracking()) {
+                    removeCallbacks(discreteCommit);
+                    postDelayed(discreteCommit, DISCRETE_SETTLE_MS);
+                }
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar b){resizeGate.start();}
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b){removeCallbacks(discreteCommit);resizeGate.start();}
             @Override public void onStopTrackingTouch(android.widget.SeekBar b){
                 int next = resizeGate.finish(b.getProgress() + 250);
                 if (next >= 0) resizeCommit.accept(next);
@@ -149,6 +160,7 @@ public final class AppDrawer extends LinearLayout {
     }
 
     public void setCatalogResize(boolean active, boolean enabled, int ratio, java.util.function.IntConsumer commit) {
+        removeCallbacks(discreteCommit);
         resizeCommit=commit;
         resizeGate.configure(active && enabled, ratio);
         ratioSlider.setProgress(resizeGate.baseline() - 250);
@@ -156,7 +168,14 @@ public final class AppDrawer extends LinearLayout {
         Ui.visible(resizeControls,active);
     }
 
+    private void commitDiscreteRatio() {
+        int next = resizeGate.discrete(ratioSlider.getProgress() + 250);
+        if (next >= 0 && resizeCommit != null) resizeCommit.accept(next);
+        else if (!resizeGate.tracking()) ratioSlider.setProgress(resizeGate.baseline() - 250);
+    }
+
     public void cancelCatalogResize() {
+        removeCallbacks(discreteCommit);
         resizeGate.cancel();
         ratioSlider.setProgress(resizeGate.baseline() - 250);
     }

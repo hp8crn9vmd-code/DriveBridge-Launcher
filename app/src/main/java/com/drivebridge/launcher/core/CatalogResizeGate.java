@@ -17,6 +17,19 @@ public final class CatalogResizeGate {
 
     public void cancel() { tracking = false; }
 
+    /** True while a touch gesture owns the slider. */
+    public boolean tracking() { return tracking; }
+
+    /**
+     * A value set without a touch gesture (accessibility action, keyboard or D-pad).
+     * Commits only in an enabled configuration, never during a touch gesture, and only a
+     * valid ratio that differs from the applied baseline. Returns -1 otherwise.
+     */
+    public int discrete(int ratio) {
+        if (!enabled || tracking || ratio < 250 || ratio > 750 || ratio == baseline) return -1;
+        return ratio;
+    }
+
     public int finish(int ratio) {
         boolean valid = enabled && tracking;
         tracking = false;
