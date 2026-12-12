@@ -153,6 +153,24 @@ public final class WidgetEditor {
         });
     }
 
+    public static int presetLabel(com.drivebridge.launcher.core.WidgetPresets.Preset preset){
+        return switch(preset){case DAY->R.string.preset_day;case NIGHT->R.string.preset_night;
+            case TRIP->R.string.preset_trip;case COMMUTE->R.string.preset_commute;};
+    }
+
+    /** Named layout switcher: a one-tap choice from a fixed list, no editing and no typing. */
+    public static void choosePreset(Context context,com.drivebridge.launcher.settings.Prefs prefs){choosePreset(context,prefs,null);}
+    public static void choosePreset(Context context,com.drivebridge.launcher.settings.Prefs prefs,Runnable chosen){
+        var presets=com.drivebridge.launcher.core.WidgetPresets.Preset.values();
+        String[] names=new String[presets.length];
+        int selected=0;
+        var active=prefs.widgetPresets().active();
+        for(int i=0;i<presets.length;i++){names[i]=context.getString(presetLabel(presets[i]));if(presets[i]==active)selected=i;}
+        new AlertDialog.Builder(context).setTitle(R.string.widget_preset_choose)
+            .setSingleChoiceItems(names,selected,(d,which)->{d.dismiss();prefs.switchWidgetPreset(presets[which]);if(chosen!=null)chosen.run();})
+            .setNegativeButton(R.string.action_cancel,null).show();
+    }
+
     public static int label(WidgetLayout.Kind kind){
         return switch(kind){case CLOCK->R.string.widget_clock;case NAVIGATION->R.string.home_navigation;
             case FAVORITES->R.string.home_favorites;case WEATHER->R.string.widget_weather;case MUSIC->R.string.widget_music;case VOICE->R.string.widget_voice;case CONNECTION->R.string.widget_connection;case PHONE->R.string.widget_phone;};

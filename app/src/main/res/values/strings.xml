@@ -113,6 +113,12 @@
     <string name="widget_edit_parked_confirm">Vehicle is parked</string>
     <string name="widget_edit_phone_section">Home widgets</string>
     <string name="widget_preview_tile_live">%1$s: %2$s. Hold to move; tap to change width.</string>
+    <string name="widget_preset">Layout: %1$s</string>
+    <string name="widget_preset_choose">Widget layout</string>
+    <string name="preset_day">Day</string>
+    <string name="preset_night">Night</string>
+    <string name="preset_trip">Trip</string>
+    <string name="preset_commute">Commute</string>
     <string name="split_ratio">First / second window size</string>
     <string name="split_rejected">Split request was declined. Try again.</string>
     <string name="split_distinct_apps">Choose a different application for each window.</string>

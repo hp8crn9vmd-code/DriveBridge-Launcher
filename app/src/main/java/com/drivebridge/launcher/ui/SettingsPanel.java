@@ -167,6 +167,12 @@ public final class SettingsPanel extends ScrollView {
             editWidgets.setOnClickListener(v -> WidgetEditor.open(context, prefs.widgetLayout(), prefs.homeWidthDp(),
                     prefs::setWidgetLayout, this::phonePreview));
             content.addView(editWidgets, new LinearLayout.LayoutParams(-2, -2));
+            TextView preset = Ui.pill(context, context.getString(R.string.widget_preset,
+                    context.getString(WidgetEditor.presetLabel(prefs.widgetPresets().active()))));
+            preset.setOnClickListener(v -> WidgetEditor.choosePreset(context, prefs, this::rebuild));
+            LinearLayout.LayoutParams presetParams = new LinearLayout.LayoutParams(-2, -2);
+            presetParams.topMargin = Ui.dp(context, 8);
+            content.addView(preset, presetParams);
         }
 
         Runnable phone = hooks.phoneScreen();

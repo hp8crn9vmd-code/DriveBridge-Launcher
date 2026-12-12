@@ -32,6 +32,7 @@ public final class HomePage extends ScrollView {
     private WidgetLayout layout;
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
+    private TextView presetPill;
     private final GridLayout grid;
     private final IconCache icons;
     private final Consumer<AppEntry> open;
@@ -59,7 +60,15 @@ public final class HomePage extends ScrollView {
             int dp=(int)(inner/getResources().getDisplayMetrics().density);
             openEditorSafely(context,dp);
         });
-        content.addView(edit,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout tools=new LinearLayout(context);tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.addView(edit,new LinearLayout.LayoutParams(-2,-2));
+        presetPill=Ui.pill(context,"");
+        presetPill.setOnClickListener(v->WidgetEditor.choosePreset(context,prefs));
+        LinearLayout.LayoutParams presetParams=new LinearLayout.LayoutParams(-2,-2);
+        presetParams.leftMargin=Ui.dp(context,8);
+        tools.addView(presetPill,presetParams);
+        updatePresetPill();
+        content.addView(tools,new LinearLayout.LayoutParams(-2,-2));
         widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(widgets,new LinearLayout.LayoutParams(-1,-2));
 
@@ -202,7 +211,12 @@ public final class HomePage extends ScrollView {
         };
     }
 
-    public void reloadLayout(){layout=prefs.widgetLayout();renderWidgets();}
+    public void reloadLayout(){layout=prefs.widgetLayout();updatePresetPill();renderWidgets();}
+
+    private void updatePresetPill(){
+        String name=getContext().getString(WidgetEditor.presetLabel(prefs.widgetPresets().active()));
+        presetPill.setText(getContext().getString(R.string.widget_preset,name));
+    }
     public void setTime(CharSequence time,CharSequence day){
         if(!android.text.TextUtils.equals(clock.getText(),time))clock.setText(time);
         if(!android.text.TextUtils.equals(date.getText(),day))date.setText(day);

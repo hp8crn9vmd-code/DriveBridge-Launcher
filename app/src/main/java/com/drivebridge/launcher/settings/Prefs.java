@@ -104,7 +104,22 @@ public final class Prefs {
         return com.drivebridge.launcher.core.WidgetLayout.decode(prefs.getString("home_widget_layout",null));
     }
     public void setWidgetLayout(com.drivebridge.launcher.core.WidgetLayout layout) {
-        prefs.edit().putString("home_widget_layout",layout.encode()).apply();
+        // The active preset keeps the same layout, written together with it.
+        com.drivebridge.launcher.core.WidgetPresets presets = widgetPresets();
+        presets.saveActive(layout);
+        prefs.edit().putString("home_widget_layout",layout.encode()).putString("home_widget_presets",presets.encode()).apply();
+    }
+
+    public com.drivebridge.launcher.core.WidgetPresets widgetPresets() {
+        return com.drivebridge.launcher.core.WidgetPresets.decode(prefs.getString("home_widget_presets",null));
+    }
+
+    /** Switches the named layout; the current layout is kept for the preset being left. */
+    public void switchWidgetPreset(com.drivebridge.launcher.core.WidgetPresets.Preset target) {
+        com.drivebridge.launcher.core.WidgetPresets presets = widgetPresets();
+        if (presets.active() == target && presets.has(target)) return;
+        com.drivebridge.launcher.core.WidgetLayout next = presets.switchTo(target, widgetLayout());
+        prefs.edit().putString("home_widget_layout",next.encode()).putString("home_widget_presets",presets.encode()).apply();
     }
 
     public com.drivebridge.launcher.core.SavedPairs savedPairs() {

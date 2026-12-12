@@ -34,7 +34,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
 | Drag/drop | Identity-based drop with a revision token (`WidgetEditHistory.drop`). Runtime verified on standalone API 36 (DB-P01 harness, run 47898745929) | Projected touch not verified |
 | Resize | Compact/wide toggle | No size other than one or two columns |
 | Undo, reset, cancel/save | Present. The draft never mutates the saved layout; verified in the DB-P01 harness | — |
-| Presets/profiles | None | Missing |
+| Presets/profiles | None | Missing (addressed in step 3) |
 | Clock/date | Real system time (`ClockText`) | — |
 | Navigation | Shortcut to the chosen navigation app | No route data. None is available without a navigation-provider API, so not claimed |
 | Music | Host now-playing with media commands (`MusicWidget`) | — |
@@ -75,6 +75,15 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
    - Evidence: `WidgetPreviewTextTest` (4 tests); local unit tests 203/0 and `assembleDebug`.
    - Limitation: the preview is a text snapshot taken when the editor renders, not a scaled image.
 3. **Presets.** A bounded, versioned set of named widget layouts with switching. Names come from a fixed list (for example Day, Night, Trip), so no free text is typed on the car screen.
+
+   **Done (EV-223).** `core/WidgetPresets` holds four fixed names (Day, Night, Trip, Commute), the active name and each saved layout, in a versioned form (`v1`).
+   - Corrupt lines, unknown names and layouts that do not round-trip are dropped.
+   - The active layout stays in the existing `home_widget_layout`, so older code and the preference listener are unchanged.
+   - An editor save writes the layout and the active preset together.
+   - Switching keeps the current layout for the preset being left. A preset never saved starts as a copy of the current layout, never an empty or invented one.
+   - A "Layout: <name>" pill sits beside "Edit" on the car-screen home and in the phone settings. Switching is a one-tap choice, not editing, so it has no parked gate.
+   - Evidence: `WidgetPresetsTest` (4 tests); local unit tests 207/0 and `assembleDebug`.
+   - Limitation: no automatic switching (for example by time of day). The dialogs are not unit-tested.
 4. **Connectivity.** Add the phone's network class (none, Wi-Fi, cellular) and validation state through `ConnectivityManager`. No SSID, operator or address, per the telemetry rules.
 5. **AppWidget investigation.** Document `AppWidgetHost` binding (`BIND_APPWIDGET` consent through `ACTION_APPWIDGET_BIND`), provider sizing, update cost and projection constraints. Prototype only if feasible without fake widgets.
 6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
