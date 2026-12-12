@@ -41,7 +41,7 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
 | Weather | Open-Meteo with coarse, rounded location, after permission | Network failure shows "unavailable" |
 | Phone, voice | Shortcuts to the chosen apps | No call state in the widget |
 | Favorites | Six user-selected apps | — |
-| Connectivity | Host connection state (`HostObservation`) | No phone network state |
+| Connectivity | Host connection state (`HostObservation`) | No phone network state (addressed in step 4) |
 | Performance | None | Optional in the plan |
 | Native AppWidget hosting | None | Investigation required |
 | Safe editing context | The editor opens from the home page at any time | **No driving-state source exists in the launcher or the shared SDK.** Editing is therefore not gated (addressed in step 1) |
@@ -85,6 +85,16 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
    - Evidence: `WidgetPresetsTest` (4 tests); local unit tests 207/0 and `assembleDebug`.
    - Limitation: no automatic switching (for example by time of day). The dialogs are not unit-tested.
 4. **Connectivity.** Add the phone's network class (none, Wi-Fi, cellular) and validation state through `ConnectivityManager`. No SSID, operator or address, per the telemetry rules.
+
+   **Done (EV-224).** The connectivity widget adds a "Phone network" line: none; or Wi-Fi, mobile data, Ethernet or other, each with "internet verified" or "not verified".
+   - `core/PhoneNetwork` classifies the default network's transport flags and Android's validation capability. It holds no SSID, operator, address or identifier.
+   - The launcher registers a default-network callback on the main thread while started, and unregisters on stop. Stale callbacks are ignored by identity.
+   - New normal permission: `ACCESS_NETWORK_STATE`, granted at install, with no runtime prompt.
+   - The editor preview includes the line.
+   - Evidence: `PhoneNetworkTest` (4 tests); local unit tests 211/0 and `assembleDebug`.
+   - Limitations:
+     - "Verified" is Android's validation of internet access, not a speed measurement.
+     - The callback and the view are not unit-tested.
 5. **AppWidget investigation.** Document `AppWidgetHost` binding (`BIND_APPWIDGET` consent through `ACTION_APPWIDGET_BIND`), provider sizing, update cost and projection constraints. Prototype only if feasible without fake widgets.
 6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
 7. **Optional performance widget.** Only measured values from the existing telemetry. Deferred until DB-P02/P12 measurements exist.

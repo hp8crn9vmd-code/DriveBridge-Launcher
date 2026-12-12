@@ -28,6 +28,7 @@ public final class HomePage extends ScrollView {
     private final AppShortcutWidget voiceCard, phoneCard;
     private final LinearLayout connectionCard;
     private final TextView connectionStatus;
+    private TextView phoneNetwork;
     private final com.drivebridge.launcher.settings.Prefs prefs;
     private WidgetLayout layout;
     private final ImageView navigationIcon;
@@ -110,6 +111,9 @@ public final class HomePage extends ScrollView {
         connectionStatus=Ui.text(context,context.getString(R.string.connection_inactive),16,false,R.color.text);
         connectionStatus.setMaxLines(4);
         connectionCard.addView(connectionStatus);
+        phoneNetwork=Ui.text(context,context.getString(R.string.phone_network_unknown),14,false,R.color.text_muted);
+        phoneNetwork.setPadding(0,Ui.dp(context,6),0,0);
+        connectionCard.addView(phoneNetwork);
         TextView scope=Ui.text(context,context.getString(R.string.connection_scope),12,false,R.color.text_muted);
         connectionCard.addView(scope);
         favoritesCard=card(context);
@@ -150,6 +154,20 @@ public final class HomePage extends ScrollView {
             case UNCONFIRMED->R.string.connection_unconfirmed;
         };
         if(!connectionStatus.getText().toString().equals(getContext().getString(label)))connectionStatus.setText(label);
+    }
+
+    public void setPhoneNetwork(com.drivebridge.launcher.core.PhoneNetwork.State state) {
+        Context context=getContext();
+        String text;
+        if(state==null)text=context.getString(R.string.phone_network_unknown);
+        else if(state.transport()==com.drivebridge.launcher.core.PhoneNetwork.Transport.NONE)text=context.getString(R.string.phone_network_none);
+        else{
+            int transport=switch(state.transport()){
+                case WIFI->R.string.phone_network_wifi;case CELLULAR->R.string.phone_network_cellular;
+                case ETHERNET->R.string.phone_network_ethernet;default->R.string.phone_network_other;};
+            text=context.getString(state.validated()?R.string.phone_network_validated:R.string.phone_network_unvalidated,context.getString(transport));
+        }
+        if(!phoneNetwork.getText().toString().equals(text))phoneNetwork.setText(text);
     }
 
     public void setVoiceApp(AppEntry app) { voiceCard.bind(app); }
@@ -207,7 +225,7 @@ public final class HomePage extends ScrollView {
             case MUSIC->music.previewText();
             case VOICE->voiceCard.previewText();
             case PHONE->phoneCard.previewText();
-            case CONNECTION->com.drivebridge.launcher.core.WidgetPreviewText.clip(connectionStatus.getText());
+            case CONNECTION->com.drivebridge.launcher.core.WidgetPreviewText.join(connectionStatus.getText(),phoneNetwork.getText());
         };
     }
 
