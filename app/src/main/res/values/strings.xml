@@ -68,6 +68,26 @@
     <string name="settings_music_panel">Show music panel</string>
     <string name="settings_music_right">Music panel on the right</string>
     <string name="settings_clock_24h">24-hour clock</string>
+    <string name="setup_title">Get started</string>
+    <string name="setup_ready">Ready. You can change any of these below at any time.</string>
+    <plurals name="setup_remaining">
+        <item quantity="one">%1$d step left. Tap a step to go to its setting.</item>
+        <item quantity="other">%1$d steps left. Tap a step to go to its setting.</item>
+    </plurals>
+    <string name="setup_item">%1$s — %2$s</string>
+    <string name="setup_navigation">Choose a navigation app</string>
+    <string name="setup_favorites">Add favorite apps for the dock</string>
+    <string name="setup_voice">Choose a voice app</string>
+    <string name="setup_phone">Choose a phone app</string>
+    <string name="setup_weather">Show weather</string>
+    <string name="setup_dock">Dock position: on the car screen, open More controls and choose Dock placement, where supported</string>
+    <string name="setup_done">done</string>
+    <string name="setup_todo">to do</string>
+    <string name="setup_optional">optional</string>
+    <string name="setup_on_car">on the car screen</string>
+    <string name="setup_go">Go to setting</string>
+    <string name="setup_finish">Finish</string>
+    <string name="setup_skip">Skip setup</string>
     <string name="settings_reduce_motion">Reduce motion (recommended while driving)</string>
     <string name="settings_auto_map">Open navigation app on connect</string>
     <string name="settings_weather">Show weather (uses approximate location)</string>

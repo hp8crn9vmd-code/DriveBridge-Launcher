@@ -77,6 +77,7 @@ public final class SettingsPanel extends ScrollView {
         Context context = getContext();
         final int previousScroll = getScrollY();
         content.removeAllViews();
+        sections.clear();
         TextView title = Ui.text(context, context.getString(R.string.settings_title), 26, true, R.color.text);
         title.setPadding(0, 0, 0, Ui.dp(context, 12));
         content.addView(title);
@@ -85,6 +86,7 @@ public final class SettingsPanel extends ScrollView {
             TextView message = Ui.text(context, context.getString(R.string.phone_intro), 14, false, R.color.text_muted);
             message.setLineSpacing(Ui.dp(context, 3), 1f);
             intro.addView(message, new LinearLayout.LayoutParams(-1, -2));
+            if (checklistShown()) setupChecklist(context);
         }
 
         section(R.string.settings_display_group);
@@ -103,8 +105,8 @@ public final class SettingsPanel extends ScrollView {
         LinearLayout connection = group();
         toggle(connection, R.string.settings_auto_map, prefs.autoMap(), prefs::setAutoMap);
         toggle(connection, R.string.settings_weather, prefs.weather(), on -> {
-            if (!on) { prefs.setWeather(false); return; }
-            hooks.weatherEnabled(granted -> { prefs.setWeather(granted); if (!granted) rebuild(); });
+            if (!on) { prefs.setWeather(false); if (checklistShown()) rebuild(); return; }
+            hooks.weatherEnabled(granted -> { prefs.setWeather(granted); if (!granted || checklistShown()) rebuild(); });
         });
 
         section(R.string.settings_navigation_app);
@@ -315,7 +317,61 @@ public final class SettingsPanel extends ScrollView {
         TextView view = Ui.text(getContext(), getContext().getString(label), 12, true, R.color.accent);
         view.setLetterSpacing(0.08f);
         view.setPadding(0, Ui.dp(getContext(), 24), 0, Ui.dp(getContext(), 8));
+        view.setAccessibilityHeading(true);
+        sections.put(label, view);
         content.addView(view);
+    }
+
+    private boolean checklistShown() {
+        return com.drivebridge.launcher.core.SetupChecklist.show(phoneMode, prefs.setupHidden());
+    }
+
+    private final java.util.Map<Integer, View> sections = new java.util.HashMap<>();
+
+    /** DB-P11 first-run checklist: status of existing settings; a tap jumps to that setting. */
+    private void setupChecklist(Context context) {
+        var p = prefs;
+        var items = com.drivebridge.launcher.core.SetupChecklist.items(p.navigationApp() != null, p.favorites().size(),
+                p.voiceApp() != null, p.phoneApp() != null, p.weather());
+        section(R.string.setup_title);
+        LinearLayout card = group();
+        int remaining = com.drivebridge.launcher.core.SetupChecklist.remaining(items);
+        card.addView(Ui.text(context, remaining == 0 ? context.getString(R.string.setup_ready)
+                : context.getResources().getQuantityString(R.plurals.setup_remaining, remaining, remaining),
+                14, false, R.color.text_muted));
+        for (var item : items) {
+            int label; int target;
+            switch (item.step()) {
+                case NAVIGATION -> { label = R.string.setup_navigation; target = R.string.settings_navigation_app; }
+                case FAVORITES -> { label = R.string.setup_favorites; target = R.string.settings_favorites; }
+                case VOICE -> { label = R.string.setup_voice; target = R.string.settings_voice_app; }
+                case PHONE -> { label = R.string.setup_phone; target = R.string.settings_phone_app; }
+                case WEATHER -> { label = R.string.setup_weather; target = R.string.settings_connection_group; }
+                default -> { label = R.string.setup_dock; target = 0; }
+            }
+            String mark = switch (item.status()) {
+                case DONE -> context.getString(R.string.setup_done);
+                case OPEN -> context.getString(item.optional() ? R.string.setup_optional : R.string.setup_todo);
+                case INFO -> context.getString(R.string.setup_on_car);
+            };
+            TextView row = Ui.text(context, context.getString(R.string.setup_item, context.getString(label), mark),
+                    15, false, item.status() == com.drivebridge.launcher.core.SetupChecklist.Status.DONE ? R.color.text_muted : R.color.text);
+            row.setMinHeight(Ui.dp(context, Ui.MIN_TOUCH_DP));
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            if (target != 0) {
+                final int section = target;
+                row.setBackground(Ui.pressable(context, 0, Ui.dp(context, 10)));
+                Ui.asButton(row, context.getString(R.string.setup_go));
+                // Jump without animation: no scroll motion is added.
+                row.setOnClickListener(v -> { View header = sections.get(section); if (header != null) scrollTo(0, header.getTop()); });
+            }
+            card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        TextView hide = Ui.pill(context, context.getString(remaining == 0 ? R.string.setup_finish : R.string.setup_skip));
+        hide.setOnClickListener(v -> { prefs.setSetupHidden(true); rebuild(); });
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-2, -2);
+        hp.topMargin = Ui.dp(context, 8);
+        card.addView(hide, hp);
     }
 
     private LinearLayout group() {
