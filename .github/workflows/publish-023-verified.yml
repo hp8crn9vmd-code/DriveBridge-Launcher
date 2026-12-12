@@ -1,0 +1,89 @@
+name: DB-P14 publish verified Launcher v0.2.3
+on:
+  push:
+    branches: [publish/0.2.3]
+    paths: ['.github/workflows/publish-023-verified.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: launcher-v0.2.3-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: '254201d4df56ab2e9a901cafc80f95283441016e'
+      RUN_ID: '48946566255'
+      ARTIFACT_ID: '16604613884'
+      ARTIFACT_SHA256: '91490d157f2b27212cca3542ac748dfe07d756cd3b9f07a0fb5bff6c9ed270f4'
+    steps:
+      - name: Confirm exact successful build and artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg sha "$SOURCE" '.head_sha == $sha and .head_branch == "release-candidate/0.2.3" and .status == "completed" and .conclusion == "success" and .event == "push"' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          jq -e --arg sha "$SOURCE" --arg run "$RUN_ID" --arg digest "sha256:$ARTIFACT_SHA256" '.name == "DriveBridge-Launcher-v0.2.3-signed" and .expired == false and .workflow_run.head_sha == $sha and (.workflow_run.id|tostring) == $run and .digest == $digest' artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > artifact.zip
+          actual="$(sha256sum artifact.zip)"
+          test "${actual%% *}" = "$ARTIFACT_SHA256"
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          expected = {"DriveBridge-Launcher-v0.2.3.apk", "DriveBridge-Launcher-v0.2.3-source.zip", "APK-METADATA.txt", "APK-SIGNATURE.txt", "SOURCE-COMMIT.txt", "CONSOLIDATED-BASE-COMMIT.txt", "RELEASE-STATUS.txt", "SHA256SUMS.txt", "LICENSE", "NOTICE.md"}
+          with zipfile.ZipFile("artifact.zip") as z:
+              names = z.namelist()
+              if len(names) != len(expected) or set(names) != expected:
+                  raise SystemExit("Unexpected artifact contents")
+              out = Path("assets")
+              out.mkdir()
+              for name in names:
+                  (out / name).write_bytes(z.read(name))
+          PY
+          test "$(cat assets/SOURCE-COMMIT.txt)" = "$SOURCE"
+          grep -F "package: name='com.drivebridge.launcher' versionCode='6' versionName='0.2.3'" assets/APK-METADATA.txt
+          ! grep -q '^application-debuggable' assets/APK-METADATA.txt
+          grep -F 'certificate SHA-256 digest: 75f6196437bc502567560d36f429f25bbfe7b49ecf5f41f421d496b08133a8f9' assets/APK-SIGNATURE.txt
+          (cd assets && sha256sum --strict -c SHA256SUMS.txt)
+      - name: Publish only the exact verified assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Refuse to overwrite an existing release or tag, including a draft.
+          if gh release view v0.2.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release already exists; inspect it instead of overwriting"
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.2.3" >/dev/null 2>&1; then
+            echo "::error::Tag already exists; inspect it instead of overwriting"
+            exit 1
+          fi
+          gh release view v0.2.2 --repo "$GITHUB_REPOSITORY" --json tagName,isDraft --jq 'select(.tagName == "v0.2.2" and .isDraft == false).tagName' | grep -Fx v0.2.2
+          cat > notes.md <<'NOTES'
+          Official signed DriveBridge Launcher v0.2.3 (versionCode 6).
+
+          **Changes:** saved app pairs and custom workspaces; split resizing; widget editing, presets, previews and native widget prototype; connectivity display; reduced motion, Dark/Night themes, initial setup and daily update notices; clearer reconnect and workspace restore messages; bounded host, catalog and icon work.
+
+          **Verified:** exact unit/debug/release build, package/version, prior APK SHA-256 and signer certificate continuity. [Candidate CI](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/48946566255). APK, corresponding source ZIP, license, notices, checksums and evidence are attached from the exact verified artifact; no rebuild.
+
+          **Limitations:** this release is NOT runtime-verified. Under owner exception EV-234, paired integration, emulator/device/vehicle validation and competitive/endurance testing are deferred. No performance, road compatibility, Honda full-screen or competitive superiority claim. Native widget runtime, activity recreation cleanup and actual upgrade installation are not verified. App-internal state restoration depends on the app. Static review covered manifest permissions, consent, session queue and updater checks; it is not an independent security audit.
+
+          Source: 254201d4df56ab2e9a901cafc80f95283441016e. v0.2.2 remains available as the rollback reference; Android may require uninstall before downgrade, which can remove local settings. No OBD changes.
+          NOTES
+          gh release create v0.2.3 assets/* --repo "$GITHUB_REPOSITORY" --target "$SOURCE" --title "DriveBridge Launcher v0.2.3" --notes-file notes.md --draft
+          gh release view v0.2.3 --repo "$GITHUB_REPOSITORY" --json assets,isDraft > draft.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          d = json.loads(Path("draft.json").read_text())
+          expected = {p.name: p.stat().st_size for p in Path("assets").iterdir()}
+          actual = {a["name"]: a["size"] for a in d["assets"]}
+          if not d["isDraft"] or expected != actual:
+              raise SystemExit("Draft asset list or sizes differ; refusing publication")
+          PY
+          gh release edit v0.2.3 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view v0.2.3 --repo "$GITHUB_REPOSITORY" --json url,isDraft,tagName
