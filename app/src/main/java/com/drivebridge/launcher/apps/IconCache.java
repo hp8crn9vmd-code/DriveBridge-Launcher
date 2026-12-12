@@ -12,15 +12,14 @@ import android.widget.ImageView;
 
 import com.drivebridge.launcher.core.PendingIconLoads;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import com.drivebridge.launcher.core.BoundedIconWork;
 
 /** Loads activity icons off the main thread and keeps recent ones in memory. */
 public final class IconCache {
     private final Context context;
     private final com.drivebridge.launcher.core.IconRetention retention = new com.drivebridge.launcher.core.IconRetention();
     private final LruCache<String, Drawable.ConstantState> cache = new LruCache<>(com.drivebridge.launcher.core.IconRetention.NORMAL_CAPACITY);
-    private final ExecutorService loader = Executors.newFixedThreadPool(2);
+    private final BoundedIconWork loader = new BoundedIconWork();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PendingIconLoads<ImageView> pending = new PendingIconLoads<>();
     private boolean closed;
@@ -38,7 +37,7 @@ public final class IconCache {
         var ticket = pending.add(key, view);
         if (ticket == null) return;
         final long stamp = retention.generation();
-        loader.execute(() -> {
+        boolean admitted = loader.submit(() -> {
             Drawable icon = null;
             try {
                 icon = context.getPackageManager().getActivityIcon(component);
@@ -66,6 +65,14 @@ public final class IconCache {
                 }
             });
         });
+        if (!admitted) {
+            // No worker owns this ticket. Remove only its waiters and show a generic icon.
+            // A normal subsequent binding retries; never cache this overload placeholder.
+            var waiting = pending.complete(key, ticket);
+            if (waiting != null) for (ImageView target : waiting) {
+                if (key.equals(target.getTag())) target.setImageResource(android.R.drawable.sym_def_app_icon);
+            }
+        }
     }
 
     /** Package broadcasts run on the UI thread. Do not accept a pre-update worker result. */
@@ -108,7 +115,7 @@ public final class IconCache {
         closed = true;
         pending.clear();
         cache.evictAll();
-        loader.shutdownNow();
+        loader.close();
         main.removeCallbacksAndMessages(null);
     }
 }
