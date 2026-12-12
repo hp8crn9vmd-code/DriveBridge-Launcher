@@ -69,8 +69,9 @@ public final class WidgetEditor {
             up.setOnClickListener(v->apply(draft().move(widget.kind(),-1)));
             Button down=new Button(context);down.setText(R.string.widget_down);down.setEnabled(index<draft().widgets().size()-1);
             down.setOnClickListener(v->apply(draft().move(widget.kind(),1)));
-            Button size=new Button(context);size.setText(widget.wide()?R.string.widget_wide:R.string.widget_compact);
-            size.setOnClickListener(v->apply(draft().change(widget.kind(),widget.visible(),!widget.wide())));
+            Button size=new Button(context);size.setText(spanLabel(widget.span()));
+            size.setOnClickListener(v->apply(draft().change(widget.kind(),widget.visible(),
+                    WidgetLayout.nextSpan(widget.span(),WidgetLayout.columns(previewWidthDp)))));
             for(Button b:new Button[]{up,down,size})tools.addView(b,new LinearLayout.LayoutParams(0,-2,1));
             card.addView(tools);
             installDragTarget(card,widget.kind(),false);
@@ -86,7 +87,7 @@ public final class WidgetEditor {
         rows.addView(heading);
         TextView hint=Ui.text(context,context.getString(R.string.widget_preview_hint),13,false,R.color.text_muted);
         rows.addView(hint);
-        int columns=previewWidthDp>=640?2:1;
+        int columns=WidgetLayout.columns(previewWidthDp);
         LinearLayout row=null;int used=0,last=-1;
         for(var cell:draft().cells(previewWidthDp)){
             if(cell.row()!=last){
@@ -115,7 +116,7 @@ public final class WidgetEditor {
             tile.setOnLongClickListener(v->beginDrag(v,cell.kind()));
             tile.setOnClickListener(v->{
                 for(var widget:draft().widgets())if(widget.kind()==cell.kind()){
-                    apply(draft().change(widget.kind(),widget.visible(),!widget.wide()));break;
+                    apply(draft().change(widget.kind(),widget.visible(),WidgetLayout.nextSpan(widget.span(),columns)));break;
                 }
             });
             installDragTarget(tile,cell.kind(),columns>1);
@@ -151,6 +152,11 @@ public final class WidgetEditor {
                 default:return true;
             }
         });
+    }
+
+    private String spanLabel(int span){
+        return span>=WidgetLayout.FULL?context.getString(R.string.widget_wide)
+                :span==1?context.getString(R.string.widget_compact):context.getString(R.string.widget_span,span);
     }
 
     public static int presetLabel(com.drivebridge.launcher.core.WidgetPresets.Preset preset){
