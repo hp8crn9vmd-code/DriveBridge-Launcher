@@ -96,6 +96,11 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
      - "Verified" is Android's validation of internet access, not a speed measurement.
      - The callback and the view are not unit-tested.
 5. **AppWidget investigation.** Document `AppWidgetHost` binding (`BIND_APPWIDGET` consent through `ACTION_APPWIDGET_BIND`), provider sizing, update cost and projection constraints. Prototype only if feasible without fake widgets.
+
+   **Study done (EV-225):** [DB-P10_APPWIDGET_HOSTING_STUDY.md](DB-P10_APPWIDGET_HOSTING_STUDY.md). It is feasible as a bounded prototype, with no private API, no new dangerous permission and no fake widgets.
+   - Consent and configuration happen on the phone only.
+   - The main risk is a widget click starting an activity on the owned display outside the host's pane placement. It must be verified at runtime.
+   - Nothing was run.
 6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
 7. **Optional performance widget.** Only measured values from the existing telemetry. Deferred until DB-P02/P12 measurements exist.
 8. **Runtime** (gestures, persistence, responsive layouts and projected touch) in the release-candidate batch.
