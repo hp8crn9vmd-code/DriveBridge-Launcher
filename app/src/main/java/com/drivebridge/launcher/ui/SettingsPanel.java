@@ -219,6 +219,7 @@ public final class SettingsPanel extends ScrollView {
         LinearLayout aboutCard = group();
         aboutCard.addView(about, new LinearLayout.LayoutParams(-1, -2));
         if (phoneMode) {
+            toggle(aboutCard, R.string.settings_auto_update, prefs.autoUpdateCheck(), prefs::setAutoUpdateCheck);
             updateStatus = Ui.text(context, "", 14, false, R.color.text_muted);
             updateStatus.setPadding(0,Ui.dp(context,12),0,0);
             aboutCard.addView(updateStatus,new LinearLayout.LayoutParams(-1,-2));

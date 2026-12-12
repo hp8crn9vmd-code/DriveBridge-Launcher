@@ -260,6 +260,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         registerReceiver(clockTick, clockEvents);
         updateClock();
         startSession();
+        maybeCheckForUpdate();
         syncWeather();
     }
 
@@ -948,6 +949,24 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         Ui.setActive(dock.apps, next == Page.APPS && !target);
         syncWeather();
         refreshSplitControl();
+    }
+
+    /** DB-P11: daily metadata check of the official stable release; announced once per version. */
+    private void maybeCheckForUpdate() {
+        long now = System.currentTimeMillis();
+        if (!com.drivebridge.launcher.core.UpdateSchedule.due(prefs.autoUpdateCheck(), prefs.lastUpdateCheck(), now)) return;
+        prefs.setLastUpdateCheck(now);
+        weatherWorker.execute(() -> {
+            var result = com.drivebridge.launcher.settings.ReleaseCheck.fetch(BuildConfig.VERSION_NAME);
+            main.post(() -> {
+                if (isDestroyed() || !com.drivebridge.launcher.core.UpdateSchedule.announce(result, prefs.announcedUpdate())) return;
+                prefs.setAnnouncedUpdate(result.version());
+                status.setText(getString(R.string.update_notice, result.version()));
+                Ui.visible(status, true);
+                main.removeCallbacks(hideStatusLater);
+                main.postDelayed(hideStatusLater, 8000);
+            });
+        });
     }
 
     private void showStatus(int message) {
