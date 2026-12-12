@@ -121,9 +121,40 @@ The owner deferred emulator runs to the release-candidate batch (2026-12-11). St
      - a pending bind is lost if the phone activity is recreated mid-flow, leaving an unused allocated ID until the next removal;
      - native widgets are not part of presets or the editor.
 6. **Resize beyond two columns.** Span sizes on a finer grid, with collision-free flow. After steps 1–3.
-   - Status: implemented (unit and build evidence). Layout format `v6` stores a span per widget (1–3 columns or full row; `v5` wide maps to full row, compact to 1).
+   - Status: implemented ([PR #35](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/pull/35), merged as `b22da8f`, EV-227; unit and build evidence). Layout format `v6` stores a span per widget (1–3 columns or full row; `v5` wide maps to full row, compact to 1).
    - The grid has 1 column below 640 dp, 2 from 640 dp and 3 from 960 dp. Spans are clamped to the grid, so no cell overlaps or leaves the grid (tested across widths and span pairs).
    - The editor size button and the tile action cycle 1 → 2 → full row, skipping sizes the current width cannot show. Runtime on a receiver is part of the release-candidate batch.
 7. **Optional performance widget.** Only measured values from the existing telemetry. Deferred until DB-P02/P12 measurements exist.
 8. **Runtime** (gestures, persistence, responsive layouts and projected touch) in the release-candidate batch.
-9. **Acceptance review.**
+9. **Acceptance review.** Interim review below; the final review follows step 8.
+
+## Interim acceptance review (2026-12-12, EV-228)
+
+This is not a completion claim. DB-P10 stays IN_PROGRESS. Steps 1–6 have unit and build evidence only (launcher main `b22da8f`: 218 unit tests, 0 failures; `assembleDebug`). Per the owner decision, no emulator, device or vehicle run was made for them.
+
+| Issue #4 criterion | Status | Evidence | Open |
+| --- | --- | --- | --- |
+| Real provider data and permissions; no fake widgets | Met at code level | Clock, music, weather, favorites, connection and phone network read real sources (steps 2 and 4). Native widgets come from installed providers with system consent (step 5). Navigation, phone and voice are shortcuts and claim no data | Native widget consent and rendering at runtime |
+| Gesture, persistence and responsive layout tests | Partial | Persistence and responsive layout: `WidgetLayoutTest` (391,680 visibility, compact/wide and screen-width combinations; span clamping across widths), `WidgetPresetsTest`, `NativeWidgetsTest`. Drag/drop gestures: standalone API 36 run on an earlier main (DB-P01 harness) | Gestures and projected touch on the release candidate |
+| Editing only in a safe context | Met with a stated limitation | `EditingContext`: car-screen editing needs the driver's "Vehicle is parked" statement each time; the phone editor is ungated (step 1) | No verified driving-state source exists. Unknown is never treated as verified parked |
+| Commits, runs, results and limitations recorded | Met so far | Steps 1–6 above; host ledger EV-220 to EV-227 | — |
+
+Plan items (section 10, "Workspace Editor"):
+
+| Plan item | State |
+| --- | --- |
+| Versioned saved layouts | Present (`v6`, migration from `v1`–`v5`) |
+| Real preview | Text snapshot of live content, not a scaled image (step 2) |
+| Grid alignment and collision avoidance | Flow grid of 1–3 columns; overlap is impossible by construction and tested (step 6) |
+| Add/remove | Visibility of the eight built-in kinds; up to 4 native widgets on the phone |
+| Drag/drop | Present; runtime verified only on a standalone earlier main |
+| Resize | 1, 2 or 3 columns or full row (step 6). Native widget height follows the provider minimum and is not user-resizable |
+| Undo, reset, cancel/save | Present |
+| Presets or profiles | Four fixed named presets (step 3) |
+| Optional performance widget | Not built; waits for measurements (step 7) |
+| Native AppWidget hosting | Prototype (step 5); click placement on the owned display is unverified |
+
+Open items, in order:
+1. The release-candidate runtime batch (step 8): editor gestures, projected touch, persistence across reconnect, layouts at 1–3 columns, and native widget consent, rendering and click placement.
+2. Native widgets are outside presets and the editor; a pending phone bind can leak one allocated ID if the activity is recreated. Both are acceptable for the prototype and are listed for the final review.
+3. The performance widget stays deferred until DB-P02 or DB-P12 telemetry provides measured values.
