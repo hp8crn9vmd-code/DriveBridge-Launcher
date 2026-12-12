@@ -132,6 +132,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private CatalogConfirmation.Applied catalogApplied;
     private WorkspaceRenderPlan renderedWorkspace;
     private WorkspaceMode observedMode;
+    /** DB-P10 connectivity widget: the default network's class and validation, while started. */
+    private android.net.ConnectivityManager.NetworkCallback networkCallback;
     /** DB-P09 Custom Workspace restore in progress, owned by one session; null when idle. */
     private WorkspaceRestore workspaceRestore;
     private int restoreSession;
@@ -238,6 +240,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         super.onStart();
         started = true;
         icons.foreground(true);
+        watchPhoneNetwork();
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars != null) {
             bars.hide(WindowInsets.Type.systemBars());
@@ -272,6 +275,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onStop() {
+        stopPhoneNetwork();
         cancelWorkspaceRestore();
         invalidateNotifications();
         invalidateMedia();
@@ -461,6 +465,45 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         dock.showClock(!next.music());
         syncWeather();
         traceWorkspaceMode();
+    }
+
+    private void watchPhoneNetwork() {
+        stopPhoneNetwork();
+        var connectivity = getSystemService(android.net.ConnectivityManager.class);
+        if (connectivity == null) { home.setPhoneNetwork(null); return; }
+        home.setPhoneNetwork(phoneNetwork(connectivity.getNetworkCapabilities(connectivity.getActiveNetwork())));
+        var callback = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onCapabilitiesChanged(android.net.Network network, android.net.NetworkCapabilities caps) {
+                if (networkCallback == this) home.setPhoneNetwork(phoneNetwork(caps));
+            }
+            @Override public void onLost(android.net.Network network) {
+                if (networkCallback == this) home.setPhoneNetwork(com.drivebridge.launcher.core.PhoneNetwork.State.NONE);
+            }
+        };
+        try {
+            // Delivered on the main thread; a stale callback is ignored by identity.
+            connectivity.registerDefaultNetworkCallback(callback, main);
+            networkCallback = callback;
+        } catch (RuntimeException unavailable) {
+            home.setPhoneNetwork(null);
+        }
+    }
+
+    private void stopPhoneNetwork() {
+        var callback = networkCallback;
+        networkCallback = null;
+        if (callback == null) return;
+        var connectivity = getSystemService(android.net.ConnectivityManager.class);
+        try { if (connectivity != null) connectivity.unregisterNetworkCallback(callback); } catch (RuntimeException ignored) { }
+    }
+
+    private static com.drivebridge.launcher.core.PhoneNetwork.State phoneNetwork(android.net.NetworkCapabilities caps) {
+        if (caps == null) return com.drivebridge.launcher.core.PhoneNetwork.State.NONE;
+        return com.drivebridge.launcher.core.PhoneNetwork.classify(true,
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI),
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR),
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET),
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED));
     }
 
     private WorkspaceMode currentWorkspaceMode() {
