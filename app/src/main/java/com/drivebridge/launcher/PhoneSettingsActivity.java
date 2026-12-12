@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
+import com.drivebridge.launcher.obd.ObdActivity;
 import com.drivebridge.launcher.settings.Prefs;
 import com.drivebridge.launcher.settings.Weather;
 import com.drivebridge.launcher.ui.SettingsPanel;
@@ -59,6 +60,9 @@ public final class PhoneSettingsActivity extends Activity {
         root.setFitsSystemWindows(true);
         panel = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
             @Override public Runnable phoneScreen() { return null; }
+            @Override public void openVehicleDiagnostics() {
+                startActivity(new Intent(PhoneSettingsActivity.this, ObdActivity.class));
+            }
             @Override public void verifyUpdate() { verifyAvailableUpdate(); }
             @Override public void installUpdate() { installAvailableUpdate(); }
             @Override public void weatherEnabled(Consumer<Boolean> granted) {

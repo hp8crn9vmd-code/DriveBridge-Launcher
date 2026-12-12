@@ -50,3 +50,11 @@ Start with the existing HostLink session boundary. Session reference and generat
   - No measured performance gain.
   - Merged as `3e682de`.
 - L02–L10 PLANNED; OBD DEFERRED.
+
+## Owner-requested OBD-II diagnostics prototype
+
+This separate DB-P02 prototype covers manual, read-only SAE J1979 live data over a local ELM327 Wi-Fi socket. Open OBD-II diagnostics from Launcher settings on the phone while parked. Enter the adapter's private IPv4 address and TCP port, then connect. A single foreground session displays speed, engine speed, coolant temperature, and throttle position when the ECU advertises and returns them. The socket is bound to the matching Wi-Fi network and closes when the diagnostics screen stops. Missing, stale, and conflicting replies clear the affected values.
+
+The implementation uses public Android APIs, published ELM327 serial commands, and standard OBD-II current-data identifiers. DriveDeck inspection established the separation between adapter communication and projection. The prototype contains no DriveDeck code, vehicle catalog, private bus commands, or service/reset operations on the ECU. Android 17 local network permission, hardware adapters, vehicle-specific metrics including Honda e:NS1, and car-screen integration require their own validation. OBD remains outside the v0.3.0 release gates.
+
+Verify with `./gradlew testDebugUnitTest` and the **OBD-II Android smoke** workflow. The smoke fixture runs over the emulator Wi-Fi link and checks the settings entry, displayed values, missing data, background teardown, manual reconnect, and disconnect. The fixture evidence is scoped to the emulator.

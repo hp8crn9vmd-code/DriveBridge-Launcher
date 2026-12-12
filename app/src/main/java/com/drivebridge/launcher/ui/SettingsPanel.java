@@ -33,6 +33,7 @@ public final class SettingsPanel extends ScrollView {
         void weatherEnabled(Consumer<Boolean> granted);
         default void verifyUpdate() {}
         default void installUpdate() {}
+        default void openVehicleDiagnostics() {}
     }
 
     private final Prefs prefs;
@@ -103,6 +104,11 @@ public final class SettingsPanel extends ScrollView {
             if (!on) { prefs.setWeather(false); return; }
             hooks.weatherEnabled(granted -> { prefs.setWeather(granted); if (!granted) rebuild(); });
         });
+        if (phoneMode) {
+            TextView diagnostics = Ui.pill(context, context.getString(R.string.obd_title));
+            diagnostics.setOnClickListener(v -> hooks.openVehicleDiagnostics());
+            connection.addView(diagnostics);
+        }
 
         section(R.string.settings_navigation_app);
         AppEntry nav = AppCatalog.find(apps.get(), prefs.navigationApp() == null ? null : prefs.navigationApp().flattenToString());
