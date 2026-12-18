@@ -374,7 +374,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp);
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp,
+                this::apps, () -> musicShortcut(false), () -> musicShortcut(true));
         home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
@@ -1074,6 +1075,27 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if(settings!=null)settings.rebuild();
         showPage(Page.SETTINGS);
         layoutChanged();
+    }
+
+    private void musicShortcut(boolean change) {
+        if (!started || !resumed || page != Page.HOME || target || splitPending || resetInterruptedSplit) return;
+        var storage = getSharedPreferences("dashboard", MODE_PRIVATE);
+        AppEntry selected = catalog.find(storage.getString("musicComponent", null));
+        if (!change && selected != null) {
+            open(selected);
+            return;
+        }
+        List<AppEntry> choices = catalog.entries();
+        if (choices.isEmpty()) { showStatus(R.string.status_connecting); return; }
+        long epoch = ++choiceEpoch;
+        com.drivebridge.launcher.ui.PairPicker.show(this,getString(R.string.drive_choose_music),
+                choices,null,app -> {
+                    if (!started || !resumed || epoch != choiceEpoch || page != Page.HOME || target
+                            || splitPending || resetInterruptedSplit || catalog.find(app.key) == null) return;
+                    storage.edit().putString("musicComponent",app.key).apply();
+                    if (!change && host.connected()) open(app);
+                    else toast(getString(R.string.drive_music_set,app.label));
+                });
     }
 
     private void openVoiceApp() { openConfiguredShortcut(prefs.voiceApp()); }

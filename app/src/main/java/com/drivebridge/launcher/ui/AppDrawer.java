@@ -56,7 +56,9 @@ public final class AppDrawer extends LinearLayout {
         // The drawer itself owns initial focus. The editor is entered only by a deliberate tap.
         setFocusableInTouchMode(true);
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
-        setBackground(Ui.workspaceBackdrop(context));
+        setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{Ui.palette().surfaceHigh(), Ui.palette().bg(), Ui.palette().surface()}));
         int pad = Ui.dp(context, PADDING_DP);
         setPadding(pad, pad, pad, 0);
 
@@ -242,7 +244,7 @@ public final class AppDrawer extends LinearLayout {
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         int inner = w - getPaddingLeft() - getPaddingRight();
-        grid.setNumColumns(DashboardGeometry.columns(inner, Ui.dp(getContext(), 104), 8));
+        grid.setNumColumns(DashboardGeometry.columns(inner, Ui.dp(getContext(), 114), 8));
     }
 
     private final class Adapter extends BaseAdapter {
@@ -253,7 +255,7 @@ public final class AppDrawer extends LinearLayout {
 
         @Override public View getView(int position, View convertView, ViewGroup parent) {
             AppEntry app = getItem(position);
-            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 44);
+            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 50);
             if (tile.entry != app) tile.bind(app);
             tile.setFavorite(isFavorite.test(app));
             tile.setFocusable(false);

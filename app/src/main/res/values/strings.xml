@@ -192,7 +192,7 @@
     <string name="action_ok">OK</string>
     <string name="widget_music">Music</string>
     <string name="widget_music_waiting">Waiting for the player</string>
-    <string name="widget_music_disconnected">Music requires an active DriveBridge session with music access.</string>
+    <string name="widget_music_disconnected">Connect DriveBridge and allow music access to see playback.</string>
     <string name="widget_voice">Voice app</string>
     <string name="widget_voice_unset">Choose a voice app in Settings</string>
     <string name="widget_voice_open">Open %1$s</string>
@@ -245,4 +245,14 @@
     <string name="split_active_state">Two apps</string>
     <string name="media_play_action">Play</string>
     <string name="media_pause_action">Pause</string>
+    <string name="drive_view">Dashboard</string>
+    <string name="widget_view">Widgets</string>
+    <string name="drive_voice">Voice</string>
+    <string name="drive_phone">Phone</string>
+    <string name="drive_map">Map</string>
+    <string name="drive_choose_map">Choose a map app</string>
+    <string name="drive_choose_voice">Set up voice control</string>
+    <string name="drive_choose_music">Choose a music app</string>
+    <string name="drive_change_music">Hold to change music app</string>
+    <string name="drive_music_set">Music shortcut set to %1$s</string>
 </resources>
