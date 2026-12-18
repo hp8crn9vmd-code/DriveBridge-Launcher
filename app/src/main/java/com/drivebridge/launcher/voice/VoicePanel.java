@@ -94,7 +94,13 @@ public final class VoicePanel {
         button(row,"Arabic",()->listen("ar-JO"));
         button(row,"English",()->listen("en-US"));
         run=button(row,"Run",this::submit);
-        input.setOnEditorActionListener((v,id,e)->{if(id!=EditorInfo.IME_ACTION_GO)return false;submit();return true;});
+        input.setOnEditorActionListener((v,id,e)->{
+            if(id==EditorInfo.IME_ACTION_GO){submit();return true;}
+            if(e!=null && e.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER){
+                if(e.getAction()==android.view.KeyEvent.ACTION_UP)submit();
+                return true;
+            }
+            return false;});
         input.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
@@ -117,6 +123,7 @@ public final class VoicePanel {
         dialog.setOnDismissListener(d->{if(d==dialog){invalidate();dialog=null;}});
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         dialog.show();
+        input.requestFocus();
         state.setText("Choose a language for on-device speech, or type a command.");
         if(start && owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
             listen(language);

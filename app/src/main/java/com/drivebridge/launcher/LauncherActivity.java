@@ -415,6 +415,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         Ui.visible(status, false);
 
         dock = new DockBar(this, icons, this);
+        dock.home.setOnLongClickListener(v->{
+            if(started && resumed && !splitPending && !resetInterruptedSplit) {
+                home();
+                openVoiceApp();
+            }
+            return true;
+        });
         dockPx = Ui.dp(this, DOCK_DP);
         root.addView(dock, new LinearLayout.LayoutParams(-1, dockPx));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
