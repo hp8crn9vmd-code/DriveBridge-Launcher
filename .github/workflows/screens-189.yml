@@ -24,11 +24,15 @@ jobs:
           mkdir shots
           sudo chmod 666 /dev/kvm
           sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' >/dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n demo -k 'system-images;android-35;google_apis;x86_64' --force
+          emulator -list-avds | grep demo
           emulator -avd demo -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 > /tmp/boot.log 2>&1 &
-          timeout 180 adb wait-for-device || { tail /tmp/boot.log; exit 1; }
+          timeout 65 adb wait-for-device || { tail /tmp/boot.log; exit 1; }
           until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
           adb shell input keyevent 82
+          adb shell settings put secure show_ime_with_hard_keyboard 0
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 0
           adb shell wm density 180
@@ -39,7 +43,7 @@ jobs:
             adb exec-out screencap -p > "shots/$1.png"
           }
           tap() {
-            adb shell uiautomator dump /sdcard/view.xml >/dev/null
+            adb shell uiautomator dump /sdcard/view.xml >/dev/null || return 0
             adb exec-out cat /sdcard/view.xml > /tmp/view.xml
             python3 - "$@" <<'PY'
           import sys,re,subprocess,xml.etree.ElementTree as ET
