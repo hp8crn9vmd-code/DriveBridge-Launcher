@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: DriveBridge-Launcher-debug
-          run-id: 50298870554
+          run-id: 50302663607
           github-token: ${{ github.token }}
           path: apk
       - name: Run the unmodified debug APK on Android 15
@@ -60,38 +60,34 @@ jobs:
           PY
             sleep 1
           }
-          for size in 1280x720 900x1400; do
+          for size in 710x319 1280x720 900x1400; do
             adb shell am force-stop "$pkg"
+            if [ "$size" = 710x319 ]; then adb shell wm density 160; else adb shell wm density 210; fi
             adb shell wm size "$size"
             sleep 2
             adb shell am start -W -n "$pkg/.LauncherActivity"
-            sleep 4
+            sleep 5
             tap "Got it"
             capture "$size-home"
-            tap Apps
-            capture "$size-apps"
             if [ "$size" = 1280x720 ]; then
+              tap "Next voice suggestion"
+              capture suggestion
+              tap Apps
+              capture apps
               tap Contacts hold
               tap Chrome hold
-              tap Clock hold
-              tap Settings hold
-              capture pinned
               adb shell input tap 32 685
-              sleep 3
+              sleep 5
+              adb shell input swipe 640 370 220 370 350
               capture favorites
-              adb shell input swipe 550 490 550 100 300
-              sleep 1
+              adb shell input swipe 640 370 220 370 350
+              capture options
               tap Widgets
-              capture classic
+              capture widgets
               tap Dashboard
-              capture back
-              tap Music
-              capture music
-              adb shell input keyevent 4
+              capture return
             fi
           done
-          adb shell am start -W -n "$pkg/.PhoneSettingsActivity"
-          capture settings
           adb logcat -d -b crash | tail -50
           adb emu kill || true
       - uses: actions/upload-artifact@v4
