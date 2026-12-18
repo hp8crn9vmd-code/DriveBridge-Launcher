@@ -1,29 +1,91 @@
-name: Review Nano dependency hashes
+name: Voice panel checks
 on:
   push:
     branches: [qa/launcher-189-screens]
 permissions:
   contents: read
+  actions: read
 jobs:
-  metadata:
+  screenshots:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: ffe949ef98c3cc92f2f283dbc50c3707c0bd46d1
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Produce candidate checksums for review
-        run: ./gradlew --no-daemon --write-verification-metadata sha256 testDebugUnitTest assembleDebug
+          name: DriveBridge-Launcher-debug
+          run-id: 50315981823
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Run the unmodified debug APK on Android 15
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          mkdir shots
+          sudo chmod 666 /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' >/dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n demo -k 'system-images;android-35;google_apis;x86_64' --force
+          emulator -list-avds | grep demo
+          emulator -avd demo -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 > /tmp/boot.log 2>&1 &
+          timeout 65 adb wait-for-device || { tail /tmp/boot.log; exit 1; }
+          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
+          adb shell input keyevent 82
+          adb shell settings put secure show_ime_with_hard_keyboard 0
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          adb shell wm density 210
+          adb install apk/*.apk
+          pkg=com.drivebridge.launcher
+          capture() {
+            sleep 3
+            adb exec-out screencap -p > "shots/$1.png"
+          }
+          tap() {
+            adb shell uiautomator dump /sdcard/view.xml >/dev/null || return 0
+            adb exec-out cat /sdcard/view.xml > /tmp/view.xml
+            python3 - "$@" <<'PY'
+          import sys,re,subprocess,xml.etree.ElementTree as ET
+          nodes=list(ET.parse('/tmp/view.xml').iter('node'))
+          for n in nodes:
+              if n.get('content-desc')==sys.argv[1] or n.get('text')==sys.argv[1]:
+                  x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+                  a=str((x+r)//2);b=str((y+b)//2)
+                  subprocess.run(['adb','shell','input']+(['tap',a,b] if len(sys.argv)==2 else ['swipe',a,b,a,b,'900']))
+                  break
+          else:
+              print('Not found:', sys.argv[1],[(n.get('text'),n.get('content-desc')) for n in nodes][:40])
+          PY
+            sleep 1
+          }
+          adb shell wm density 160
+          adb shell wm size 710x319
+          sleep 2
+          adb shell am start -W -n "$pkg/.LauncherActivity"
+          sleep 5
+          tap "Got it"
+          adb shell input tap 42 60
+          capture panel
+          tap "Check Nano"
+          sleep 9
+          capture capability
+          tap "Open apps, maps, favorites or an app by name"
+          adb shell input text favorites
+          adb shell input keyevent 66
+          sleep 1
+          capture favorites
+          adb shell input tap 42 60
+          sleep 2
+          adb shell input text apps
+          adb shell input keyevent 66
+          sleep 1
+          capture drawer
+          adb logcat -d -b crash | tail -50
+          adb emu kill || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: candidate-hashes
-          path: gradle/verification-metadata.xml
+          name: dashboard-screens
+          path: shots/
