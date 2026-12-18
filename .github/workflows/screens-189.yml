@@ -60,6 +60,7 @@ jobs:
           PY
             sleep 1
           }
+          sleep 12
           adb shell wm density 160
           adb shell wm size 710x319
           sleep 2
@@ -115,8 +116,19 @@ jobs:
           "$bt/apksigner" sign --ks test/tmp.jks --ks-pass pass:android test/input.apk
           adb install test/input.apk
           command_panel() {
-            adb shell input tap 42 60
-            sleep 3
+            for attempt in 1 2 3; do
+              adb shell uiautomator dump /sdcard/check.xml >/dev/null || true
+              adb exec-out cat /sdcard/check.xml > /tmp/check.xml
+              if grep -q 'Pixel Launcher isn' /tmp/check.xml; then
+                tap "Close app"
+                sleep 3
+              elif grep -q 'android.widget.EditText' /tmp/check.xml; then
+                return
+              else
+                adb shell input tap 42 60
+                sleep 3
+              fi
+            done
           }
           enter_command() {
             adb shell am instrument -w -e value "$1" org.example.launchertest/.Enter | tee /tmp/entered
