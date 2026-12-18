@@ -20,7 +20,7 @@ final class BoardPlayer extends LinearLayout {
         this.choose=choose;
         setGravity(Gravity.CENTER_VERTICAL);
         setBackground(Ui.rounded(0xff202b40,Ui.dp(c,19)));
-        int pad=Ui.dp(c,10);
+        int pad=Ui.dp(c,12);
         setPadding(pad,0,pad,0);
         LinearLayout info=new LinearLayout(c);
         info.setOrientation(VERTICAL);
@@ -32,7 +32,9 @@ final class BoardPlayer extends LinearLayout {
         play=Ui.iconButton(c,R.drawable.ic_play,R.string.music_play_pause);
         next=Ui.iconButton(c,R.drawable.ic_next,R.string.music_next);
         row.addView(play,new LayoutParams(Ui.dp(c,48),Ui.dp(c,48)));
-        row.addView(next,new LayoutParams(Ui.dp(c,48),Ui.dp(c,48)));
+        LayoutParams np=new LayoutParams(Ui.dp(c,48),Ui.dp(c,48));
+        np.leftMargin=Ui.dp(c,10);
+        row.addView(next,np);
         info.addView(row);
         addView(info,new LayoutParams(0,-2,1));
         cover=new ImageView(c);
@@ -42,6 +44,11 @@ final class BoardPlayer extends LinearLayout {
         cover.setBackground(Ui.rounded(0xff324560,Ui.dp(c,4)));
         addView(cover,new LayoutParams(Ui.dp(c,58),Ui.dp(c,58)));
         setOnClickListener(v->choose.run());
+        for(ImageButton key:new ImageButton[]{play,next}) {
+            key.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int p=Ui.dp(c,7);
+            key.setPadding(p,p,p,p);
+        }
         play.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_PLAY_PAUSE);else choose.run();});
         next.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_NEXT);});
         update(null);

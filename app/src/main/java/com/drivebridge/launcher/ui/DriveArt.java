@@ -10,7 +10,7 @@ final class DriveArt extends View {
     private final boolean dim=Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path=new Path();
-    private Shader sky, light;
+    private Shader sky, light, shade;
     DriveArt(Context c,boolean voice) {
         super(c);
         this.voice=voice;
@@ -18,8 +18,9 @@ final class DriveArt extends View {
     }
     @Override protected void onSizeChanged(int w,int h,int ow,int oh) {
         if(w<=0 || h<=0)return;
-        sky=new LinearGradient(0,h*.55f,w,0,0xff003871,0xff00a6b9,Shader.TileMode.CLAMP);
-        light=new RadialGradient(w*.49f,h*.74f,w*.54f,0xff2ff7f5,0x0000cdd9,Shader.TileMode.CLAMP);
+        sky=new LinearGradient(0,h*.30f,w,0,new int[]{0xff004782,0xff007eb3,0xff00acbc},null,Shader.TileMode.CLAMP);
+        shade=new LinearGradient(0,0,0,h,new int[]{0x00003267,0x00004987,0xff092558,0xff061a44},new float[]{0,.35f,.78f,1},Shader.TileMode.CLAMP);
+        light=new LinearGradient(w*.37f,h*.74f,w*.31f,h*.55f,0xff1af1eb,0x0000bdd2,Shader.TileMode.CLAMP);
     }
     private void polygon(Canvas c,int color,float... xy) {
         path.reset();
@@ -32,15 +33,27 @@ final class DriveArt extends View {
     @Override protected void onDraw(Canvas c) {
         float w=getWidth(),h=getHeight();
         if(voice){
+            paint.setColor(0xffffffff);
             paint.setShader(sky);
             c.drawPaint(paint);
+            paint.setShader(shade);
+            c.drawPaint(paint);
+            c.save();
+            path.reset();
+            path.moveTo(w*.37f,h*.74f);
+            path.cubicTo(w*.38f,h*.62f,w*.44f,h*.48f,w*.62f,h*.25f);
+            path.lineTo(w,h*.2f);
+            path.lineTo(w,h*.43f);
+            path.close();
+            c.clipPath(path);
             paint.setShader(light);
             c.drawPaint(paint);
             paint.setShader(null);
-            polygon(c,0xff063570,0,h*.98f,w,h*.43f,w,h,0,h);
+            c.restore();
+            polygon(c,0xff063570,0,h*.98f,w*.37f,h*.74f,w,h*.43f,w,h,0,h);
             polygon(c,0xff102155,0,h*.58f,w,h*1.04f,0,h);
             polygon(c,0xe9091744,0,h*.98f,w*.4f,h*.76f,w*.84f,h,0,h);
-            polygon(c,0x80105789,w*.4f,h*.76f,w,h*.43f,w,h*.80f,w*.83f,h*.95f);
+            polygon(c,0x60035d88,w*.4f,h*.76f,w,h*.43f,w,h*.80f,w*.83f,h*.95f);
             if(dim)c.drawColor(0x66000319);
             return;
         }

@@ -47,8 +47,8 @@ final class DriveBoard extends FrameLayout {
         time.setSingleLine();
         time.setHorizontallyScrolling(false);
         time.setFontFeatureSettings("tnum");
-        time.setAutoSizeTextTypeUniformWithConfiguration(10,21,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        rail.addView(time,new LinearLayout.LayoutParams(-1,px(36)));
+        time.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        rail.addView(time,new LinearLayout.LayoutParams(-1,px(34)));
         ImageButton mic=key(R.drawable.ic_drive_mic,R.string.drive_voice,speak);
         mic.setBackground(new android.graphics.drawable.InsetDrawable(
                 Ui.rounded(0xff1679eb,px(12)),px(4)));
@@ -101,6 +101,9 @@ final class DriveBoard extends FrameLayout {
         right=column();
         cards.addView(right);
         map=panel(c);
+        map.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(embedded!=null && (r-l!=or-ol || b-t!=ob-ot))map.post(this::updateMapSize);
+        });
         fallback=new FrameLayout(c);
         fallback.addView(new DriveArt(c,false));
         mapLabel=Ui.text(c,"",14,true,R.color.text);
@@ -139,6 +142,11 @@ final class DriveBoard extends FrameLayout {
         dots.setGravity(Gravity.CENTER);
         dots.setOnClickListener(v->select((page+1)%3));
         dots.setFocusable(true);
+        dots.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)-> {
+            if(b-t>=px(48)) return;
+            android.graphics.Rect hit=new android.graphics.Rect(l,Math.max(0,b-px(48)),r,b);
+            body.setTouchDelegate(new TouchDelegate(hit,dots));
+        });
         Ui.asButton(dots,c.getString(R.string.board_more));
         for(int i=0;i<3;i++) {
             marks[i]=new View(c);
@@ -165,7 +173,7 @@ final class DriveBoard extends FrameLayout {
 
     private ImageButton key(int icon,int text,Runnable action) {
         ImageButton button=Ui.iconButton(getContext(),icon,text);
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         button.setBackground(Ui.dockControl(getContext()));
         button.setOnClickListener(v->action.run());
         rail.addView(button,new LinearLayout.LayoutParams(-1,0,1));
@@ -220,10 +228,14 @@ final class DriveBoard extends FrameLayout {
     }
 
     private void updateMapSize(){
-        if(embedded==null || map.getWidth()==0 || map.getHeight()==0)return;
+        if(embedded==null || map.getWidth()==0 || map.getHeight()==0 || !isAttachedToWindow())return;
         float d=getResources().getDisplayMetrics().density;
-        embedded.updateAppWidgetSize(new android.os.Bundle(),java.util.List.of(
-                new android.util.SizeF(map.getWidth()/d,map.getHeight()/d)));
+        try {
+            embedded.updateAppWidgetSize(new android.os.Bundle(),java.util.List.of(
+                    new android.util.SizeF(map.getWidth()/d,map.getHeight()/d)));
+        } catch (IllegalArgumentException | SecurityException unavailable) {
+            setMapWidget(null);
+        }
     }
 
     void showTime(CharSequence value,CharSequence day) {
@@ -269,6 +281,7 @@ final class DriveBoard extends FrameLayout {
             float dx=Math.abs(event.getX()-downX),dy=Math.abs(event.getY()-downY);
             if(dx>px(20) && dx>dy*1.5f)swiping=true;
         }
+        if(event.getPointerCount()>1)swiping=false;
         return swiping;
     }
 
@@ -285,7 +298,15 @@ final class DriveBoard extends FrameLayout {
         geometry=g;
         rail.setLayoutParams(new LayoutParams(px(g.rail()),-1));
         int inset=Math.max(0,(px(g.rail())-px(34))/2);
-        int vertical=Math.max(0,(px(h-36)/5-px(26))/2);
+        int slot=px(h-34)/5;
+        int vertical=Math.max(0,(slot-px(24))/2);
+        for(int i=1;i<=5;i++){
+            View key=rail.getChildAt(i);
+            int size=px(i==1?17:i==3?31:27);
+            int x=Math.max(0,(px(g.rail())-size)/2);
+            int y=Math.max(0,(slot-size)/2);
+            key.setPadding(x,y,x,y);
+        }
         rail.getChildAt(1).setBackground(new android.graphics.drawable.InsetDrawable(
                 Ui.rounded(0xff147dd9,px(12)),inset,vertical,inset,vertical));
         LayoutParams bp=new LayoutParams(-1,-1);
@@ -308,8 +329,8 @@ final class DriveBoard extends FrameLayout {
         player.setLayoutParams(mp);
         int width=g.portrait()?w-g.rail()-g.left()-g.right():g.voiceWidth();
         int pad=px(Math.min(36,Math.max(14,width/15)));
-        voice.getChildAt(1).setPadding(pad,pad,Math.max(px(12),pad/2),0);
-        heading.setTextSize(Math.max(16,Math.min(30,width/15f)));
+        voice.getChildAt(1).setPadding(pad,Math.min(px(42),px(h/10)),Math.max(px(12),pad/2),0);
+        heading.setTextSize(Math.max(16,Math.min(Math.min(30,width/15f),h/14f)));
         sample.setTextSize(Math.max(12,Math.min(18,width/22f)));
         map.post(this::updateMapSize);
     }
