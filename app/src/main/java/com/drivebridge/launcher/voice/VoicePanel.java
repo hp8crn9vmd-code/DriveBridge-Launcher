@@ -29,8 +29,7 @@ public final class VoicePanel {
     private TextView state;
     private EditText input;
     private Button run;
-    private int generation;
-    private VoiceCommand proposal;
+    private final VoiceTurn turn=new VoiceTurn();
     private String language;
     private final VoiceReadback feedback=new VoiceReadback();
 
@@ -55,7 +54,7 @@ public final class VoicePanel {
     public void destroy() { close(); worker.shutdownNow(); }
 
     private void invalidate() {
-        generation++;
+        turn.cancel();
         feedback.cancel();
         if(work!=null)work.cancel(true);
         work=null;
@@ -64,11 +63,10 @@ public final class VoicePanel {
             recognizer=null;
             old.destroy();
         }
-        proposal=null;
     }
 
-    private boolean live(int token) {
-        return token==generation && dialog!=null && dialog.isShowing()
+    private boolean live(long token) {
+        return turn.current(token) && dialog!=null && dialog.isShowing()
                 && !owner.isFinishing() && !owner.isDestroyed();
     }
 
@@ -244,8 +242,8 @@ public final class VoicePanel {
             return;
         }
         if(route==null)input.setText("");
-        else {proposal=route;run.setText("Start");}
-        int token=generation;
+        else {turn.offer(turn.token(),route);run.setText("Start");}
+        long token=turn.token();
         try {
             recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(owner);
             recognizer.setRecognitionListener(new RecognitionListener(){
@@ -266,8 +264,8 @@ public final class VoicePanel {
                     List<String> lines=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(lines==null || lines.isEmpty()){onError(7);return;}
                     if(route!=null){
-                        if(VoiceCommand.confirmed(lines.get(0)))
-                            dispatch(route);
+                        if(!turn.reviewing(token,route))return;
+                        if(VoiceCommand.confirmed(lines.get(0)))dispatch(turn.take(token));
                         else close();
                         return;
                     }
@@ -292,13 +290,15 @@ public final class VoicePanel {
     private void submit(){submit(false);}
 
     private void submit(boolean spoken) {
-        if(proposal!=null){dispatch(proposal);return;}
+        if(!live(turn.token()))return;
+        VoiceCommand accepted=turn.take(turn.token());
+        if(accepted!=null){dispatch(accepted);return;}
         String text=input.getText().toString().trim();
         if(text.isEmpty() || text.length()>160){state.setText("Enter a short command.");return;}
         VoiceCommand command=VoiceCommand.parse(text);
         if(command.action()==VoiceCommand.Action.NAVIGATE){
             invalidate();
-            proposal=command;
+            if(!turn.offer(turn.token(),command))return;
             state.setText("Start driving directions in Google Maps?");
             input.setSelection(input.length());
             run.setText("Start");
@@ -313,18 +313,18 @@ public final class VoicePanel {
     }
 
     private void readRoute(VoiceCommand command) {
-        int pending=generation;
+        long pending=turn.token();
         String prompt=language.startsWith("ar")
                 ?"الوجهة "+command.payload()+". قل ابدأ أو إلغاء."
                 :"Navigate to "+command.payload()+"? Say start or cancel.";
         feedback.say(owner,language,prompt,()->input.postDelayed(()->{
-            if(live(pending) && proposal==command)listen(language,command);
+            if(live(pending) && turn.reviewing(pending,command))listen(language,command);
         },400));
     }
 
     private void infer(String text,boolean spoken) {
         invalidate();
-        int token=generation;
+        long token=turn.token();
         run.setText("Run");
 
         state.setText("Understanding command…");
@@ -340,7 +340,8 @@ public final class VoicePanel {
                         else if(result.command().action()==VoiceCommand.Action.UNKNOWN)
                             state.setText("Command unclear. Try Open apps or Open maps.");
                         else {
-                            proposal=result.command();
+                            VoiceCommand proposal=result.command();
+                            if(!turn.offer(token,proposal))return;
                             boolean trip=proposal.action()==VoiceCommand.Action.NAVIGATE;
                             String action=proposal.action()==VoiceCommand.Action.IN_APP?"SEARCH MAPS":
                                     proposal.action().name().replace('_',' ');

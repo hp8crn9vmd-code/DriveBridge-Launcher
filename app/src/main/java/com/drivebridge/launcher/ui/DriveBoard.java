@@ -110,12 +110,13 @@ final class DriveBoard extends FrameLayout {
         fallback.addView(new DriveArt(c,false));
         mapLabel=Ui.text(c,"",12,true,R.color.text);
         mapLabel.setMaxLines(1);
+        mapLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mapLabel.setGravity(Gravity.CENTER);
         mapLabel.setBackground(Ui.rounded(0xe6ffffff,px(18)));
         mapLabel.setTextColor(0xff445267);
         mapLabel.setPadding(px(9),px(4),px(9),px(4));
         LayoutParams caption=new LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.CENTER_VERTICAL);
-        caption.setMargins(px(10),0,px(10),px(36));
+        caption.setMargins(px(10),0,px(10),px(60));
         fallback.addView(mapLabel,caption);
         fallback.setOnClickListener(v->navigate.run());
         fallback.setFocusable(true);

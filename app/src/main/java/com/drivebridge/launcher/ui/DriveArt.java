@@ -4,12 +4,11 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.View;
 
-/** Static artwork. The map shortcut is an illustration and contains no location or guidance. */
+/** Static artwork. Only provider widgets may display cartography. */
 final class DriveArt extends View {
     private final boolean voice;
     private final boolean dim=Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path=new Path();
     /** Fixed-size procedural gradients shared across rotations, with no frame callback. */
     private static final class Layers {
         static final Bitmap VOICE=make(true,324,261);
@@ -35,7 +34,6 @@ final class DriveArt extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     @Override protected void onDraw(Canvas c) {
-        float w=getWidth(),h=getHeight();
         if(voice){
             bounds.set(0,0,getWidth(),getHeight());
             paint.setFilterBitmap(true);
@@ -43,43 +41,10 @@ final class DriveArt extends View {
             if(dim)c.drawColor(0x66000319);
             return;
         }
-        // Decorative city blocks only. Keep live directions and location exclusive to the provider.
-        c.save();
-        c.scale(w/267f,h/165f);
-        c.drawColor(dim?0xff243446:0xfff2f4f7);
-        c.save();
-        c.rotate(22,130,78);
-        paint.setStyle(Paint.Style.FILL);
-        for(int i=-2;i<10;i++)for(int j=-4;j<9;j++) {
-            float x=i*38f, y=j*25f;
-            paint.setColor((i==6 && j==1 || i==1 && j==6)
-                    ?(dim?0xff255953:0xffade9d4):(dim?0xff354556:0xffe6eaf0));
-            c.drawRoundRect(x+4,y+4,x+34,y+21,2,2,paint);
-        }
-        paint.setStyle(Paint.Style.STROKE);
-        for(int layer=0;layer<2;layer++) {
-            paint.setColor(layer==0?(dim?0xff18212c:0xffcfd6de):(dim?0xff506173:0xffffffff));
-            paint.setStrokeWidth(layer==0?6:4);
-            for(int i=-4;i<12;i++){
-                c.drawLine(i*38,-95,i*38,270,paint);
-                c.drawLine(-80,i*25,360,i*25,paint);
-            }
-        }
-        c.restore();
-        path.reset();
-        path.moveTo(130,176);
-        path.cubicTo(175,97,215,171,277,73);
-        path.moveTo(207,-15);
-        path.lineTo(143,177);
-        path.moveTo(44,-12);
-        path.lineTo(12,46);
-        path.lineTo(130,176);
-        paint.setStrokeWidth(9);
-        paint.setColor(dim?0xff1b2839:0xffc6cdd4);
-        c.drawPath(path,paint);
-        paint.setStrokeWidth(7);
-        paint.setColor(dim?0xff596876:0xffffffff);
-        c.drawPath(path,paint);
-        c.restore();
+        // The shortcut card has no location data. Use a neutral gradient, never a simulated map.
+        bounds.set(0,0,getWidth(),getHeight());
+        paint.setFilterBitmap(true);
+        c.drawBitmap(Layers.BACKDROP,null,bounds,paint);
+        c.drawColor(dim?0x66334a61:0x88507494);
     }
 }
