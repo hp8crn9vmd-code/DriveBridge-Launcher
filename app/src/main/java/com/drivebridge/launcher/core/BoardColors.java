@@ -30,7 +30,7 @@ public final class BoardColors {
 
     /** Narrow diagonal highlight with a soft origin and two intersecting navy folds. */
     public static int voice(float x,float y) {
-        float edge=237.5f-.387f*x;
+        float edge=237.5f-.383f*x;
         float d=y-edge;
         int sky=mix(ramp(x,X,SKY),ramp(x,X,MIDDLE),(y-20)/80);
         int upper=mix(sky,ramp(x,X,HORIZON),(y-100)/46);
@@ -42,7 +42,7 @@ public final class BoardColors {
         ridge=mix(ridge,0x00678e,(x-239)/80);
         int far=mix(0x013676,0x10357c,(x-260)/60);
         int lower=mix(ridge,far,d/61);
-        float cut=Math.min(188+.365f*(x-126),235-.82f*(x-260));
+        float cut=Math.min(188+.365f*(x-126),235-.425f*(x-260));
         lower=mix(lower,navy,(y-cut+1)/2);
         float softness=Math.max(1,Math.min(30,(130-x)*.28f));
         return 0xff000000|mix(lit,lower,.5f+d/softness);
@@ -54,9 +54,9 @@ public final class BoardColors {
         float glow=Math.max(0,1-dx*dx-dy*dy);
         float left=Math.max(0,1-(x-.1f)*1.86f);
         float floor=Math.max(0,Math.min(1,(y-.65f)*3));
-        float level=5+38*left*(1-floor*.25f);
+        float level=5+38*left*(1-floor*.25f)-6*Math.max(0,1-y*5);
         level=Math.max(level,5+55*glow);
-        level=Math.max(level,5+37*(1-y)*Math.min(1,(1-x)*1.85f+.35f));
+        level=Math.max(level,5+34*(1-y)*Math.min(1,(1-x)*1.85f+.53f));
         int gray=Math.round(level);
         return 0xff000000|(gray*0x010101);
     }

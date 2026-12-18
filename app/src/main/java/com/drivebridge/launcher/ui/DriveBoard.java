@@ -39,7 +39,7 @@ final class DriveBoard extends FrameLayout {
         super(c);
         setBackground(DriveArt.backdrop(c));
         rail=column();
-        rail.setBackgroundColor(0xff030509);
+        rail.setBackgroundColor(0xff030407);
         time=Ui.text(c,"",17,true,R.color.text);
         time.setGravity(Gravity.CENTER);
         time.setSingleLine();
@@ -74,7 +74,7 @@ final class DriveBoard extends FrameLayout {
         heading=Ui.text(c,"",22,true,R.color.text);
         heading.setMaxLines(3);
         heading.setTextColor(0xffffffff);
-        heading.setLineSpacing(px(3),1);
+        heading.setLineSpacing(px(5),1);
         words.addView(heading);
         sample=Ui.text(c,"",15,false,R.color.text);
         sample.setTextColor(0xffffffff);
@@ -85,14 +85,14 @@ final class DriveBoard extends FrameLayout {
         sample.setMaxLines(2);
         sample.setPadding(px(16),px(8),px(16),px(8));
         LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
-        chip.topMargin=px(14);
+        chip.topMargin=px(16);
         words.addView(sample,chip);
         voice.addView(words,new LayoutParams(-1,-2));
         voice.setOnClickListener(v->speak.run());
         voice.setFocusable(true);
         refresh=Ui.iconButton(c,R.drawable.ic_board_refresh,R.string.board_refresh);
         LayoutParams action=new LayoutParams(px(48),px(48),Gravity.END|Gravity.BOTTOM);
-        action.setMargins(0,0,px(11),px(11));
+        action.setMargins(0,0,px(12),px(12));
         refresh.setScaleType(ImageView.ScaleType.FIT_CENTER);
         refresh.setPadding(px(9),px(9),px(9),px(9));
         voice.addView(refresh,action);
@@ -107,19 +107,21 @@ final class DriveBoard extends FrameLayout {
         });
         fallback=new FrameLayout(c);
         fallback.addView(new DriveArt(c,false));
-        mapLabel=Ui.text(c,"",14,true,R.color.text);
+        mapLabel=Ui.text(c,"",12,true,R.color.text);
         mapLabel.setMaxLines(1);
         mapLabel.setGravity(Gravity.CENTER);
-        mapLabel.setBackground(Ui.rounded(0xe5192b41,px(18)));
-        mapLabel.setPadding(px(12),px(6),px(12),px(6));
-        LayoutParams caption=new LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.TOP);
-        caption.setMargins(px(10),px(10),px(10),0);
+        mapLabel.setBackground(Ui.rounded(0xe6ffffff,px(18)));
+        mapLabel.setTextColor(0xff445267);
+        mapLabel.setPadding(px(9),px(4),px(9),px(4));
+        LayoutParams caption=new LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.CENTER_VERTICAL);
+        caption.setMargins(px(10),0,px(10),px(36));
         fallback.addView(mapLabel,caption);
         fallback.setOnClickListener(v->navigate.run());
         fallback.setFocusable(true);
         map.addView(fallback);
         LinearLayout shortcuts=new LinearLayout(c);
         shortcuts.setGravity(Gravity.CENTER);
+        shortcuts.setPadding(px(18),0,px(18),0);
         shortcut(shortcuts,R.drawable.ic_map,R.string.drive_map,0xff397ce6,navigate);
         shortcut(shortcuts,R.drawable.ic_board_work,R.string.dock_workspaces,0xff1bb699,workspaces);
         shortcut(shortcuts,R.drawable.ic_favorite_filter,R.string.home_favorites,0xffffaf26,()->select(1));
@@ -151,7 +153,7 @@ final class DriveBoard extends FrameLayout {
         Ui.asButton(dots,c.getString(R.string.board_more));
         for(int i=0;i<3;i++) {
             marks[i]=new View(c);
-            LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(px(15),px(3));
+            LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(px(14),px(3));
             mark.setMargins(px(3),0,px(3),0);
             dots.addView(marks[i],mark);
         }
@@ -173,7 +175,7 @@ final class DriveBoard extends FrameLayout {
     }
 
     private ImageButton key(int icon,int text,Runnable action) {
-        ImageButton button=new RailButton(getContext(),icon,text);
+        ImageButton button=Ui.iconButton(getContext(),icon,text);
         // Preserve the assistant gradient and the two facets of the navigation arrow.
         button.setImageTintList(null);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -196,7 +198,9 @@ final class DriveBoard extends FrameLayout {
     private void shortcut(LinearLayout row,int icon,int label,int color,Runnable action) {
         ImageButton button=Ui.iconButton(getContext(),icon,label);
         button.setImageTintList(ColorStateList.valueOf(color));
-        button.setBackground(Ui.pressable(getContext(),0xfffafbfc,px(26)));
+        button.setBackground(new android.graphics.drawable.InsetDrawable(
+                Ui.pressable(getContext(),0xfffafbfc,px(21)),px(4)));
+        button.setPadding(px(12),px(12),px(12),px(12));
         button.setElevation(px(3));
         button.setOnClickListener(v->action.run());
         Space space=new Space(getContext());
@@ -274,7 +278,7 @@ final class DriveBoard extends FrameLayout {
         Ui.visible(cards,page==0);
         Ui.visible(favorites,page==1);
         Ui.visible(options,page==2);
-        for(int i=0;i<3;i++)marks[i].setBackgroundColor(i==page?0xffffffff:0xff51545d);
+        for(int i=0;i<3;i++)marks[i].setBackgroundColor(i==page?0xffffffff:0xff28292c);
         dots.setContentDescription(getContext().getString(R.string.board_pages,index+1));
     }
 
@@ -306,7 +310,7 @@ final class DriveBoard extends FrameLayout {
         int x=Math.max(0,(px(g.rail())-size)/2);
         int y=Math.max(0,((px(h)-px(31))/5-size)/2);
         int offset=px(2);
-        time.setPadding(offset*2,px(5),0,0);
+        time.setPadding(offset*2,px(10),0,0);
         for(int i=1;i<=5;i++)
             rail.getChildAt(i).setPadding(px(g.rail())-size-x+offset,y,Math.max(0,x-offset),y);
         LayoutParams bp=new LayoutParams(-1,-1);
@@ -314,8 +318,9 @@ final class DriveBoard extends FrameLayout {
         bp.rightMargin=px(g.right());
         body.setLayoutParams(bp);
         status.setLayoutParams(new LinearLayout.LayoutParams(-1,px(g.top())));
-        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(px(72),px(g.bottom()));
+        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(px(63),px(g.bottom()));
         dp.gravity=Gravity.END;
+        dp.rightMargin=-px(6);
         dots.setLayoutParams(dp);
         cards.setOrientation(g.portrait()?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
         voice.setLayoutParams(g.portrait()?new LinearLayout.LayoutParams(-1,0,.40f)

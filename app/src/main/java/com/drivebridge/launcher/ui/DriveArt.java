@@ -43,31 +43,43 @@ final class DriveArt extends View {
             if(dim)c.drawColor(0x66000319);
             return;
         }
-        c.drawColor(dim?0xff243446:0xffe6ebef);
+        // Decorative city blocks only. Keep live directions and location exclusive to the provider.
         c.save();
-        c.rotate(21,w*.5f,h*.5f);
+        c.scale(w/267f,h/165f);
+        c.drawColor(dim?0xff243446:0xfff2f4f7);
+        c.save();
+        c.rotate(22,130,78);
+        paint.setStyle(Paint.Style.FILL);
+        for(int i=-2;i<10;i++)for(int j=-4;j<9;j++) {
+            float x=i*38f, y=j*25f;
+            paint.setColor((i==6 && j==1 || i==1 && j==6)
+                    ?(dim?0xff255953:0xffade9d4):(dim?0xff354556:0xffe6eaf0));
+            c.drawRoundRect(x+4,y+4,x+34,y+21,2,2,paint);
+        }
         paint.setStyle(Paint.Style.STROKE);
-        for(int layer=0;layer<2;layer++){
-            paint.setColor(layer==0?(dim?0xff1c2630:0xffccd3da):(dim?0xff405368:0xfffefefe));
-            paint.setStrokeWidth((layer==0?2:0)+Ui.dp(getContext(),4));
-            for(int i=-4;i<10;i++) {
-                c.drawLine(w*i/6,-h,w*i/6,h*2,paint);
-                c.drawLine(-w,h*i/5,w*2,h*i/5,paint);
+        for(int layer=0;layer<2;layer++) {
+            paint.setColor(layer==0?(dim?0xff18212c:0xffcfd6de):(dim?0xff506173:0xffffffff));
+            paint.setStrokeWidth(layer==0?6:4);
+            for(int i=-4;i<12;i++){
+                c.drawLine(i*38,-95,i*38,270,paint);
+                c.drawLine(-80,i*25,360,i*25,paint);
             }
         }
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(dim?0xff29594d:0xffb8e7d0);
-        c.drawRoundRect(w*.51f,h*.215f,w*.658f,h*.388f,6,6,paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Ui.dp(getContext(),13));
-        paint.setColor(dim?0xff245477:0xffa9dafa);
+        c.restore();
         path.reset();
-        path.moveTo(-w*.25f,h);
-        path.cubicTo(w*.45f,h*.52f,w*.66f,h*.9f,w*1.18f,-h*.55f);
+        path.moveTo(130,176);
+        path.cubicTo(175,97,215,171,277,73);
+        path.moveTo(207,-15);
+        path.lineTo(143,177);
+        path.moveTo(44,-12);
+        path.lineTo(12,46);
+        path.lineTo(130,176);
+        paint.setStrokeWidth(9);
+        paint.setColor(dim?0xff1b2839:0xffc6cdd4);
         c.drawPath(path,paint);
-        paint.setStrokeWidth(Ui.dp(getContext(),8));
-        paint.setColor(dim?0xff806f45:0xffffda97);
-        c.drawLine(0,-h*.4f,w*.89f,h*1.1f,paint);
+        paint.setStrokeWidth(7);
+        paint.setColor(dim?0xff596876:0xffffffff);
+        c.drawPath(path,paint);
         c.restore();
     }
 }

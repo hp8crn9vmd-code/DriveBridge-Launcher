@@ -25,19 +25,21 @@ final class BoardPlayer extends LinearLayout {
         base.setCornerRadius(Ui.dp(c,17));
         setBackground(base);
         int pad=Ui.dp(c,12);
-        setPadding(pad,0,pad,0);
+        setPadding(pad,0,Ui.dp(c,11),0);
         LinearLayout info=new LinearLayout(c);
         info.setOrientation(VERTICAL);
-        track=Ui.text(c,"",15,true,R.color.text);
+        track=Ui.text(c,"",14,true,R.color.text);
         track.setSingleLine();
         track.setPadding(Ui.dp(c,3),0,0,0);
+        info.setPadding(0,Ui.dp(c,5),0,0);
         info.addView(track);
         LinearLayout row=new LinearLayout(c);
         play=Ui.iconButton(c,R.drawable.ic_play,R.string.music_play_pause);
         next=Ui.iconButton(c,R.drawable.ic_next,R.string.music_next);
+        row.setPadding(0,Ui.dp(c,4),0,0);
         row.addView(play,new LayoutParams(Ui.dp(c,48),Ui.dp(c,48)));
         LayoutParams np=new LayoutParams(Ui.dp(c,48),Ui.dp(c,48));
-        np.leftMargin=Ui.dp(c,17);
+        np.leftMargin=Ui.dp(c,16);
         row.addView(next,np);
         info.addView(row);
         addView(info,new LayoutParams(0,-2,1));
@@ -50,7 +52,7 @@ final class BoardPlayer extends LinearLayout {
         setOnClickListener(v->choose.run());
         for(ImageButton key:new ImageButton[]{play,next}) {
             key.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int p=Ui.dp(c,7);
+            int p=Ui.dp(c,6);
             key.setPadding(p,p,p,p);
         }
         play.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_PLAY_PAUSE);else choose.run();});
@@ -68,15 +70,16 @@ final class BoardPlayer extends LinearLayout {
                 playing?R.string.media_pause_action:R.string.media_play_action));
         play.setTooltipText(play.getContentDescription());
         next.setEnabled(ready);
-        next.setAlpha(ready?1f:.38f);
+        play.setAlpha(ready?1f:.48f);
+        next.setAlpha(ready?1f:.5f);
         if(ready && value.getArtwork()!=null) {
             cover.setImageTintList(null);
             cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.setImageBitmap(value.getArtwork());
         } else {
-            cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            cover.setImageResource(R.drawable.ic_music);
-            cover.setImageTintList(android.content.res.ColorStateList.valueOf(0xff91b4e1));
+            cover.setImageTintList(null);
+            cover.setScaleType(ImageView.ScaleType.FIT_XY);
+            cover.setImageResource(R.drawable.ic_board_cover);
         }
     }
 }
