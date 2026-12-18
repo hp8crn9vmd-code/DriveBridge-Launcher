@@ -40,6 +40,7 @@ public final class HomePage extends ScrollView {
 
     public boolean dashboardVisible() { return driveMode; }
     public void onChromeChanged(Runnable callback) { chromeChanged=callback; }
+    public void voicePage(int page) { board.select(page); scrollTo(0,0); }
     public void resetBoard() { board.select(0); scrollTo(0,0); }
     public void allowSplit(boolean supported) { board.allowSplit(supported); }
     private final ImageView navigationIcon;
@@ -56,7 +57,7 @@ public final class HomePage extends ScrollView {
     private FavoriteGridPlan renderedGrid;
     private WidgetLayout.RenderPlan renderedWidgets;
 
-    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice, Runnable onPhone, Runnable browse, Runnable player, Runnable changePlayer, Runnable openSettings, Runnable workspaces, Runnable split) {
+    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice, Runnable externalVoice, Runnable onPhone, Runnable browse, Runnable player, Runnable changePlayer, Runnable openSettings, Runnable workspaces, Runnable split) {
         super(context);
         this.icons = icons;
         this.open = open;
@@ -71,7 +72,7 @@ public final class HomePage extends ScrollView {
         addView(content, new LayoutParams(-1, -2));
 
         switchMode=Ui.pill(context,"");
-        board=new DriveBoard(context,onVoice,onNavigation,onPhone,browse,player,changePlayer,
+        board=new DriveBoard(context,onVoice,externalVoice,onNavigation,onPhone,browse,player,changePlayer,
                 mediaCommand,()->switchMode.performClick(),openSettings,workspaces,split);
         content.addView(board,new LinearLayout.LayoutParams(-1,-2));
         switchMode.setOnClickListener(v->{
@@ -148,7 +149,7 @@ public final class HomePage extends ScrollView {
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
         weather=Ui.text(context,context.getString(R.string.widget_weather_unavailable),16,false,R.color.text_muted);weatherCard.addView(weather);
         music = new MusicWidget(context, mediaCommand);
-        voiceCard=new AppShortcutWidget(context,icons,R.string.widget_voice,R.string.widget_voice_unset,onVoice);
+        voiceCard=new AppShortcutWidget(context,icons,R.string.widget_voice,R.string.widget_voice_unset,externalVoice);
         phoneCard=new AppShortcutWidget(context,icons,R.string.widget_phone,R.string.widget_phone_unset,onPhone);
         connectionCard=card(context);
         connectionCard.addView(Ui.text(context,context.getString(R.string.widget_connection),14,true,R.color.accent));

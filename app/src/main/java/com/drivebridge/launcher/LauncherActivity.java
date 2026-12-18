@@ -211,6 +211,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        microphoneResult=null;
+        if(voicePanel!=null)voicePanel.close();
         invalidateNotifications();
         invalidateMedia();
         invalidateSingleLaunch();
@@ -267,12 +269,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        resumeVoicePermission();
         applyMotion(true);
         readNotifications();
         maybeAutoLaunch();
     }
 
     @Override protected void onPause() {
+        if(voicePanel!=null)voicePanel.close();
         backFallback.invalidate();
         choiceEpoch++;
         cancelCatalogGesture();
@@ -325,6 +329,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onDestroy() {
+        if(voicePanel!=null)voicePanel.destroy();
         prefs.raw().unregisterOnSharedPreferenceChangeListener(this);
         unregisterReceiver(catalogChanges);
         catalogLabels.clear();
@@ -374,7 +379,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp,
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, () -> openConfiguredShortcut(prefs.voiceApp()), this::openPhoneApp,
                 this::apps, () -> musicShortcut(false), () -> musicShortcut(true),
                 this::settings, this::chooseWorkspace, this::configureSplit);
         home.onChromeChanged(this::updateHomeChrome);
@@ -950,6 +955,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void showPage(Page next) {
+        if(next!=Page.HOME && voicePanel!=null)voicePanel.close();
         backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
         if(next==Page.SETTINGS)ensureSettings();
@@ -1119,7 +1125,84 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 });
     }
 
-    private void openVoiceApp() { openConfiguredShortcut(prefs.voiceApp()); }
+    private com.drivebridge.launcher.voice.VoicePanel voicePanel;
+    private Boolean microphoneResult;
+
+    private boolean voiceVisible() {
+        return started && resumed && page==Page.HOME && !target && !splitPending
+                && !resetInterruptedSplit && !isFinishing() && !isDestroyed();
+    }
+
+    private void openVoiceApp() {
+        if(!voiceVisible())return;
+        if(voicePanel==null)voicePanel=new com.drivebridge.launcher.voice.VoicePanel(this,this::voiceAction);
+        voicePanel.show(true);
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results) {
+        super.onRequestPermissionsResult(code,names,results);
+        if(code==com.drivebridge.launcher.voice.VoicePanel.MIC) {
+            microphoneResult=results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            main.post(this::resumeVoicePermission);
+        }
+    }
+
+    private void resumeVoicePermission() {
+        if(!resumed || microphoneResult==null)return;
+        boolean allowed=microphoneResult;
+        microphoneResult=null;
+        if(voiceVisible() && voicePanel!=null)voicePanel.show(allowed);
+    }
+
+    private void voiceAction(com.drivebridge.launcher.core.VoiceCommand command) {
+        if(!voiceVisible())return;
+        switch(command.action()) {
+            case APPS -> apps();
+            case HOME -> home.resetBoard();
+            case FAVORITES -> home.voicePage(1);
+            case OPTIONS -> home.voicePage(2);
+            case SETTINGS -> settings();
+            case MAP -> map();
+            case PHONE -> openPhoneApp();
+            case MUSIC -> musicShortcut(false);
+            case SPLIT -> configureSplit();
+            case NOTIFICATIONS -> notifications();
+            case NEXT, TOGGLE_PLAYBACK, PLAY, PAUSE -> {
+                if(!mediaWanted()){toast("Media control unavailable");return;}
+                int run=session;
+                long revision=mediaRevision;
+                long ticket=++choiceEpoch;
+                host.nowPlaying(track->{
+                    if(!voiceVisible() || session!=run || mediaRevision!=revision
+                            || ticket!=choiceEpoch || !mediaWanted())return;
+                    if(track==null){toast("No active media session");return;}
+                    if((command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.PLAY && track.isPlaying())
+                            || (command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.PAUSE && !track.isPlaying()))return;
+                    sendMediaCommand(command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.NEXT
+                            ?ProfileContract.MEDIA_NEXT:ProfileContract.MEDIA_PLAY_PAUSE);
+                });
+            }
+            case OPEN, SEARCH -> {
+                List<AppEntry> entries=new java.util.ArrayList<>(catalog.entries());
+                List<String> names=new java.util.ArrayList<>();
+                for(AppEntry entry:entries)names.add(entry.label);
+                List<AppEntry> matches=new java.util.ArrayList<>();
+                for(int index:command.matches(names))matches.add(entries.get(index));
+                if(matches.isEmpty()){toast("No matching apps");return;}
+                if(matches.size()==1 && command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.OPEN
+                        && command.exact(matches.get(0).label)){
+                    open(matches.get(0));
+                    return;
+                }
+                int run=session;
+                long ticket=++choiceEpoch;
+                com.drivebridge.launcher.ui.PairPicker.show(this,"Matching apps",matches,null,app->{
+                    if(voiceVisible() && run==session && ticket==choiceEpoch && catalog.find(app.key)!=null)open(app);
+                });
+            }
+            case UNKNOWN -> toast("Command unclear");
+        }
+    }
     private void openPhoneApp() { openConfiguredShortcut(prefs.phoneApp()); }
 
     private void openConfiguredShortcut(ComponentName selected) {

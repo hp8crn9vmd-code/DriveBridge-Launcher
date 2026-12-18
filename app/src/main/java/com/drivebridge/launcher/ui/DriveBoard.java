@@ -33,7 +33,7 @@ final class DriveBoard extends FrameLayout {
     private int lastH,lastW;
     private int px(int dp) { return Ui.dp(getContext(),dp); }
 
-    DriveBoard(Context c,Runnable speak,Runnable navigate,Runnable call,Runnable apps,
+    DriveBoard(Context c,Runnable speak,Runnable externalVoice,Runnable navigate,Runnable call,Runnable apps,
                Runnable openPlayer,Runnable changePlayer,IntConsumer command,
                Runnable switchWidgets,Runnable openSettings,Runnable workspaces,Runnable split) {
         super(c);
@@ -47,7 +47,7 @@ final class DriveBoard extends FrameLayout {
         time.setFontFeatureSettings("tnum");
         time.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         rail.addView(time,new LinearLayout.LayoutParams(-1,px(31)));
-        key(R.drawable.ic_rail_assistant,R.string.drive_voice,speak);
+        key(R.drawable.ic_rail_assistant,R.string.drive_voice,speak).setOnLongClickListener(v->{externalVoice.run();return true;});
         key(R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
         ImageButton music=key(R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
         music.setOnLongClickListener(v->{changePlayer.run();return true;});
@@ -89,6 +89,7 @@ final class DriveBoard extends FrameLayout {
         words.addView(sample,chip);
         voice.addView(words,new LayoutParams(-1,-2));
         voice.setOnClickListener(v->speak.run());
+        voice.setOnLongClickListener(v->{externalVoice.run();return true;});
         voice.setFocusable(true);
         refresh=Ui.iconButton(c,R.drawable.ic_board_refresh,R.string.board_refresh);
         LayoutParams action=new LayoutParams(px(48),px(48),Gravity.END|Gravity.BOTTOM);
@@ -260,7 +261,7 @@ final class DriveBoard extends FrameLayout {
     }
 
     void bindVoice(AppEntry app) {
-        voice.setTooltipText(app==null?getContext().getString(R.string.drive_choose_voice):app.label);
+        voice.setTooltipText("Voice commands • Hold for external assistant");
     }
 
     void bindMap(AppEntry app) {
