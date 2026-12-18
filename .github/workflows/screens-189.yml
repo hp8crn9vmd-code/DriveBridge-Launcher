@@ -1,4 +1,4 @@
-name: Launcher 189 screenshots
+name: Dashboard screenshots
 on:
   push:
     branches: [qa/launcher-189-screens]
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: DriveBridge-Launcher-debug
-          run-id: 50294038739
+          run-id: 50297164632
           github-token: ${{ github.token }}
           path: apk
       - name: Run the unmodified debug APK on Android 15
@@ -78,13 +78,23 @@ jobs:
               capture pinned
               adb shell input tap 32 685
               capture favorites
+              adb shell input swipe 550 490 550 100 300
+              sleep 1
+              tap Widgets
+              capture classic
+              tap Dashboard
+              capture back
+              tap Music
+              capture music
+              adb shell input keyevent 4
             fi
           done
           adb shell am start -W -n "$pkg/.PhoneSettingsActivity"
           capture settings
+          adb logcat -d -b crash | tail -50
           adb emu kill || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: launcher-189-screens
+          name: dashboard-screens
           path: shots/*.png
