@@ -1,4 +1,4 @@
-name: Voice panel checks
+name: Voice route handoff
 on:
   push:
     branches: [qa/launcher-189-screens]
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: DriveBridge-Launcher-debug
-          run-id: 50315981823
+          run-id: 50317748379
           github-token: ${{ github.token }}
           path: apk
       - name: Run the unmodified debug APK on Android 15
@@ -66,22 +66,81 @@ jobs:
           adb shell am start -W -n "$pkg/.LauncherActivity"
           sleep 5
           tap "Got it"
-          adb shell input tap 42 60
+          adb shell pm list packages | grep -E 'com.google.android.apps.maps|com.drivebridge.launcher' || true
+          # A disposable instrumentation test enters Unicode text through the visible field.
+          # No changes to the installed launcher or Maps packages.
+          mkdir -p test/classes test/dex
+          cat > test/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.launchertest">
+              <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+              <application android:label="Test input" />
+              <instrumentation android:name=".Enter" android:targetPackage="org.example.launchertest" />
+          </manifest>
+          EOF
+          cat > test/Enter.java <<'EOF'
+          package org.example.launchertest;
+          import android.app.Instrumentation;
+          import android.os.Bundle;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          public class Enter extends Instrumentation {
+              private String value;
+              public void onCreate(Bundle args){value=args.getString("value");start();}
+              public void onStart(){
+                  try {
+                      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+                      if(root==null || !"com.drivebridge.launcher".contentEquals(root.getPackageName()))
+                          throw new IllegalStateException("Launcher not active");
+                      AccessibilityNodeInfo field=root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                      if(field==null || !field.isEditable())throw new IllegalStateException("No editable field");
+                      Bundle arg=new Bundle();
+                      arg.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value.replace('_',' '));
+                      if(!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,arg))throw new IllegalStateException("Text rejected");
+                      finish(-1,new Bundle());
+                  } catch(Exception failure){Bundle out=new Bundle();out.putString("status",failure.toString());finish(0,out);}
+              }
+          }
+          EOF
+          sdk=$(ls -dv "$ANDROID_HOME"/platforms/android-[0-9]* | tail -1)
+          bt=$(ls -dv "$ANDROID_HOME"/build-tools/[0-9]* | tail -1)
+          javac --release 11 -cp "$sdk/android.jar" -d test/classes test/Enter.java
+          "$bt/d8" --min-api 33 --lib "$sdk/android.jar" --output test/dex test/classes/org/example/launchertest/Enter.class
+          "$bt/aapt2" link -I "$sdk/android.jar" --manifest test/AndroidManifest.xml -o test/input.apk
+          (cd test/dex && zip ../input.apk classes.dex)
+          keytool -genkeypair -keystore test/tmp.jks -storepass android -keypass android -alias test -keyalg RSA -validity 1 -dname 'CN=Disposable Test'
+          "$bt/apksigner" sign --ks test/tmp.jks --ks-pass pass:android test/input.apk
+          adb install test/input.apk
+          command_panel() {
+            adb shell input tap 42 60
+            sleep 1
+          }
+          enter_command() {
+            adb shell am instrument -w -e value "$1" org.example.launchertest/.Enter
+            sleep 1
+            tap "Run"
+          }
+          observe_maps() {
+            adb shell dumpsys activity activities | grep -Ei 'google.navigation:|dat=geo:|mResumedActivity|topResumedActivity' | head -12 || true
+            adb logcat -d -s ActivityTaskManager:I | grep -Ei 'google.navigation:|dat=geo:' | tail -4 || true
+          }
+          command_panel
           capture panel
-          tap "Check Nano"
-          sleep 9
-          capture capability
-          tap "Open apps, maps, favorites or an app by name"
-          adb shell input text favorites
-          adb shell input keyevent 66
-          sleep 1
-          capture favorites
-          adb shell input tap 42 60
-          sleep 2
-          adb shell input text apps
-          adb shell input keyevent 66
-          sleep 1
-          capture drawer
+          enter_command "ابدأ_رحلة_إلى_شارع_المدينة_المنورة_عمان"
+          capture confirm
+          tap "Cancel"
+          capture cancel
+          command_panel
+          enter_command "ابحث_في_الخرائط_عن_محطة_شحن"
+          capture search
+          observe_maps
+          adb shell am force-stop com.google.android.apps.maps
+          adb shell am start -W -n "$pkg/.LauncherActivity"
+          sleep 4
+          command_panel
+          enter_command "ابدأ_رحلة_إلى_شارع_المدينة_المنورة_عمان"
+          capture pending
+          tap "Start"
+          capture route
+          observe_maps
           adb logcat -d -b crash | tail -50
           adb emu kill || true
       - uses: actions/upload-artifact@v4
