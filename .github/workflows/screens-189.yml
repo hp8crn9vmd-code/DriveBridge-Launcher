@@ -65,7 +65,7 @@ jobs:
           sleep 2
           adb shell am start -W -n "$pkg/.LauncherActivity"
           sleep 5
-          tap "Got it"
+          sleep 1
           adb shell pm list packages | grep -E 'com.google.android.apps.maps|com.drivebridge.launcher' || true
           # A disposable instrumentation test enters Unicode text through the visible field.
           # No changes to the installed launcher or Maps packages.
@@ -87,10 +87,15 @@ jobs:
               public void onCreate(Bundle args){value=args.getString("value");start();}
               public void onStart(){
                   try {
-                      AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-                      if(root==null || !"com.drivebridge.launcher".contentEquals(root.getPackageName()))
-                          throw new IllegalStateException("Launcher not active");
-                      AccessibilityNodeInfo field=root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                      AccessibilityNodeInfo field=null;
+                      for(int tries=0;tries<30;tries++){
+                          AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+                          if(root!=null && "com.drivebridge.launcher".contentEquals(root.getPackageName())){
+                              field=root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                              if(field!=null && field.isEditable())break;
+                          }
+                          android.os.SystemClock.sleep(250);
+                      }
                       if(field==null || !field.isEditable())throw new IllegalStateException("No editable field");
                       Bundle arg=new Bundle();
                       arg.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value.replace('_',' '));
@@ -111,10 +116,11 @@ jobs:
           adb install test/input.apk
           command_panel() {
             adb shell input tap 42 60
-            sleep 1
+            sleep 3
           }
           enter_command() {
-            adb shell am instrument -w -e value "$1" org.example.launchertest/.Enter
+            adb shell am instrument -w -e value "$1" org.example.launchertest/.Enter | tee /tmp/entered
+            grep -q "INSTRUMENTATION_CODE: -1" /tmp/entered
             sleep 1
             tap "Run"
           }
@@ -124,14 +130,12 @@ jobs:
           }
           command_panel
           capture panel
-          enter_command "ابدأ_رحلة_إلى_شارع_المدينة_المنورة_عمان"
-          capture confirm
-          tap "Cancel"
-          capture cancel
-          command_panel
           enter_command "ابحث_في_الخرائط_عن_محطة_شحن"
           capture search
           observe_maps
+          adb shell dumpsys activity activities | grep -q 'dat=geo:0,0?q='
+          tap "SKIP"
+          capture searchAfterIntro
           adb shell am force-stop com.google.android.apps.maps
           adb shell am start -W -n "$pkg/.LauncherActivity"
           sleep 4
@@ -141,6 +145,7 @@ jobs:
           tap "Start"
           capture route
           observe_maps
+          adb shell dumpsys activity activities | grep -q "dat=google.navigation:q="
           adb logcat -d -b crash | tail -50
           adb emu kill || true
       - uses: actions/upload-artifact@v4
