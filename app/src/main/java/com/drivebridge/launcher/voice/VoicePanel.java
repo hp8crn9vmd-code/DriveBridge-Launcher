@@ -1,7 +1,5 @@
 package com.drivebridge.launcher.voice;
 
-import com.google.mlkit.genai.common.DownloadCallback;
-import com.google.mlkit.genai.common.FeatureStatus;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -14,7 +12,6 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import com.drivebridge.launcher.core.VoiceCommand;
 import java.util.List;
-import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 /** One visible push-to-talk session. Closing it invalidates every pending callback. */
@@ -22,8 +19,7 @@ public final class VoicePanel {
     public static final int MIC=4712;
     private final Activity owner;
     private final Consumer<VoiceCommand> execute;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private Future<?> work;
+    private final VoiceWorker worker=new VoiceWorker();
     private AlertDialog dialog;
     private SpeechRecognizer recognizer;
     private TextView state;
@@ -51,13 +47,12 @@ public final class VoicePanel {
         if(dialog!=null)dialog.dismiss();
         dialog=null;
     }
-    public void destroy() { close(); worker.shutdownNow(); }
+    public void destroy() { close(); worker.close(); }
 
     private void invalidate() {
         turn.cancel();
         feedback.cancel();
-        if(work!=null)work.cancel(true);
-        work=null;
+        worker.cancel();
         if(recognizer!=null){
             SpeechRecognizer old=recognizer;
             recognizer=null;
@@ -89,68 +84,6 @@ public final class VoicePanel {
         lp.setMargins(margin,margin,margin,margin);
         row.addView(b,lp);
         return b;
-    }
-
-    /** One system-managed request across dialog recreation. Never block speech or retain an Activity. */
-    private static final class NanoSetup {
-        private static final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
-        private static java.lang.ref.WeakReference<TextView> target;
-        private static boolean busy;
-        private static String status="Checking";
-
-        static void attach(TextView label) {
-            target=new java.lang.ref.WeakReference<>(label);
-            if(busy){ display(status); return; }
-            if(android.os.Build.VERSION.SDK_INT<34){ display("Unavailable • Direct commands active"); return; }
-            busy=true;
-            display("Checking");
-            new Thread(NanoSetup::prepare,"NanoSetup").start();
-        }
-
-        private static void display(String message) {
-            status=message;
-            TextView label=target.get();
-            if(label!=null)label.setText("Gemini Nano · "+message);
-        }
-
-        private static void prepare() {
-            String outcome="Setup paused • Reopen to retry";
-            try {
-                var model=com.google.mlkit.genai.prompt.Generation.INSTANCE.getClient();
-                try {
-                    var client=com.google.mlkit.genai.prompt.java.GenerativeModelFutures.from(model);
-                    int state=client.checkStatus().get(15,TimeUnit.SECONDS);
-                    if(state==FeatureStatus.DOWNLOADABLE) {
-                        main.post(()->display("Requesting download"));
-                        var request=client.download(new DownloadCallback(){
-                            private long last=-1;
-                            @Override public void onDownloadStarted(long bytes){
-                                main.post(()->display("Downloading"));
-                            }
-                            @Override public void onDownloadProgress(long bytes){
-                                long mb=bytes/1048576;
-                                if(mb<=last)return;
-                                last=mb;
-                                main.post(()->display("Downloading · "+mb+" MB"));
-                            }
-                        });
-                        try { request.get(60,TimeUnit.MINUTES); }
-                        finally { if(!request.isDone())request.cancel(false); }
-                        state=client.checkStatus().get(15,TimeUnit.SECONDS);
-                    }
-                    if(state==FeatureStatus.AVAILABLE)outcome="Ready";
-                    else if(state==FeatureStatus.DOWNLOADING)outcome="Downloading via AICore";
-                    else if(state==FeatureStatus.UNAVAILABLE)outcome="Unavailable • Direct commands active";
-                } finally { model.close(); }
-            } catch(InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch(Exception | LinkageError unavailable) {
-                // Keep the local parser usable even when AICore is missing.
-            } finally {
-                String result=outcome;
-                main.post(()->{ busy=false; display(result); });
-            }
-        }
     }
 
     public void show(boolean start) {
@@ -328,7 +261,7 @@ public final class VoicePanel {
         run.setText("Run");
 
         state.setText("Understanding command…");
-        work=worker.submit(()->{
+        worker.submit(()->{
             LocalNano.Result result=LocalNano.run(text);
             owner.runOnUiThread(()->{
                 if(!live(token))return;
