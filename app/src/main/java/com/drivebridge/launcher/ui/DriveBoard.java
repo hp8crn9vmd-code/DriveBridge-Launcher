@@ -37,11 +37,9 @@ final class DriveBoard extends FrameLayout {
                Runnable openPlayer,Runnable changePlayer,IntConsumer command,
                Runnable switchWidgets,Runnable openSettings,Runnable workspaces,Runnable split) {
         super(c);
-        setBackground(new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff26272b,0xff101015,0xff050609}));
+        setBackground(DriveArt.backdrop(c));
         rail=column();
-        rail.setBackgroundColor(0xff050609);
+        rail.setBackgroundColor(0xff030509);
         time=Ui.text(c,"",17,true,R.color.text);
         time.setGravity(Gravity.CENTER);
         time.setSingleLine();
@@ -80,9 +78,12 @@ final class DriveBoard extends FrameLayout {
         words.addView(heading);
         sample=Ui.text(c,"",15,false,R.color.text);
         sample.setTextColor(0xffffffff);
-        sample.setBackground(Ui.rounded(0x2600c7e8,px(28)));
+        var bubble=Ui.rounded(0x20ffffff,px(20));
+        float r=px(20);
+        bubble.setCornerRadii(new float[]{r,r,r,r,r,r,0,0});
+        sample.setBackground(bubble);
         sample.setMaxLines(2);
-        sample.setPadding(px(13),px(9),px(13),px(9));
+        sample.setPadding(px(16),px(8),px(16),px(8));
         LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
         chip.topMargin=px(14);
         words.addView(sample,chip);
@@ -91,7 +92,9 @@ final class DriveBoard extends FrameLayout {
         voice.setFocusable(true);
         refresh=Ui.iconButton(c,R.drawable.ic_board_refresh,R.string.board_refresh);
         LayoutParams action=new LayoutParams(px(48),px(48),Gravity.END|Gravity.BOTTOM);
-        action.setMargins(0,0,px(9),px(9));
+        action.setMargins(0,0,px(11),px(11));
+        refresh.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        refresh.setPadding(px(9),px(9),px(9),px(9));
         voice.addView(refresh,action);
         refresh.setOnClickListener(v->{suggestion=(suggestion+1)%3;prompt();});
         prompt();
@@ -164,7 +167,7 @@ final class DriveBoard extends FrameLayout {
 
     private FrameLayout panel(Context c) {
         FrameLayout panel=new FrameLayout(c);
-        panel.setBackground(Ui.rounded(0xff182638,px(19)));
+        panel.setBackground(Ui.rounded(0xff182638,px(17)));
         panel.setClipToOutline(true);
         return panel;
     }
@@ -305,7 +308,7 @@ final class DriveBoard extends FrameLayout {
         int offset=px(2);
         time.setPadding(offset*2,px(5),0,0);
         for(int i=1;i<=5;i++)
-            rail.getChildAt(i).setPadding(x+offset,y,Math.max(0,x-offset),y);
+            rail.getChildAt(i).setPadding(px(g.rail())-size-x+offset,y,Math.max(0,x-offset),y);
         LayoutParams bp=new LayoutParams(-1,-1);
         bp.leftMargin=px(g.rail()+g.left());
         bp.rightMargin=px(g.right());

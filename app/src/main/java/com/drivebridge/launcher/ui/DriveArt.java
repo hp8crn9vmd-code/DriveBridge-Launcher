@@ -10,50 +10,36 @@ final class DriveArt extends View {
     private final boolean dim=Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path=new Path();
-    private Shader sky, light, shade;
+    /** Fixed-size procedural gradients shared across rotations, with no frame callback. */
+    private static final class Layers {
+        static final Bitmap VOICE=make(true,324,261);
+        static final Bitmap BACKDROP=make(false,128,72);
+        static Bitmap make(boolean voice,int w,int h) {
+            int[] pixels=new int[w*h];
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+                pixels[y*w+x]=voice ? com.drivebridge.launcher.core.BoardColors.voice(x,y)
+                        :com.drivebridge.launcher.core.BoardColors.background(x/(float)w,y/(float)h);
+            return Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
+        }
+    }
+    static android.graphics.drawable.Drawable backdrop(Context context) {
+        var bg=new android.graphics.drawable.BitmapDrawable(context.getResources(),Layers.BACKDROP);
+        bg.setFilterBitmap(true);
+        bg.setGravity(android.view.Gravity.FILL);
+        return bg;
+    }
+    private final Rect bounds=new Rect();
     DriveArt(Context c,boolean voice) {
         super(c);
         this.voice=voice;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
-    @Override protected void onSizeChanged(int w,int h,int ow,int oh) {
-        if(w<=0 || h<=0)return;
-        sky=new LinearGradient(0,h*.30f,w,0,new int[]{0xff004782,0xff007eb3,0xff00acbc},null,Shader.TileMode.CLAMP);
-        shade=new LinearGradient(0,0,0,h,new int[]{0x00003267,0x00004987,0xff092558,0xff061a44},new float[]{0,.35f,.78f,1},Shader.TileMode.CLAMP);
-        light=new LinearGradient(w*.37f,h*.74f,w*.31f,h*.55f,0xff1af1eb,0x0000bdd2,Shader.TileMode.CLAMP);
-    }
-    private void polygon(Canvas c,int color,float... xy) {
-        path.reset();
-        path.moveTo(xy[0],xy[1]);
-        for(int i=2;i<xy.length;i+=2)path.lineTo(xy[i],xy[i+1]);
-        path.close();
-        paint.setColor(color);
-        c.drawPath(path,paint);
-    }
     @Override protected void onDraw(Canvas c) {
         float w=getWidth(),h=getHeight();
         if(voice){
-            paint.setColor(0xffffffff);
-            paint.setShader(sky);
-            c.drawPaint(paint);
-            paint.setShader(shade);
-            c.drawPaint(paint);
-            c.save();
-            path.reset();
-            path.moveTo(w*.37f,h*.74f);
-            path.cubicTo(w*.38f,h*.62f,w*.44f,h*.48f,w*.62f,h*.25f);
-            path.lineTo(w,h*.2f);
-            path.lineTo(w,h*.43f);
-            path.close();
-            c.clipPath(path);
-            paint.setShader(light);
-            c.drawPaint(paint);
-            paint.setShader(null);
-            c.restore();
-            polygon(c,0xff063570,0,h*.98f,w*.37f,h*.74f,w,h*.43f,w,h,0,h);
-            polygon(c,0xff102155,0,h*.58f,w,h*1.04f,0,h);
-            polygon(c,0xe9091744,0,h*.98f,w*.4f,h*.76f,w*.84f,h,0,h);
-            polygon(c,0x60035d88,w*.4f,h*.76f,w,h*.43f,w,h*.80f,w*.83f,h*.95f);
+            bounds.set(0,0,getWidth(),getHeight());
+            paint.setFilterBitmap(true);
+            c.drawBitmap(Layers.VOICE,null,bounds,paint);
             if(dim)c.drawColor(0x66000319);
             return;
         }
