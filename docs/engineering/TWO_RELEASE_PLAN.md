@@ -9,17 +9,19 @@ This is the Launcher delivery schedule for the [joint engineering program](https
 | Field | Current position |
 | --- | --- |
 | Updated | 2026-12-18 |
-| Target | 0.5.0 · S01 · baseline audit · **NEXT** |
-| Last engineering work | DB-P11 · automatic AICore download request on opening the voice panel |
-| Source to inspect | [Draft PR #46](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/pull/46) · `feature/workspace-pair-picker` · [87b1de7](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/87b1de73b9af40e7cfe643855a1c977d67091bc8). Check the live head before editing. Do not assume main contains this code. |
+| Target | 0.5.0 · S02 · lifecycle and resource ownership · **ACTIVE** |
+| Last engineering work | Voice turn cancellation, bounded inference, workspace restore isolation · [audit results](#baseline-audit-and-defect-register) |
+| Source to inspect | [development/launcher-050](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/tree/development/launcher-050) · [cb983a4](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/cb983a422777f1fb7ff752f2d3fa42fceeb2a911). Continue here, not on main or the older PR. Keep this tracker on main. |
 | Last verified build | [Build 204](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50361977344) passed unit tests and debug assembly. This is a CI run number, not a released version. |
 | Earlier UI evidence | [Android 15 emulator, Build 203](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50360384643) covered typed Arabic, cancellation and Maps handoff. Active guidance and spoken commands were not demonstrated. |
 | Open checks | Physical Nano download and inference, microphone and readback, screen off vs locked, paired Host, USB recovery, OEM camera priority, real display area and comparison with DriveDeck 413. |
 | Planned APK builds used | 0 of 2 under this plan. Existing Build 204 predates the plan. Neither target has shipped. |
 
-- [ ] **Next action — S01.1** Compare the current PR head with the baseline above. Record Launcher and matching Host SHAs, SDK compatibility, Android version, display size, available APK checksum and latest CI outcome in the handoff log. Reuse Build 204 for baseline checks. Do not trigger a full build for this inventory.
+**Next action — S02.3** On the development branch, test activity stop/restart and late Host launch results against new session IDs. Review duplicate cancellation and resource ownership across weather, media and app launch callbacks. Finish the S01.2 audit and record missing hardware measurements separately. Keep the first APK for S01–S11 integration.
+
+- [x] **S01.1** Compare the current PR head with the baseline above. Record Launcher and matching Host SHAs, SDK compatibility, Android version, display size, available APK checksum and latest CI outcome in the handoff log. Reuse Build 204 for baseline checks. Do not trigger a full build for this inventory.
 - [ ] **S01.2** Audit lifecycle, permissions, dependencies, licenses, resource ownership, duplicate code and unsupported controls. Record defect, severity, reproduction, owner and regression test for each finding.
-- [ ] **S01.3** Verify three known gaps first. Check dashboard suggestions against executable actions, distinguish map artwork from live provider data, and reconcile the old voice guide with the new download request. A request is not proof of a completed download.
+- [x] **S01.3** Verify three known gaps first. Check dashboard suggestions against executable actions, distinguish map artwork from live provider data, and reconcile the old voice guide with the new download request. A request is not proof of a completed download.
 - [ ] **S01.4** Establish cold/warm timing and recovery baselines or record why unavailable. Identify a tested rollback artifact. Link results and move the cursor to S02 when audit criteria are met.
 
 ## 0.5.0
@@ -28,8 +30,8 @@ This is the Launcher delivery schedule for the [joint engineering program](https
 
 | ID | Status | Joint phase | Work and evidence required |
 | --- | --- | --- | --- |
-| S01 | NEXT | P01, P02, P11 | Complete the baseline checklist above, attach the defect register and preserve rollback instructions. |
-| S02 | PLANNED | P03, P04, P12 | Extract session, voice and workspace responsibilities incrementally. Test cancellation, stale callbacks, restart and bounded resource use. |
+| S01 | VERIFY | P01, P02, P11 | Complete the baseline checklist above, attach the defect register and preserve rollback instructions. |
+| S02 | ACTIVE | P03, P04, P12 | Extract session, voice and workspace responsibilities incrementally. Test cancellation, stale callbacks, restart and bounded resource use. |
 | S03 | PLANNED | P11 | Pin CarLife reference images and video. Compare card geometry, typography, backgrounds, day/night contrast and status indicators using overlays at 710×319. Mask dynamic content and report deviations. |
 | S04 | PLANNED | P07, P11 | Reproduce the five-icon rail, bottom to top: apps, phone, music, navigation, voice. Check folds, press feedback, active state, swipe tracking, reduced motion and touch targets against video. Preserve the configurable regular dock. |
 | S05 | PLANNED | P05, P07 | Test landscape, portrait, partial and ultrawide surfaces, DPI changes, insets and touch alignment. Measure the actual Honda viewport separately from video dimensions. |
@@ -71,6 +73,24 @@ This is the Launcher delivery schedule for the [joint engineering program](https
 - Repeat 30 cold and 30 warm starts, 100 each of launches, switches, splits, resizes and USB reconnects, 200 Arabic and 100 English commands, 50 navigation tasks, 30 interruptions, 50 screen-off/lock trials, 30 reverse/return cycles and an 8-hour soak. Run physical tests safely while stationary or with a dedicated tester.
 - Use the [comparison protocol](../PARITY.md). Match phone, OS, receiver, cable, apps, DPI and resolution. Report different hosts separately. Publish sample counts, success rate, taps, mean, median, p95, worst case, failures and unavailable data. Claim superiority only for measured outcomes.
 
+## Baseline audit and defect register
+
+**2026-12-18 · S01 and S02 · source and local checks only.** [Baseline PR #46](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/pull/46) at [87b1de7](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/87b1de73b9af40e7cfe643855a1c977d67091bc8) was still open. Compared the seven Profile SDK main files (manifest, AIDL, contract, session, bounds, catalog, now-playing) against [Host 165a214](https://github.com/hp8crn9vmd-code/DriveBridge/commit/165a2140edde19e3798fe51e23896f39483c2fca). All seven returned identical source text. This does not verify paired launch or receiver audio.
+
+- Downloaded existing [Build 204](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50361977344) artifact 17257010007, checked ZIP integrity and APK SHA-256 `18c51dfaf6bffb4cabdf51a8c9d22e3d609194c18070e73d4c679429acdec8b0`. Preserve the 87b1de7 source baseline. For comparison only, [Build 203](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50359346095) had typed UI evidence on Android 15 at 710×319. Neither is a verified vehicle rollback. Revert the development commits in reverse order on a review branch for source rollback. Do not replace a signed installation with a debug APK.
+- Target fixture: Samsung SM-S948B, previously reported API 37, Honda e:NS1 2023. No paired device available here. Current OS, actual viewport, lock behavior, microphone, timing and recovery measurements remain unverified. First paired run should capture 30 cold and 30 warm starts and the USB recovery matrix.
+- Reviewed activity pause, stop and destroy paths, voice worker cleanup, workspace callback ownership, manifest permissions and direct build dependencies. The manifest requests network access/state, approximate location, package installation and microphone. Check denial and revocation on device. No new permissions or dependencies. Existing Agent alpha2, Prompt 1.0.0, Gradle verification metadata and GPL SDK attribution retained. Full duplicate-code, transitive license and runtime memory reviews remain open.
+- Local verification at [cb983a4](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/cb983a422777f1fb7ff752f2d3fa42fceeb2a911) used JDK 21, Java 17 source/target and a small local runner implementing the assertion subset used by the tests. **19/19** methods passed across VoiceCommandTest (8), DashboardExamplesTest (1), VoiceTurnTest (3), VoiceWorkerTest (2), BoardGeometryTest (3), RestoreTimerTest (2). Repeated the two worker tests ten times. Parsed 16 Java sources including Android integration files. No Android type check, Gradle test run, APK assembly or hardware verification for these edits. Re-run these classes with the normal Gradle unit tests at integration.
+
+| ID / priority | Reproduction or risk | Owner and change | Remaining verification |
+| --- | --- | --- | --- |
+| A01 / High | Tap through suggestions without Nano. Old nearby text parsed as UNKNOWN; travel-time and playlist actions were unsupported. | P11 · [14d0552](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/14d0552652016a2c38ad9b3e35775a6903c8541e) replaced all three with direct commands. | Real resource test failed on baseline and passed after edit. Verify Maps and active media on device. |
+| A02 / High | Remove the map widget. Drawn streets could look like real navigation. | P10/P11 · same commit replaced synthetic roads with a neutral shortcut card. | Capture narrow and portrait cards, restore a real provider, verify touch bounds. Live maps remain S07. |
+| A03 / Medium | Compare the old voice guide with the panel on a downloadable device. | P11 · corrected AICore request, retry and readiness documentation. | Test missing, downloading, offline and ready model paths. |
+| A04 / High | Cancel or edit a route during readback, then deliver an old confirmation. | P11 · isolated one-use voice turns. | Local cancellation, replacement and duplicate confirmation passed. Check TTS and microphone on hardware. |
+| A05 / Medium | Stall inference and submit repeated commands. A single-thread executor previously allowed an unbounded queue. | P04/P11 · [90643a2](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/90643a20c244b7e31f5c5ae283a3ac20a6f1f36c) separated model setup and bounded queued work to the latest request. | 1,000 obsolete submissions suppressed in the local fixture. Verify lifecycle and memory under rotation. |
+| A06 / High | Cancel a restore and start another within the same Host session. Shared polling risked stale rescheduling. | P09/P12 · [cb983a4](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/cb983a422777f1fb7ff752f2d3fa42fceeb2a911) bound each callback to its own attempt. | Local expiry, session mismatch and replacement passed. Test stop/restart and real split recovery. |
+
 ## Handoff log
 
 **At the end of every work session** update the top cursor, the affected row and this log together. Link evidence in [Launcher #2](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/2) and the applicable phase issue. Follow the joint evidence rules for material implementation changes. Keep a single NEXT or ACTIVE task. If blocked, record the dependency and next independent action. Check the live PR and tracker before continuing.
@@ -80,4 +100,5 @@ Use PLANNED, NEXT, ACTIVE, BLOCKED, VERIFY or ACCEPTED. Existing code may satisf
 | Date | Item | Revision and evidence | Remaining work | Resume at |
 | --- | --- | --- | --- | --- |
 | 2026-12-18 | Planning | [Build 204](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50361977344) on 87b1de7 · prior evidence only | Baseline inventory and device tests open | S01.1 |
+| 2026-12-18 | S01.1–4, S02.1–2 | [Audit and defect register](#baseline-audit-and-defect-register) · [development head](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/cb983a422777f1fb7ff752f2d3fa42fceeb2a911) · 19 local checks passed | Android build deferred, physical tests and full dependency audit pending | S02.3 · stop/restart and late Host callbacks |
 | YYYY-MM-DD | Sxx.y | Launcher SHA, Host SHA, test links and result | Blocker or missing evidence | Exact next action |
