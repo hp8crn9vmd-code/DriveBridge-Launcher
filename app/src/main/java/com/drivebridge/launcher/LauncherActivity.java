@@ -29,6 +29,7 @@ import com.drivebridge.launcher.core.CatalogIndex;
 import com.drivebridge.launcher.core.SavedPairs;
 import com.drivebridge.launcher.core.SavedWorkspaces;
 import com.drivebridge.launcher.core.WorkspaceRestore;
+import com.drivebridge.launcher.core.SessionRead;
 import com.drivebridge.launcher.core.RestoreTimer;
 import com.drivebridge.launcher.core.LaunchRequestGate;
 import com.drivebridge.launcher.core.ClockText;
@@ -78,7 +79,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final Handler main = new Handler(Looper.getMainLooper());
     private final com.drivebridge.launcher.core.LatestCatalogWork catalogWork = new com.drivebridge.launcher.core.LatestCatalogWork();
     private final com.drivebridge.launcher.core.CatalogLabelCache catalogLabels = new com.drivebridge.launcher.core.CatalogLabelCache(256,120000L);
-    private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService networkWorker = Executors.newSingleThreadExecutor();
     private final Handler weatherMain = new Handler(Looper.getMainLooper());
     private final com.drivebridge.launcher.core.WeatherWork weatherWork = new com.drivebridge.launcher.core.WeatherWork();
     private boolean weatherDemand;
@@ -121,7 +122,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
-    private long mediaRevision, mediaPollSequence;
+    private long mediaRevision;
+    private final SessionRead mediaReads = new SessionRead();
+    private final SessionRead updateReads = new SessionRead();
     private final com.drivebridge.launcher.core.PollGate notificationGate = new com.drivebridge.launcher.core.PollGate();
     private com.drivebridge.launcher.core.HostObservation hostObservation = com.drivebridge.launcher.core.HostObservation.INACTIVE;
     private int viewportWidth, viewportHeight;
@@ -212,10 +215,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onNewIntent(Intent intent) {
         microphoneResult=null;
         if(voicePanel!=null)voicePanel.close();
-        invalidateNotifications();
-        invalidateMedia();
-        invalidateSingleLaunch();
-        cancelCatalogGesture();
+        endSessionRequests();
+        stopWeatherDemand();
         drawer.cancelCatalogResize();
         super.onNewIntent(intent);
         setIntent(intent);
@@ -241,7 +242,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         ready = false;
         refreshSplitControl();
         autoLaunch.arm(connection, prefs.autoMap(), prefs.navigationApp() != null);
-        if (started) startSession();
+        if (started) {
+            startSession();
+            syncWeather();
+        }
     }
 
     @Override protected void onStart() {
@@ -287,17 +291,22 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         super.onPause();
     }
 
-    @Override protected void onStop() {
-        stopPhoneNetwork();
-        stopNativeWidgets();
+    private void endSessionRequests() {
+        updateReads.invalidate();
         cancelWorkspaceRestore();
         invalidateNotifications();
         invalidateMedia();
         invalidateSingleLaunch();
         cancelCatalogGesture();
-        started = false;
         catalogWork.discardPending();
-        syncWeather();
+    }
+
+    @Override protected void onStop() {
+        stopPhoneNetwork();
+        stopNativeWidgets();
+        endSessionRequests();
+        started = false;
+        stopWeatherDemand();
         icons.foreground(false);
         setHostObservation(com.drivebridge.launcher.core.HostObservation.INACTIVE);
         workspaceTicket++;
@@ -336,7 +345,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         host.close();
         icons.shutdown();
         catalogWork.close();
-        weatherWorker.shutdownNow();
+        networkWorker.shutdownNow();
         weatherMain.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -988,11 +997,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void maybeCheckForUpdate() {
         long now = System.currentTimeMillis();
         if (!com.drivebridge.launcher.core.UpdateSchedule.due(prefs.autoUpdateCheck(), prefs.lastUpdateCheck(), now)) return;
+        var ticket = updateReads.begin(session);
         prefs.setLastUpdateCheck(now);
-        weatherWorker.execute(() -> {
+        networkWorker.execute(() -> {
             var result = com.drivebridge.launcher.settings.ReleaseCheck.fetch(BuildConfig.VERSION_NAME);
             main.post(() -> {
-                if (isDestroyed() || !com.drivebridge.launcher.core.UpdateSchedule.announce(result, prefs.announcedUpdate())) return;
+                if (!updateReads.complete(ticket, session, started && resumed && !isFinishing() && !isDestroyed())
+                        || !prefs.autoUpdateCheck()
+                        || !com.drivebridge.launcher.core.UpdateSchedule.announce(result, prefs.announcedUpdate())) return;
                 prefs.setAnnouncedUpdate(result.version());
                 status.setText(getString(R.string.update_notice, result.version()));
                 Ui.visible(status, true);
@@ -2108,6 +2120,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void invalidateMedia() {
         mediaRevision++;
+        mediaReads.invalidate();
         main.removeCallbacks(mediaPoll);
         if (home != null) home.clearMusic(false);
         if (side != null) side.showAccess(false);
@@ -2119,6 +2132,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         final long revision = mediaRevision;
         host.media(command, ok -> {
             if (run != session || revision != mediaRevision || !mediaWanted()) return;
+            mediaReads.invalidate();
             main.removeCallbacks(mediaPoll);
             main.postDelayed(mediaPoll, 300);
         });
@@ -2126,17 +2140,16 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void readMedia() {
         main.removeCallbacks(mediaPoll);
-        final long revision = mediaRevision;
-        final long poll = ++mediaPollSequence;
         if (!mediaWanted()) {
+            mediaReads.invalidate();
             home.clearMusic(false);
             side.showAccess(false);
             return;
         }
         side.showAccess(true);
-        final int run = session;
+        var ticket = mediaReads.begin(session);
         host.nowPlaying(track -> {
-            if (run != session || revision != mediaRevision || poll != mediaPollSequence || !mediaWanted()) return;
+            if (!mediaReads.complete(ticket, session, mediaWanted())) return;
             side.showTrack(track);
             home.setMusic(track);
             main.postDelayed(mediaPoll, MEDIA_POLL_MS);
@@ -2176,14 +2189,20 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     || (renderedWorkspace != null && renderedWorkspace.music()));
     }
 
-    private void syncWeather() {
-        boolean wanted = weatherWanted();
-        if (weatherDemand == wanted) return;
-        weatherDemand = wanted;
-        weatherWork.invalidate();
+    private void stopWeatherDemand() {
         weatherMain.removeCallbacks(weatherRefresh);
-        if (wanted) refreshWeather();
-        else { side.setWeather(null); home.setWeather(null); }
+        if (!weatherDemand) return;
+        weatherDemand = false;
+        weatherWork.invalidate();
+        side.setWeather(null);
+        home.setWeather(null);
+    }
+
+    private void syncWeather() {
+        if (!weatherWanted()) { stopWeatherDemand(); return; }
+        if (weatherDemand) return;
+        weatherDemand = true;
+        refreshWeather();
     }
 
     private void refreshWeather() {
@@ -2191,9 +2210,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (!weatherWanted()) { syncWeather(); return; }
         var ticket = weatherWork.begin();
         if (ticket == null) return;
-        weatherWorker.execute(() -> {
+        networkWorker.execute(() -> {
             String fetched;
-            try { fetched = Weather.fetch(getApplicationContext()); }
+            try { fetched = ticket.canceled() ? null : Weather.fetch(getApplicationContext()); }
             catch (RuntimeException unavailable) { fetched = null; }
             final String line = fetched;
             weatherMain.post(() -> {
