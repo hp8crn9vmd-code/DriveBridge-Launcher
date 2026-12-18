@@ -1,0 +1,84 @@
+name: Launcher 189 screenshots
+on:
+  push:
+    branches: [qa/launcher-189-screens]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DriveBridge-Launcher-debug
+          run-id: 50294038739
+          github-token: ${{ github.token }}
+          path: apk
+      - name: Run the unmodified debug APK on Android 15
+        shell: bash
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          mkdir shots
+          sudo chmod 666 /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' >/dev/null
+          echo no | avdmanager create avd -n demo -k 'system-images;android-35;google_apis;x86_64' --force
+          emulator -avd demo -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 3072 > /tmp/boot.log 2>&1 &
+          timeout 180 adb wait-for-device || { tail /tmp/boot.log; exit 1; }
+          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done
+          adb shell input keyevent 82
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          adb shell wm density 180
+          adb install apk/*.apk
+          pkg=com.drivebridge.launcher
+          capture() {
+            sleep 3
+            adb exec-out screencap -p > "shots/$1.png"
+          }
+          tap() {
+            adb shell uiautomator dump /sdcard/view.xml >/dev/null
+            adb exec-out cat /sdcard/view.xml > /tmp/view.xml
+            python3 - "$@" <<'PY'
+          import sys,re,subprocess,xml.etree.ElementTree as ET
+          nodes=list(ET.parse('/tmp/view.xml').iter('node'))
+          for n in nodes:
+              if n.get('content-desc')==sys.argv[1] or n.get('text')==sys.argv[1]:
+                  x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+                  a=str((x+r)//2);b=str((y+b)//2)
+                  subprocess.run(['adb','shell','input']+(['tap',a,b] if len(sys.argv)==2 else ['swipe',a,b,a,b,'900']))
+                  break
+          else:
+              print('Not found:', sys.argv[1],[(n.get('text'),n.get('content-desc')) for n in nodes][:40])
+          PY
+            sleep 1
+          }
+          for size in 1280x720 900x1400; do
+            adb shell am force-stop "$pkg"
+            adb shell wm size "$size"
+            sleep 2
+            adb shell am start -W -n "$pkg/.LauncherActivity"
+            sleep 4
+            capture "$size-home"
+            tap Apps
+            capture "$size-apps"
+            if [ "$size" = 1280x720 ]; then
+              tap Calculator hold
+              tap Calendar hold
+              tap Camera hold
+              tap Settings hold
+              capture pinned
+              tap Home
+              capture favorites
+            fi
+          done
+          adb shell am start -W -n "$pkg/.PhoneSettingsActivity"
+          capture settings
+          adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-189-screens
+          path: shots/*.png
