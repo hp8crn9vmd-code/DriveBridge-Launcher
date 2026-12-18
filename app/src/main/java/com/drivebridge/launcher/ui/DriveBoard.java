@@ -48,16 +48,14 @@ final class DriveBoard extends FrameLayout {
         time.setHorizontallyScrolling(false);
         time.setFontFeatureSettings("tnum");
         time.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        rail.addView(time,new LinearLayout.LayoutParams(-1,px(34)));
-        ImageButton mic=key(R.drawable.ic_drive_mic,R.string.drive_voice,speak);
-        mic.setBackground(new android.graphics.drawable.InsetDrawable(
-                Ui.rounded(0xff1679eb,px(12)),px(4)));
-        key(R.drawable.ic_board_arrow,R.string.drive_map,navigate);
-        ImageButton music=key(R.drawable.ic_board_note,R.string.widget_music,openPlayer);
+        rail.addView(time,new LinearLayout.LayoutParams(-1,px(31)));
+        key(R.drawable.ic_rail_assistant,R.string.drive_voice,speak);
+        key(R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
+        ImageButton music=key(R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
         music.setOnLongClickListener(v->{changePlayer.run();return true;});
         music.setTooltipText(c.getString(R.string.drive_change_music));
-        key(R.drawable.ic_drive_phone,R.string.drive_phone,call);
-        ImageButton grid=key(R.drawable.ic_board_tiles,R.string.dock_apps,apps);
+        key(R.drawable.ic_rail_phone,R.string.drive_phone,call);
+        ImageButton grid=key(R.drawable.ic_rail_apps,R.string.dock_apps,apps);
         grid.setOnLongClickListener(v->{select(2);return true;});
         addView(rail);
         body=column();
@@ -173,7 +171,10 @@ final class DriveBoard extends FrameLayout {
 
     private ImageButton key(int icon,int text,Runnable action) {
         ImageButton button=Ui.iconButton(getContext(),icon,text);
+        // Preserve the assistant gradient and the two facets of the navigation arrow.
+        button.setImageTintList(null);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT) button.setImageAlpha(205);
         button.setBackground(Ui.dockControl(getContext()));
         button.setOnClickListener(v->action.run());
         rail.addView(button,new LinearLayout.LayoutParams(-1,0,1));
@@ -297,18 +298,14 @@ final class DriveBoard extends FrameLayout {
         lastH=h; lastW=w;
         geometry=g;
         rail.setLayoutParams(new LayoutParams(px(g.rail()),-1));
-        int inset=Math.max(0,(px(g.rail())-px(34))/2);
-        int slot=px(h-34)/5;
-        int vertical=Math.max(0,(slot-px(24))/2);
-        for(int i=1;i<=5;i++){
-            View key=rail.getChildAt(i);
-            int size=px(i==1?17:i==3?31:27);
-            int x=Math.max(0,(px(g.rail())-size)/2);
-            int y=Math.max(0,(slot-size)/2);
-            key.setPadding(x,y,x,y);
-        }
-        rail.getChildAt(1).setBackground(new android.graphics.drawable.InsetDrawable(
-                Ui.rounded(0xff147dd9,px(12)),inset,vertical,inset,vertical));
+        // All five assets share a 32-unit optical box. Keep hit cells full width.
+        int size=px(Math.max(32,Math.min(42,Math.round(g.rail()*32f/77))));
+        int x=Math.max(0,(px(g.rail())-size)/2);
+        int y=Math.max(0,((px(h)-px(31))/5-size)/2);
+        int offset=px(2);
+        time.setPadding(offset*2,px(5),0,0);
+        for(int i=1;i<=5;i++)
+            rail.getChildAt(i).setPadding(x+offset,y,Math.max(0,x-offset),y);
         LayoutParams bp=new LayoutParams(-1,-1);
         bp.leftMargin=px(g.rail()+g.left());
         bp.rightMargin=px(g.right());
