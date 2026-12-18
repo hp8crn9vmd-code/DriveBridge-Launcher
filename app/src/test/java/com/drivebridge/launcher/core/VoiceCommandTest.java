@@ -51,4 +51,22 @@ public class VoiceCommandTest {
         assertEquals(SEARCH,VoiceCommand.parse("ابحث عن الخرائط").action());
         assertEquals(UNKNOWN,VoiceCommand.parse("search in Maps for a\nb").action());
     }
+    @Test public void agentCannotSubstituteArgumentsOrChainCommands() {
+        String text="I need directions to Queen St";
+        assertEquals("Queen St",VoiceCommand.reviewed(text,"NAVIGATE|Queen St").payload());
+        for(String answer:List.of("NAVIGATE|King St","NAVIGATE|","OPEN|Maps","PLACES|Queen St|NEXT","HOME\nNEXT","IN_APP","TOGGLE_PLAYBACK"))
+            assertEquals(UNKNOWN,VoiceCommand.reviewed(text,answer).action());
+        assertEquals("محطة شحن",VoiceCommand.reviewed("بدي محطة شحن","PLACES|محطة شحن").payload());
+        assertEquals(OPEN,VoiceCommand.reviewed("Run Calendar","OPEN|Calendar").action());
+    }
+    @Test public void requireUnambiguousConfirmation() {
+        for(String yes:List.of("ابدأ","نعم","Confirm","yes."))assertTrue(VoiceCommand.confirmed(yes));
+        for(String no:List.of("لا تبدأ","Cancel","not yes","yes cancel",""))assertFalse(VoiceCommand.confirmed(no));
+    }
+    @Test public void regionalCommands() {
+        assertEquals("أقرب محطة شحن",VoiceCommand.parse("وين أقرب محطة شحن").payload());
+        assertEquals(IN_APP,VoiceCommand.parse("Find nearest hospital").action());
+        assertEquals(PAUSE,VoiceCommand.parse("وقف الأغاني").action());
+        assertEquals(FAVORITES,VoiceCommand.parse("اعرض المفضلة").action());
+    }
 }

@@ -30,6 +30,14 @@ public final class VoicePanel {
     private int generation;
     private VoiceCommand proposal;
     private String language;
+    private final VoiceReadback feedback=new VoiceReadback();
+
+    private android.graphics.drawable.GradientDrawable shape(int color,int radius){
+        var bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(radius*owner.getResources().getDisplayMetrics().density);
+        return bg;
+    }
 
     public VoicePanel(Activity owner,Consumer<VoiceCommand> execute) {
         this.owner=owner;
@@ -46,6 +54,7 @@ public final class VoicePanel {
 
     private void invalidate() {
         generation++;
+        feedback.cancel();
         if(work!=null)work.cancel(true);
         work=null;
         if(recognizer!=null){
@@ -64,9 +73,21 @@ public final class VoicePanel {
     private Button button(LinearLayout row,String text,Runnable task) {
         Button b=new Button(row.getContext());
         b.setText(text);
+        b.setTextColor(0xffffffff);
+        b.setTextSize(15);
+        b.setMinHeight(0);
+        b.setMinimumHeight(Math.round(48*owner.getResources().getDisplayMetrics().density));
+        var bg=new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed},shape(0xff157ea9,14));
+        bg.addState(new int[]{android.R.attr.state_focused},shape(0xff24547a,14));
+        bg.addState(new int[]{},shape("Run".equals(text)?0xff006b9a:0xff233551,14));
+        b.setBackground(bg);
         b.setAllCaps(false);
         b.setOnClickListener(v->task.run());
-        row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        var lp=new LinearLayout.LayoutParams(0,-2,1);
+        int margin=Math.round(3*owner.getResources().getDisplayMetrics().density);
+        lp.setMargins(margin,margin,margin,margin);
+        row.addView(b,lp);
         return b;
     }
 
@@ -80,10 +101,15 @@ public final class VoicePanel {
         body.setPadding(pad,pad,pad,pad);
         state=new TextView(context);
         state.setTextSize(16);
+        state.setTextColor(0xff9ae4ff);
+        state.setPadding(pad/2,0,pad/2,pad/3);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(state);
         input=new EditText(context);
         input.setHint("Navigate to a street or open an app");
+        input.setTextColor(0xffffffff);
+        input.setHintTextColor(0xffb4c8df);
+        input.setTextSize(18);
         input.setSingleLine();
         input.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -113,7 +139,7 @@ public final class VoicePanel {
         });
         LinearLayout tools=new LinearLayout(context);
         body.addView(tools);
-        button(tools,"Examples",()->state.setText("Navigate to Main Street • Search in Maps for coffee • Open apps"));
+        button(tools,"Examples",()->{invalidate();run.setText("Run");state.setText("Navigate to Main Street • Search in Maps for coffee • Open apps");});
 
 
         button(tools,"Cancel",this::close);
@@ -122,6 +148,7 @@ public final class VoicePanel {
         dialog=builder.setView(scroll).create();
         dialog.setOnDismissListener(d->{if(d==dialog){invalidate();dialog=null;}});
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        dialog.getWindow().setBackgroundDrawable(shape(0xff101e34,20));
         dialog.show();
         input.requestFocus();
         state.setText("Choose a language for on-device speech, or type a command.");
@@ -169,21 +196,13 @@ public final class VoicePanel {
                     List<String> lines=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(lines==null || lines.isEmpty()){onError(7);return;}
                     if(route!=null){
-                        String reply=VoiceCommand.normalize(lines.get(0));
-                        if(java.util.Set.of("start","yes","confirm","ابدا","نعم","تاكيد","انطلق").contains(reply))
+                        if(VoiceCommand.confirmed(lines.get(0)))
                             dispatch(route);
                         else close();
                         return;
                     }
                     input.setText(lines.get(0));
-                    submit();
-                    if(proposal!=null && proposal.action()==VoiceCommand.Action.NAVIGATE){
-                        int pending=generation;
-                        VoiceCommand trip=proposal;
-                        input.postDelayed(()->{
-                            if(live(pending) && proposal==trip)listen(tag,trip);
-                        },650);
-                    }
+                    submit(true);
                 }
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int i,Bundle b){}
@@ -200,7 +219,9 @@ public final class VoicePanel {
         }
     }
 
-    private void submit() {
+    private void submit(){submit(false);}
+
+    private void submit(boolean spoken) {
         if(proposal!=null){dispatch(proposal);return;}
         String text=input.getText().toString().trim();
         if(text.isEmpty() || text.length()>160){state.setText("Enter a short command.");return;}
@@ -211,8 +232,9 @@ public final class VoicePanel {
             state.setText("Start driving directions in Google Maps?");
             input.setSelection(input.length());
             run.setText("Start");
+            if(spoken)readRoute(command);
         } else if(command.action()!=VoiceCommand.Action.UNKNOWN)dispatch(command);
-        else infer(text);
+        else infer(text,spoken);
     }
 
     private void dispatch(VoiceCommand command) {
@@ -220,7 +242,17 @@ public final class VoicePanel {
         execute.accept(command);
     }
 
-    private void infer(String text) {
+    private void readRoute(VoiceCommand command) {
+        int pending=generation;
+        String prompt=language.startsWith("ar")
+                ?"الوجهة "+command.payload()+". قل ابدأ أو إلغاء."
+                :"Navigate to "+command.payload()+"? Say start or cancel.";
+        feedback.say(owner,language,prompt,()->input.postDelayed(()->{
+            if(live(pending) && proposal==command)listen(language,command);
+        },400));
+    }
+
+    private void infer(String text,boolean spoken) {
         invalidate();
         int token=generation;
         run.setText("Run");
@@ -239,8 +271,13 @@ public final class VoicePanel {
                             state.setText("Command unclear. Try Open apps or Open maps.");
                         else {
                             proposal=result.command();
-                            state.setText("Gemini Nano suggests: "+proposal.action().name().replace('_',' '));
-                            run.setText("Confirm");
+                            boolean trip=proposal.action()==VoiceCommand.Action.NAVIGATE;
+                            String action=proposal.action()==VoiceCommand.Action.IN_APP?"SEARCH MAPS":
+                                    proposal.action().name().replace('_',' ');
+                            String arg=proposal.payload();
+                            state.setText("Nano • "+action+(arg.isEmpty()?"":" • "+arg));
+                            run.setText(trip?"Start":"Confirm");
+                            if(spoken && trip)readRoute(proposal);
                         }
                     }
                 }

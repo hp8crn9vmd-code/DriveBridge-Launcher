@@ -39,6 +39,10 @@ public record VoiceCommand(Action action, String query) {
             if(name.isEmpty() || normalize(inside.group(3)).isEmpty())return unknown();
             return new VoiceCommand(Action.IN_APP,name+"\n"+inside.group(3));
         }
+        var nearby=java.util.regex.Pattern.compile(
+                "^(?:where is |find |show me |وين |اين |أين |ابحث عن |دور على )((?:the nearest |nearest |nearby |أقرب |اقرب ).+)$",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(phrase);
+        if(nearby.matches())return new VoiceCommand(Action.IN_APP,"maps\n"+nearby.group(1));
         String s=normalize(raw).replaceFirst("^(please |لو سمحت )","")
                 .replaceFirst("( please| من فضلك)$","");
         if(s.isEmpty() || s.length()>160) return unknown();
@@ -46,15 +50,15 @@ public record VoiceCommand(Action action, String query) {
         Action a=switch(q) {
             case "go home","home","الرئيسية","الشاشة الرئيسية","ارجع للرئيسية" -> Action.HOME;
             case "apps","all apps","show apps","التطبيقات","قائمة التطبيقات","اعرض التطبيقات" -> Action.APPS;
-            case "favorites","favourites","المفضلة" -> Action.FAVORITES;
+            case "اعرض المفضلة","المفضله","favorites","favourites","المفضلة" -> Action.FAVORITES;
             case "options","الخيارات" -> Action.OPTIONS;
             case "settings","الاعدادات" -> Action.SETTINGS;
             case "map","maps","navigation","الخرائط","الملاحة" -> Action.MAP;
             case "phone","dialer","الهاتف","الاتصال" -> Action.PHONE;
             case "music","music player","الموسيقي","مشغل الموسيقي" -> Action.MUSIC;
-            case "next","next song","next track","الاغنية التالية","التالي","المقطع التالي" -> Action.NEXT;
-            case "play","resume music","شغل الموسيقي","استئناف" -> Action.PLAY;
-            case "pause","pause music","اوقف الموسيقي","ايقاف مؤقت" -> Action.PAUSE;
+            case "الاغنيه التاليه","الاغنية اللي بعدها","next","next song","next track","الاغنية التالية","التالي","المقطع التالي" -> Action.NEXT;
+            case "شغل الاغاني","شغل الموسيقا","play","resume music","شغل الموسيقي","استئناف" -> Action.PLAY;
+            case "وقف الموسيقي","وقف الاغاني","pause","pause music","اوقف الموسيقي","ايقاف مؤقت" -> Action.PAUSE;
             case "toggle playback","تشغيل او ايقاف" -> Action.TOGGLE_PLAYBACK;
             case "split screen","configure split","تقسيم الشاشة","قسم الشاشة" -> Action.SPLIT;
             case "notifications","الاشعارات" -> Action.NOTIFICATIONS;
@@ -66,10 +70,33 @@ public record VoiceCommand(Action action, String query) {
         return !s.equals(q) && !q.isBlank()?new VoiceCommand(Action.SEARCH,q):unknown();
     }
 
+    /** A model may extract a literal span, never invent a destination or package. */
+    public static VoiceCommand reviewed(String raw,String result) {
+        if(raw==null || result==null || raw.length()>160 || result.length()>200
+                || raw.chars().anyMatch(Character::isISOControl))return unknown();
+        String answer=result.trim();
+        if(answer.chars().anyMatch(Character::isISOControl))return unknown();
+        if(!answer.contains("|"))return proposal(answer);
+        int bar=answer.indexOf('|');
+        String arg=answer.substring(bar+1).trim();
+        if(bar!=answer.lastIndexOf('|') || normalize(arg).isEmpty() || !raw.contains(arg))return unknown();
+        return switch(answer.substring(0,bar).trim()) {
+            case "NAVIGATE" -> new VoiceCommand(Action.NAVIGATE,arg);
+            case "PLACES" -> new VoiceCommand(Action.IN_APP,"maps\n"+arg);
+            case "OPEN" -> new VoiceCommand(Action.OPEN,normalize(arg));
+            default -> unknown();
+        };
+    }
+
+    public static boolean confirmed(String reply) {
+        return reply!=null && java.util.Set.of("start","yes","confirm","ابدا","نعم","تاكيد","انطلق","اكد","تمام")
+                .contains(normalize(reply));
+    }
+
     public static VoiceCommand proposal(String result) {
         try {
             Action a=Action.valueOf(result.trim().toUpperCase(Locale.ROOT));
-            return a==Action.OPEN || a==Action.SEARCH || a==Action.IN_APP || a==Action.NAVIGATE ? unknown():new VoiceCommand(a,"");
+            return a==Action.TOGGLE_PLAYBACK || a==Action.OPEN || a==Action.SEARCH || a==Action.IN_APP || a==Action.NAVIGATE ? unknown():new VoiceCommand(a,"");
         } catch(IllegalArgumentException ignored) { return unknown(); }
     }
 
