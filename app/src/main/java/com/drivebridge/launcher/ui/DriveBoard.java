@@ -79,8 +79,8 @@ final class DriveBoard extends FrameLayout {
         sample=Ui.text(c,"",15,false,R.color.text);
         sample.setTextColor(0xffffffff);
         var bubble=Ui.rounded(0x20ffffff,px(20));
-        float r=px(20);
-        bubble.setCornerRadii(new float[]{r,r,r,r,r,r,0,0});
+        float chipRadius=px(20);
+        bubble.setCornerRadii(new float[]{chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,0,0});
         sample.setBackground(bubble);
         sample.setMaxLines(2);
         sample.setPadding(px(16),px(8),px(16),px(8));
