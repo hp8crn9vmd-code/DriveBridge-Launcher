@@ -34,6 +34,7 @@ public final class HomePage extends ScrollView {
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
     private TextView presetPill;
+    private final TextView recentPair;
     private LinearLayout nativeWidgets;
     private List<android.appwidget.AppWidgetHostView> nativeViews=List.of();
     private List<Integer> nativeHeights=List.of();
@@ -54,7 +55,7 @@ public final class HomePage extends ScrollView {
         setBackground(Ui.workspaceBackdrop(context));
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(context, 20);
+        int pad = Ui.dp(context, 12);
         content.setPadding(pad, pad, pad, pad);
         addView(content, new LayoutParams(-1, -2));
 
@@ -72,11 +73,24 @@ public final class HomePage extends ScrollView {
         presetParams.leftMargin=Ui.dp(context,8);
         tools.addView(presetPill,presetParams);
         updatePresetPill();
-        content.addView(tools,new LinearLayout.LayoutParams(-2,-2));
+        recentPair = Ui.pill(context, "");
+        recentPair.setMaxLines(2);
+        recentPair.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        recentPair.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_split, 0, 0, 0);
+        recentPair.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Ui.color(context,R.color.accent)));
+        recentPair.setCompoundDrawablePadding(Ui.dp(context,12));
+        Ui.visible(recentPair, false);
         widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(widgets,new LinearLayout.LayoutParams(-1,-2));
         nativeWidgets=new LinearLayout(context);nativeWidgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(nativeWidgets,new LinearLayout.LayoutParams(-1,-2));
+
+        android.widget.HorizontalScrollView footer = new android.widget.HorizontalScrollView(context);
+        footer.setHorizontalScrollBarEnabled(false);
+        footer.addView(tools);
+        LinearLayout.LayoutParams bottom = new LinearLayout.LayoutParams(-1,-2);
+        bottom.topMargin = Ui.dp(context,12);
+        content.addView(footer, bottom);
 
         navigation = new LinearLayout(context);
         navigation.setGravity(Gravity.CENTER_VERTICAL);
@@ -102,8 +116,9 @@ public final class HomePage extends ScrollView {
         navigation.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         clockCard=card(context);
         clock=Ui.text(context,"",30,false,R.color.text);
-        clock.setTypeface(android.graphics.Typeface.create("sans-serif-light",android.graphics.Typeface.NORMAL));
-        clock.setFontFeatureSettings("tnum");clock.setSingleLine();clockCard.addView(clock);
+        Ui.styleClock(clock,34);
+        clockCard.setGravity(Gravity.CENTER_VERTICAL);
+        clockCard.addView(clock,new LinearLayout.LayoutParams(-1,Ui.dp(context,46)));
         date=Ui.text(context,"",14,false,R.color.text_muted);clockCard.addView(date);
         weatherCard=card(context);
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
@@ -127,6 +142,9 @@ public final class HomePage extends ScrollView {
         favoritesTitle.setLetterSpacing(0.08f);
         favoritesTitle.setPadding(Ui.dp(context, 4), Ui.dp(context, 4), 0, Ui.dp(context, 10));
         favoritesCard.addView(favoritesTitle);
+        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1,-2);
+        pairParams.bottomMargin = Ui.dp(context,8);
+        favoritesCard.addView(recentPair,pairParams);
         favoritesEmpty = Ui.text(context, context.getString(R.string.home_favorites_empty), 15, false, R.color.text_muted);
         favoritesEmpty.setPadding(Ui.dp(context, 4), 0, 0, 0);
         favoritesCard.addView(favoritesEmpty);
@@ -134,6 +152,20 @@ public final class HomePage extends ScrollView {
         favoritesCard.addView(grid,new LinearLayout.LayoutParams(-1,-2));
         favoritesCard.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)post(()->rebuildGrid(favoritesCard.getWidth()));});
         renderWidgets();
+    }
+
+    public void setRecentPair(String label, Runnable launch) {
+        Ui.visible(recentPair, launch != null);
+        recentPair.setOnClickListener(launch == null ? null : v -> launch.run());
+        if (launch != null) recentPair.setText(label);
+    }
+
+    public void onEmptyFavorites(Runnable browse) {
+        favoritesEmpty.setBackground(Ui.glassPressable(getContext(), 14));
+        favoritesEmpty.setMinHeight(Ui.dp(getContext(), Ui.MIN_TOUCH_DP));
+        favoritesEmpty.setGravity(Gravity.CENTER);
+        favoritesEmpty.setOnClickListener(v -> browse.run());
+        Ui.asButton(favoritesEmpty, getContext().getString(R.string.dock_apps));
     }
 
     public void setNavigation(AppEntry app) {
@@ -293,7 +325,7 @@ public final class HomePage extends ScrollView {
                 widgets.addView(row,rp);lastRow=cell.row();used=0;
             }
             View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;case VOICE->voiceCard;case CONNECTION->connectionCard;case PHONE->phoneCard;};
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
             row.addView(view,p);used+=cell.span();
         }
         if(row!=null&&used<columns)row.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,columns-used));
@@ -314,7 +346,9 @@ public final class HomePage extends ScrollView {
             AppTile tile = new AppTile(getContext(), icons, app, 44);
             tile.setOnClickListener(v -> open.accept(app));
             GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-            params.width = cell;
+            int gap = Ui.dp(getContext(), 3);
+            params.setMargins(gap, gap, gap, gap);
+            params.width = Math.max(1, cell - 2 * gap);
             params.height = LayoutParams.WRAP_CONTENT;
             grid.addView(tile, params);
         }

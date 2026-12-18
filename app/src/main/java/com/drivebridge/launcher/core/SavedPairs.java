@@ -95,6 +95,13 @@ public final class SavedPairs {
         return out;
     }
 
+    /** The Home shortcut must not revive removed apps or overwrite newer choices. */
+    public Pair latestAvailable(Set<String> installed) {
+        for (Pair pair : pairs)
+            if (installed.contains(pair.first) && installed.contains(pair.second)) return pair;
+        return null;
+    }
+
     private int indexOf(String first, String second) {
         for (int i = 0; i < pairs.size(); i++) if (pairs.get(i).sameApps(first, second)) return i;
         return -1;

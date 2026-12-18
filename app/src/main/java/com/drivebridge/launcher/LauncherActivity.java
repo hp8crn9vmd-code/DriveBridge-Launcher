@@ -375,6 +375,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp);
+        home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         mainArea.addView(home, new FrameLayout.LayoutParams(-1, -1));
@@ -998,6 +999,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         List<AppEntry> list = catalog.resolve(favorites.items());
         dock.setFavorites(list);
         home.setFavorites(list);
+        refreshRecentPair();
         ComponentName nav = prefs.navigationApp();
         home.setNavigation(nav == null ? null : catalog.find(nav.flattenToString()));
         ComponentName voice = prefs.voiceApp();
@@ -1117,7 +1119,38 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void refreshSplitControl() {
         if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed,
                 resetInterruptedSplit || splitPending || (splitRequested && !splitConfirmed));
+        refreshRecentPair();
         traceWorkspaceMode();
+    }
+
+    private SavedPairs.Pair recentCandidate() {
+        if (!ready || page != Page.HOME || target || !host.canSplit() || splitRequested ||
+                splitPending || resetInterruptedSplit) return null;
+        return prefs.savedPairs().latestAvailable(catalog.keys());
+    }
+
+    private void refreshRecentPair() {
+        if (home == null) return;
+        SavedPairs.Pair pair = recentCandidate();
+        if (pair == null) {
+            home.setRecentPair(null, null);
+            return;
+        }
+        home.setRecentPair(getString(R.string.home_open_pair, pairLabel(pair)), () -> {
+            if (workspaceChoice() == null || dockPx <= 0 || !pair.equals(recentCandidate())) {
+                refreshRecentPair();
+                showStatus(R.string.split_unavailable);
+                return;
+            }
+            ComponentName first = ComponentName.unflattenFromString(pair.first);
+            ComponentName next = ComponentName.unflattenFromString(pair.second);
+            if (first == null || next == null) return;
+            cancelWorkspaceRestoreByUser();
+            choiceEpoch++;
+            prefs.setSplitRatio(pair.ratio);
+            saveConfirmedPair = true;
+            requestSplit(first, next);
+        });
     }
 
     @Override public void toggleSplit() {
@@ -1183,6 +1216,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     SavedPairs pairs = prefs.savedPairs();
                     if (pairs.remove(saved.get(index).first, saved.get(index).second)) {
                         prefs.setSavedPairs(pairs);
+                        refreshRecentPair();
                         showStatus(R.string.split_pair_removed);
                     }
                 }).setNegativeButton(R.string.action_cancel, null).show();

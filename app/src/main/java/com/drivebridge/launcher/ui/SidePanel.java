@@ -31,13 +31,13 @@ public final class SidePanel extends LinearLayout {
     public SidePanel(Context context, IntConsumer onCommand) {
         super(context);
         setOrientation(VERTICAL);
-        setBackgroundColor(Ui.color(context, R.color.surface));
+        setBackground(Ui.workspaceBackdrop(context));
         int pad = Ui.dp(context, 16);
         setPadding(pad, pad, pad, pad);
 
         clock = Ui.text(context, "", 44, true, R.color.text);
-        clock.setSingleLine();
-        addView(clock);
+        Ui.styleClock(clock, 34);
+        addView(clock, new LayoutParams(-1, Ui.dp(context, 46)));
         date = Ui.text(context, "", 15, false, R.color.text_muted);
         date.setSingleLine();
         date.setPadding(0, Ui.dp(context, 6), 0, 0);
@@ -93,8 +93,8 @@ public final class SidePanel extends LinearLayout {
         playPause = Ui.iconButton(context, R.drawable.ic_play, R.string.music_play_pause);
         next = Ui.iconButton(context, R.drawable.ic_next, R.string.music_next);
         playPause.setBackground(Ui.pressable(context, Ui.color(context, R.color.accent_dim), Ui.dp(context, 28)));
-        int size = Ui.dp(context, 52);
-        controls.addView(previous, new LayoutParams(size, size, 1));
+        int size = Ui.dp(context, 48);
+        controls.addView(previous, new LayoutParams(0, size, 1));
         controls.addView(playPause, new LayoutParams(size, size, 1));
         controls.addView(next, new LayoutParams(size, size, 1));
         card.addView(controls, new LayoutParams(-1, -2));
@@ -167,5 +167,7 @@ public final class SidePanel extends LinearLayout {
             playing = track.isPlaying();
         }
         playPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        playPause.setContentDescription(getContext().getString(playing ? R.string.media_pause_action : R.string.media_play_action));
+        playPause.setTooltipText(playPause.getContentDescription());
     }
 }

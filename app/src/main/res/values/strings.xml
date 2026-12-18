@@ -30,7 +30,7 @@
 
     <!-- Home -->
     <string name="home_favorites">Favorites</string>
-    <string name="home_favorites_empty">Long-press any app in Apps to add it here.</string>
+    <string name="home_favorites_empty">Open Apps and hold an icon to add a favorite.</string>
     <string name="home_navigation">Navigation</string>
     <string name="home_navigation_unset">Choose a navigation app in Settings.</string>
     <string name="home_open_map">Open %1$s</string>
@@ -236,4 +236,13 @@
     <string name="update_install_confirm_button">Open Android confirmation</string>
     <string name="update_install_failed">Update preparation or installation failed or was cancelled.</string>
     <string name="update_install_success">Android reported successful installation.</string>
+    <string name="home_open_pair">Open %1$s</string>
+    <string name="apps_only_favorites">Show favorites only</string>
+    <string name="apps_everything">Show all apps</string>
+    <string name="app_favorite_state">Favorite</string>
+    <string name="apps_no_favorites">Tap the star to show all apps, then hold an icon to add a favorite.</string>
+    <string name="split_waiting_state">Waiting for confirmation</string>
+    <string name="split_active_state">Two apps</string>
+    <string name="media_play_action">Play</string>
+    <string name="media_pause_action">Pause</string>
 </resources>
