@@ -173,7 +173,7 @@ final class DriveBoard extends FrameLayout {
     }
 
     private ImageButton key(int icon,int text,Runnable action) {
-        ImageButton button=Ui.iconButton(getContext(),icon,text);
+        ImageButton button=new RailButton(getContext(),icon,text);
         // Preserve the assistant gradient and the two facets of the navigation arrow.
         button.setImageTintList(null);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);

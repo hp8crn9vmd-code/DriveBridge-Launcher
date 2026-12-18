@@ -104,7 +104,10 @@ public final class Ui {
         if (root != null) applyMotion(root);
     }
 
+    static boolean motionReduced() { return motionReduced; }
+
     private static void applyMotion(View view) {
+        if (view instanceof RailButton key) key.setReduced(motionReduced);
         if (Boolean.TRUE.equals(view.getTag(R.id.motion_feedback))) installFeedback(view);
         if (view instanceof android.view.ViewGroup group)
             for (int i = 0; i < group.getChildCount(); i++) applyMotion(group.getChildAt(i));
