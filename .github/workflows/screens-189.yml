@@ -35,7 +35,8 @@ jobs:
           adb shell settings put secure show_ime_with_hard_keyboard 0
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 0
-          adb shell wm density 180
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          adb shell wm density 210
           adb install apk/*.apk
           pkg=com.drivebridge.launcher
           capture() {
@@ -65,16 +66,17 @@ jobs:
             sleep 2
             adb shell am start -W -n "$pkg/.LauncherActivity"
             sleep 4
+            tap "Got it"
             capture "$size-home"
             tap Apps
             capture "$size-apps"
             if [ "$size" = 1280x720 ]; then
-              tap Calculator hold
-              tap Calendar hold
-              tap Camera hold
+              tap Contacts hold
+              tap Chrome hold
+              tap Clock hold
               tap Settings hold
               capture pinned
-              tap Home
+              adb shell input tap 32 685
               capture favorites
             fi
           done
