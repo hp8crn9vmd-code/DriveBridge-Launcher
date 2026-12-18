@@ -241,10 +241,17 @@ public final class AppDrawer extends LinearLayout {
         Ui.visible(empty, matches.isEmpty() && !all.isEmpty());
     }
 
-    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        int inner = w - getPaddingLeft() - getPaddingRight();
-        grid.setNumColumns(DashboardGeometry.columns(inner, Ui.dp(getContext(), 114), 8));
+    private int measuredColumns;
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // Establish cell widths before GridView measures and recycles the first row.
+        int inner = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+        int columns = DashboardGeometry.columns(inner, Ui.dp(getContext(), 114), 8);
+        if (columns != measuredColumns) {
+            measuredColumns = columns;
+            grid.setNumColumns(columns);
+        }
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     private final class Adapter extends BaseAdapter {
@@ -259,6 +266,7 @@ public final class AppDrawer extends LinearLayout {
             if (tile.entry != app) tile.bind(app);
             tile.setFavorite(isFavorite.test(app));
             tile.setFocusable(false);
+            if (convertView != null) tile.forceLayout();
             return tile;
         }
     }

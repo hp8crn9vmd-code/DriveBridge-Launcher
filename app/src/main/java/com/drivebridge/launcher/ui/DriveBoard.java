@@ -72,6 +72,7 @@ final class DriveBoard extends LinearLayout {
         glyph.setImageTintList(ColorStateList.valueOf(Ui.color(c,R.color.text)));
         cell.addView(glyph,new LayoutParams(px(25),px(25)));
         TextView label=Ui.text(c,c.getString(text),12,true,R.color.text);
+        label.setGravity(Gravity.CENTER);
         label.setMaxLines(1);
         label.setPadding(0,px(3),0,0);
         cell.addView(label);

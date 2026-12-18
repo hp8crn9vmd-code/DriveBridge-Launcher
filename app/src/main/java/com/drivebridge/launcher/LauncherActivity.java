@@ -356,7 +356,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             main.post(() -> { if (started && run == session) setApps(loaded); });
         });
         refreshSplitControl();
-        showStatus(host.connected() ? R.string.status_connecting : R.string.status_standalone);
+        if (host.connected()) showStatus(R.string.status_connecting);
+        else {
+            showStatus(R.string.status_standalone);
+            status.postDelayed(() -> {
+                if (!host.connected() && getString(R.string.status_standalone).contentEquals(status.getText()))
+                    hideStatus();
+            }, 5000);
+        }
         layoutChanged();
     }
 

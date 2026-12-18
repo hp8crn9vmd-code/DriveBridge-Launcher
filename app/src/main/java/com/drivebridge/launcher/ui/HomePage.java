@@ -340,6 +340,7 @@ public final class HomePage extends ScrollView {
         Ui.visible(board,useBoard);
         Ui.visible(widgets,!useBoard);
         switchMode.setText(useBoard ? R.string.widget_view : R.string.drive_view);
+        if(useBoard != driveMode) post(() -> rebuildGrid(favoritesCard.getWidth()));
         if(useBoard) {
             if(!driveMode) {
                 board.attach(music,favoritesCard);
@@ -377,7 +378,7 @@ public final class HomePage extends ScrollView {
         int inner = width - favoritesCard.getPaddingLeft() - favoritesCard.getPaddingRight();
         List<FavoriteGridPlan.Entry> entries = new ArrayList<>(shown.size());
         for (AppEntry app : shown) entries.add(new FavoriteGridPlan.Entry(app.key, app.label));
-        FavoriteGridPlan next = FavoriteGridPlan.measure(inner, Ui.dp(getContext(), 112), entries);
+        FavoriteGridPlan next = FavoriteGridPlan.measure(inner, Ui.dp(getContext(), driveMode ? 90 : 112), entries);
         if (next.equals(renderedGrid)) return;
         grid.removeAllViews();
         renderedGrid = next;
