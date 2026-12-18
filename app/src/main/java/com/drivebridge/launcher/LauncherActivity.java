@@ -29,6 +29,7 @@ import com.drivebridge.launcher.core.CatalogIndex;
 import com.drivebridge.launcher.core.SavedPairs;
 import com.drivebridge.launcher.core.SavedWorkspaces;
 import com.drivebridge.launcher.core.WorkspaceRestore;
+import com.drivebridge.launcher.core.RestoreTimer;
 import com.drivebridge.launcher.core.LaunchRequestGate;
 import com.drivebridge.launcher.core.ClockText;
 import com.drivebridge.launcher.core.AdaptiveWorkspace;
@@ -140,10 +141,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private boolean widgetHostListening;
     /** DB-P09 Custom Workspace restore in progress, owned by one session; null when idle. */
     private WorkspaceRestore workspaceRestore;
-    private int restoreSession;
-    private long restoreDeadline;
+    private RestoreTimer restoreTick;
     private boolean restoreActing;
-    private final Runnable restoreTick = this::advanceWorkspaceRestore;
 
     private final BroadcastReceiver clockTick = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { updateClock(); }
@@ -671,8 +670,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         cancelWorkspaceRestore();
         if (!started || !ready) { showStatus(R.string.status_connecting); return; }
         workspaceRestore = new WorkspaceRestore(w);
-        restoreSession = session;
-        restoreDeadline = android.os.SystemClock.elapsedRealtime() + 45000L;
+        restoreTick = new RestoreTimer(session, android.os.SystemClock.elapsedRealtime(), this::advanceWorkspaceRestore);
         autoLaunch.cancel();
         restoreEligible = false;
         showStatus(R.string.workspace_restoring);
@@ -681,7 +679,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void cancelWorkspaceRestore() {
-        main.removeCallbacks(restoreTick);
+        if (restoreTick != null) {
+            restoreTick.cancel();
+            main.removeCallbacks(restoreTick);
+            restoreTick = null;
+        }
         workspaceRestore = null;
     }
 
@@ -692,11 +694,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         cancelWorkspaceRestore();
     }
 
-    private void advanceWorkspaceRestore() {
+    private void advanceWorkspaceRestore(RestoreTimer tick) {
         WorkspaceRestore restore = workspaceRestore;
-        if (restore == null) return;
-        if (!started || session != restoreSession) { cancelWorkspaceRestore(); return; }
-        if (android.os.SystemClock.elapsedRealtime() >= restoreDeadline) { finishWorkspaceRestore(false); return; }
+        if (restore == null || tick != restoreTick) return;
+        switch (tick.state(started, session, android.os.SystemClock.elapsedRealtime())) {
+            case STOPPED -> { cancelWorkspaceRestore(); return; }
+            case EXPIRED -> { finishWorkspaceRestore(false); return; }
+            case ACTIVE -> { }
+        }
         SavedWorkspaces.Workspace w = restore.target();
         WorkspaceRestore.Action action = restore.next(new WorkspaceRestore.Observed(
                 !ready || splitPending || resetInterruptedSplit, host.canEdgeWorkspace(), host.canSplit(),
@@ -745,7 +750,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         } finally {
             restoreActing = false;
         }
-        main.postDelayed(restoreTick, 400);
+        if (tick == restoreTick) main.postDelayed(tick, RestoreTimer.POLL_MS);
     }
 
     private void finishWorkspaceRestore(boolean restored) {
