@@ -1,3 +1,13 @@
+# DB-P09 and DB-P11 comparison target
+
+Reference [DriveDeck-HSD 0.7.8 code 413 with HSD 0.8.6](https://github.com/SadykovIV/HSD/releases/tag/v0.8.6). Its English README documents a favorites dock, dual apps, split return, widget selection and slider changes. The older table below is historical. No direct measurement or feature absence is inferred for 413.
+
+Launcher candidate based on d97e624, companion reference DriveBridge 165a2140. The drawer and split picker rank exact names, prefixes, label tokens and package matches in that order. Select a new pair with no navigation default or open app, or use Change first app to override the suggested first pane without changing settings. Choose 40 / 60 or 60 / 40 in addition to existing sizes. Only a confirmed pair may enter saved pairs.
+
+Local evidence: eight AppSearchTest methods passed in a Java 21 source harness. Android CI results belong to the PR. Paired runtime, vehicle tests and competitive measurements remain open.
+
+For comparison use the same compatible host if supported, otherwise report each host separately. Pin phone, OS, receiver, resolution, DPI and app set. Repeat cold and warm runs separately. Count taps and record elapsed time to both visible apps, wrong selections, failures and p50/p95/max. Test reverse app order, duplicate labels, Arabic digits, package-only matches, app removal during selection, reconnect and cancellation. Check 100 resizes with touch alignment across all dock edges and both orientations. Test TalkBack and large text. Do not infer vehicle priority from emulator results.
+
 # Comparison with the HeadSwap DriveDeck build (0.6.9 code334)
 
 This compares user-visible behaviour with the DriveDeck adaptation shipped with HeadSwap Desktop 0.6.13, as described in that project's public documentation.

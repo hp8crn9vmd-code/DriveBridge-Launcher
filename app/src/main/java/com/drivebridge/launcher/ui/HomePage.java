@@ -31,9 +31,22 @@ public final class HomePage extends ScrollView {
     private TextView phoneNetwork;
     private final com.drivebridge.launcher.settings.Prefs prefs;
     private WidgetLayout layout;
+    private final DriveBoard board;
+    private final TextView switchMode;
+    private boolean driveMode;
+    private final android.widget.HorizontalScrollView footer;
+    private Runnable chromeChanged = () -> {};
+    private String navigationPackage;
+
+    public boolean dashboardVisible() { return driveMode; }
+    public void onChromeChanged(Runnable callback) { chromeChanged=callback; }
+    public void voicePage(int page) { board.select(page); scrollTo(0,0); }
+    public void resetBoard() { board.select(0); scrollTo(0,0); }
+    public void allowSplit(boolean supported) { board.allowSplit(supported); }
     private final ImageView navigationIcon;
     private final TextView navigationLabel, favoritesEmpty;
     private TextView presetPill;
+    private final TextView recentPair;
     private LinearLayout nativeWidgets;
     private List<android.appwidget.AppWidgetHostView> nativeViews=List.of();
     private List<Integer> nativeHeights=List.of();
@@ -44,7 +57,7 @@ public final class HomePage extends ScrollView {
     private FavoriteGridPlan renderedGrid;
     private WidgetLayout.RenderPlan renderedWidgets;
 
-    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice, Runnable onPhone) {
+    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice, Runnable externalVoice, Runnable onPhone, Runnable browse, Runnable player, Runnable changePlayer, Runnable openSettings, Runnable workspaces, Runnable split) {
         super(context);
         this.icons = icons;
         this.open = open;
@@ -54,10 +67,20 @@ public final class HomePage extends ScrollView {
         setBackground(Ui.workspaceBackdrop(context));
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(context, 20);
+        int pad = Ui.dp(context, 12);
         content.setPadding(pad, pad, pad, pad);
         addView(content, new LayoutParams(-1, -2));
 
+        switchMode=Ui.pill(context,"");
+        board=new DriveBoard(context,onVoice,externalVoice,onNavigation,onPhone,browse,player,changePlayer,
+                mediaCommand,()->switchMode.performClick(),openSettings,workspaces,split);
+        content.addView(board,new LinearLayout.LayoutParams(-1,-2));
+        switchMode.setOnClickListener(v->{
+            boolean enable=!driveMode;
+            context.getSharedPreferences("dashboard",Context.MODE_PRIVATE).edit().putBoolean("enabled",enable).apply();
+            renderWidgets();
+            scrollTo(0,0);
+        });
         TextView edit=Ui.pill(context,context.getString(R.string.widget_edit));
         edit.setOnClickListener(v->{
             int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
@@ -65,6 +88,9 @@ public final class HomePage extends ScrollView {
             openEditorSafely(context,dp);
         });
         LinearLayout tools=new LinearLayout(context);tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.addView(switchMode,new LinearLayout.LayoutParams(-2,-2));
+        View gap=new View(context);
+        tools.addView(gap,new LinearLayout.LayoutParams(Ui.dp(context,8),1));
         tools.addView(edit,new LinearLayout.LayoutParams(-2,-2));
         presetPill=Ui.pill(context,"");
         presetPill.setOnClickListener(v->WidgetEditor.choosePreset(context,prefs));
@@ -72,11 +98,24 @@ public final class HomePage extends ScrollView {
         presetParams.leftMargin=Ui.dp(context,8);
         tools.addView(presetPill,presetParams);
         updatePresetPill();
-        content.addView(tools,new LinearLayout.LayoutParams(-2,-2));
+        recentPair = Ui.pill(context, "");
+        recentPair.setMaxLines(2);
+        recentPair.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        recentPair.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_split, 0, 0, 0);
+        recentPair.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Ui.color(context,R.color.accent)));
+        recentPair.setCompoundDrawablePadding(Ui.dp(context,12));
+        Ui.visible(recentPair, false);
         widgets=new LinearLayout(context);widgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(widgets,new LinearLayout.LayoutParams(-1,-2));
         nativeWidgets=new LinearLayout(context);nativeWidgets.setOrientation(LinearLayout.VERTICAL);
         content.addView(nativeWidgets,new LinearLayout.LayoutParams(-1,-2));
+
+        footer = new android.widget.HorizontalScrollView(context);
+        footer.setHorizontalScrollBarEnabled(false);
+        footer.addView(tools);
+        LinearLayout.LayoutParams bottom = new LinearLayout.LayoutParams(-1,-2);
+        bottom.topMargin = Ui.dp(context,12);
+        content.addView(footer, bottom);
 
         navigation = new LinearLayout(context);
         navigation.setGravity(Gravity.CENTER_VERTICAL);
@@ -102,14 +141,15 @@ public final class HomePage extends ScrollView {
         navigation.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
         clockCard=card(context);
         clock=Ui.text(context,"",30,false,R.color.text);
-        clock.setTypeface(android.graphics.Typeface.create("sans-serif-light",android.graphics.Typeface.NORMAL));
-        clock.setFontFeatureSettings("tnum");clock.setSingleLine();clockCard.addView(clock);
+        Ui.styleClock(clock,34);
+        clockCard.setGravity(Gravity.CENTER_VERTICAL);
+        clockCard.addView(clock,new LinearLayout.LayoutParams(-1,Ui.dp(context,46)));
         date=Ui.text(context,"",14,false,R.color.text_muted);clockCard.addView(date);
         weatherCard=card(context);
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
         weather=Ui.text(context,context.getString(R.string.widget_weather_unavailable),16,false,R.color.text_muted);weatherCard.addView(weather);
         music = new MusicWidget(context, mediaCommand);
-        voiceCard=new AppShortcutWidget(context,icons,R.string.widget_voice,R.string.widget_voice_unset,onVoice);
+        voiceCard=new AppShortcutWidget(context,icons,R.string.widget_voice,R.string.widget_voice_unset,externalVoice);
         phoneCard=new AppShortcutWidget(context,icons,R.string.widget_phone,R.string.widget_phone_unset,onPhone);
         connectionCard=card(context);
         connectionCard.addView(Ui.text(context,context.getString(R.string.widget_connection),14,true,R.color.accent));
@@ -127,6 +167,9 @@ public final class HomePage extends ScrollView {
         favoritesTitle.setLetterSpacing(0.08f);
         favoritesTitle.setPadding(Ui.dp(context, 4), Ui.dp(context, 4), 0, Ui.dp(context, 10));
         favoritesCard.addView(favoritesTitle);
+        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1,-2);
+        pairParams.bottomMargin = Ui.dp(context,8);
+        favoritesCard.addView(recentPair,pairParams);
         favoritesEmpty = Ui.text(context, context.getString(R.string.home_favorites_empty), 15, false, R.color.text_muted);
         favoritesEmpty.setPadding(Ui.dp(context, 4), 0, 0, 0);
         favoritesCard.addView(favoritesEmpty);
@@ -136,7 +179,27 @@ public final class HomePage extends ScrollView {
         renderWidgets();
     }
 
+    public void setRecentPair(String label, Runnable launch) {
+        Ui.visible(recentPair, launch != null);
+        recentPair.setOnClickListener(launch == null ? null : v -> launch.run());
+        if (launch != null) recentPair.setText(label);
+    }
+
+    public void onEmptyFavorites(Runnable browse) {
+        favoritesEmpty.setBackground(Ui.glassPressable(getContext(), 14));
+        favoritesEmpty.setMinHeight(Ui.dp(getContext(), Ui.MIN_TOUCH_DP));
+        favoritesEmpty.setGravity(Gravity.CENTER);
+        favoritesEmpty.setOnClickListener(v -> browse.run());
+        Ui.asButton(favoritesEmpty, getContext().getString(R.string.dock_apps));
+    }
+
     public void setNavigation(AppEntry app) {
+        board.bindMap(app);
+        String pkg = app==null?null:app.component.getPackageName();
+        if(!java.util.Objects.equals(pkg,navigationPackage)){
+            navigationPackage=pkg;
+            renderNativeWidgets();
+        }
         if (app == null) {
             navigationIcon.setTag(null); // Invalidate any pending icon load.
             navigationIcon.setImageResource(R.drawable.ic_map);
@@ -158,6 +221,7 @@ public final class HomePage extends ScrollView {
             case ACCEPTED->R.string.connection_accepted;
             case UNCONFIRMED->R.string.connection_unconfirmed;
         };
+        board.showConnection(state,label);
         if(!connectionStatus.getText().toString().equals(getContext().getString(label)))connectionStatus.setText(label);
     }
 
@@ -175,7 +239,7 @@ public final class HomePage extends ScrollView {
         if(!phoneNetwork.getText().toString().equals(text))phoneNetwork.setText(text);
     }
 
-    public void setVoiceApp(AppEntry app) { voiceCard.bind(app); }
+    public void setVoiceApp(AppEntry app) { voiceCard.bind(app); board.bindVoice(app); }
     public void setPhoneApp(AppEntry app) { phoneCard.bind(app); }
 
     public void setFavorites(List<AppEntry> apps) {
@@ -186,7 +250,8 @@ public final class HomePage extends ScrollView {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != oldw) { post(this::renderWidgets); post(this::renderNativeWidgets); }
+        if (w != oldw || h != oldh) post(this::renderWidgets);
+        if (w != oldw) post(this::renderNativeWidgets);
         int inner = Math.max(0, w - content.getPaddingLeft() - content.getPaddingRight());
         int dp = (int) (inner / getResources().getDisplayMetrics().density);
         // Lets the phone editor preview the car-screen grid; a width only, no identity.
@@ -199,9 +264,9 @@ public final class HomePage extends ScrollView {
         return view;
     }
     public boolean weatherEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.WEATHER && w.visible()); }
-    public boolean musicEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.MUSIC && w.visible()); }
-    public void clearMusic(boolean allowed) { music.clear(allowed); }
-    public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); }
+    public boolean musicEnabled() { return driveMode || layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.MUSIC && w.visible()); }
+    public void clearMusic(boolean allowed) { music.clear(allowed); board.player.update(null); }
+    public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); board.player.update(track); }
     /** DB-P10: driving state is unknown, so the car-screen editor needs the driver's statement each time. */
     private void openEditorSafely(Context context,int dp){
         var decision=com.drivebridge.launcher.core.EditingContext.decide(
@@ -245,10 +310,22 @@ public final class HomePage extends ScrollView {
 
     private void renderNativeWidgets(){
         nativeWidgets.removeAllViews();
+        android.appwidget.AppWidgetHostView provider=null;
+        if(driveMode && navigationPackage!=null) {
+            for(var candidate:nativeViews) {
+                var info=candidate.getAppWidgetInfo();
+                if(info!=null && info.provider!=null && navigationPackage.equals(info.provider.getPackageName())){
+                    provider=candidate;
+                    break;
+                }
+            }
+        }
+        board.setMapWidget(provider);
         int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
         float density=getResources().getDisplayMetrics().density;
         for(int i=0;i<nativeViews.size();i++){
             var view=nativeViews.get(i);
+            if(view==provider)continue;
             if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
             int height=nativeHeights.get(i);
             if(inner>0){
@@ -262,13 +339,23 @@ public final class HomePage extends ScrollView {
         }
     }
 
-    public void reloadLayout(){layout=prefs.widgetLayout();updatePresetPill();renderWidgets();}
+    public void reloadLayout(){
+        WidgetLayout updated=prefs.widgetLayout();
+        if (!updated.encode().equals(layout.encode())) {
+            getContext().getSharedPreferences("dashboard", Context.MODE_PRIVATE)
+                    .edit().putBoolean("enabled",false).apply();
+        }
+        layout=updated;
+        updatePresetPill();
+        renderWidgets();
+    }
 
     private void updatePresetPill(){
         String name=getContext().getString(WidgetEditor.presetLabel(prefs.widgetPresets().active()));
         presetPill.setText(getContext().getString(R.string.widget_preset,name));
     }
     public void setTime(CharSequence time,CharSequence day){
+        board.showTime(time,day);
         if(!android.text.TextUtils.equals(clock.getText(),time))clock.setText(time);
         if(!android.text.TextUtils.equals(date.getText(),day))date.setText(day);
     }
@@ -276,6 +363,34 @@ public final class HomePage extends ScrollView {
     private void renderWidgets(){
         int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
         int dp=(int)(inner/getResources().getDisplayMetrics().density);
+        boolean useBoard=getContext().getSharedPreferences("dashboard",Context.MODE_PRIVATE)
+                .getBoolean("enabled",layout.encode().equals(WidgetLayout.defaults().encode()));
+        int inset=useBoard?0:Ui.dp(getContext(),12);
+        content.setPadding(inset,inset,inset,inset);
+        dp=(int)(Math.max(0,getWidth()-2*inset)/getResources().getDisplayMetrics().density);
+        Ui.visible(footer,!useBoard);
+        Ui.visible(nativeWidgets,!useBoard);
+        Ui.visible(board,useBoard);
+        Ui.visible(widgets,!useBoard);
+        switchMode.setText(useBoard ? R.string.widget_view : R.string.drive_view);
+        if(useBoard != driveMode) post(() -> {
+            rebuildGrid(favoritesCard.getWidth());
+            renderNativeWidgets();
+            chromeChanged.run();
+        });
+        if(useBoard) {
+            if(!driveMode) {
+                board.attach(favoritesCard);
+                renderedWidgets=null;
+            }
+            driveMode=true;
+            int height=Math.max(getHeight(),Ui.dp(getContext(),dp<530 || getHeight()>getWidth()?640:300));
+            if(board.getLayoutParams().height!=height)
+                board.setLayoutParams(new LinearLayout.LayoutParams(-1,height));
+            board.resize(dp,(int)(height/getResources().getDisplayMetrics().density));
+            return;
+        }
+        driveMode=false;
         WidgetLayout.RenderPlan plan=layout.renderPlan(dp);
         if(plan.equals(renderedWidgets))return;
         for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music,voiceCard,connectionCard,phoneCard}){
@@ -293,7 +408,7 @@ public final class HomePage extends ScrollView {
                 widgets.addView(row,rp);lastRow=cell.row();used=0;
             }
             View view=switch(cell.kind()){case CLOCK->clockCard;case NAVIGATION->navigation;case FAVORITES->favoritesCard;case WEATHER->weatherCard;case MUSIC->music;case VOICE->voiceCard;case CONNECTION->connectionCard;case PHONE->phoneCard;};
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,cell.span());p.setMargins(Ui.dp(getContext(),4),0,Ui.dp(getContext(),4),0);
             row.addView(view,p);used+=cell.span();
         }
         if(row!=null&&used<columns)row.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,columns-used));
@@ -303,7 +418,7 @@ public final class HomePage extends ScrollView {
         int inner = width - favoritesCard.getPaddingLeft() - favoritesCard.getPaddingRight();
         List<FavoriteGridPlan.Entry> entries = new ArrayList<>(shown.size());
         for (AppEntry app : shown) entries.add(new FavoriteGridPlan.Entry(app.key, app.label));
-        FavoriteGridPlan next = FavoriteGridPlan.measure(inner, Ui.dp(getContext(), 112), entries);
+        FavoriteGridPlan next = FavoriteGridPlan.measure(inner, Ui.dp(getContext(), driveMode ? 90 : 112), entries);
         if (next.equals(renderedGrid)) return;
         grid.removeAllViews();
         renderedGrid = next;
@@ -314,7 +429,9 @@ public final class HomePage extends ScrollView {
             AppTile tile = new AppTile(getContext(), icons, app, 44);
             tile.setOnClickListener(v -> open.accept(app));
             GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-            params.width = cell;
+            int gap = Ui.dp(getContext(), 3);
+            params.setMargins(gap, gap, gap, gap);
+            params.width = Math.max(1, cell - 2 * gap);
             params.height = LayoutParams.WRAP_CONTENT;
             grid.addView(tile, params);
         }

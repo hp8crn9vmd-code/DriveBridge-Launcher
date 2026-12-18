@@ -30,7 +30,7 @@
 
     <!-- Home -->
     <string name="home_favorites">Favorites</string>
-    <string name="home_favorites_empty">Long-press any app in Apps to add it here.</string>
+    <string name="home_favorites_empty">Open Apps and hold an icon to add a favorite.</string>
     <string name="home_navigation">Navigation</string>
     <string name="home_navigation_unset">Choose a navigation app in Settings.</string>
     <string name="home_open_map">Open %1$s</string>
@@ -112,7 +112,11 @@
     <string name="dock_split">Single or two apps; hold to choose apps or change sizes</string>
     <string name="split_choose_navigation">Choose a navigation app or open an app first.</string>
     <string name="split_no_apps">No different application is available.</string>
-    <string name="split_choose_second">Choose second application</string>
+    <string name="split_choose_first">Choose first app</string>
+    <string name="split_choose_second">Pair %1$s with…</string>
+    <string name="split_change_first">Change first app</string>
+    <string name="split_unavailable">App unavailable. Choose the pair again.</string>
+    <string name="split_pair_sizes">%1$s / %2$s</string>
     <string name="split_saved_pairs">Saved app pairs</string>
     <string name="split_new_pair">New pair…</string>
     <string name="split_remove_pair">Remove a saved pair…</string>
@@ -188,7 +192,7 @@
     <string name="action_ok">OK</string>
     <string name="widget_music">Music</string>
     <string name="widget_music_waiting">Waiting for the player</string>
-    <string name="widget_music_disconnected">Music requires an active DriveBridge session with music access.</string>
+    <string name="widget_music_disconnected">Connect DriveBridge and allow music access to see playback.</string>
     <string name="widget_voice">Voice app</string>
     <string name="widget_voice_unset">Choose a voice app in Settings</string>
     <string name="widget_voice_open">Open %1$s</string>
@@ -232,4 +236,37 @@
     <string name="update_install_confirm_button">Open Android confirmation</string>
     <string name="update_install_failed">Update preparation or installation failed or was cancelled.</string>
     <string name="update_install_success">Android reported successful installation.</string>
+    <string name="home_open_pair">Open %1$s</string>
+    <string name="apps_only_favorites">Show favorites only</string>
+    <string name="apps_everything">Show all apps</string>
+    <string name="app_favorite_state">Favorite</string>
+    <string name="apps_no_favorites">Tap the star to show all apps, then hold an icon to add a favorite.</string>
+    <string name="split_waiting_state">Waiting for confirmation</string>
+    <string name="split_active_state">Two apps</string>
+    <string name="media_play_action">Play</string>
+    <string name="media_pause_action">Pause</string>
+    <string name="drive_view">Dashboard</string>
+    <string name="widget_view">Widgets</string>
+    <string name="drive_voice">Voice</string>
+    <string name="drive_phone">Phone</string>
+    <string name="drive_map">Map</string>
+    <string name="drive_choose_map">Choose a map app</string>
+    <string name="drive_choose_voice">Set up voice control</string>
+    <string name="drive_choose_music">Choose a music app</string>
+    <string name="drive_change_music">Hold to change music app</string>
+    <string name="drive_music_set">Music shortcut set to %1$s</string>
+    <string name="board_explore">Find places to visit and plan your trip. Try saying</string>
+    <string name="board_nearby">What’s worth visiting nearby?</string>
+    <string name="board_route">Plan your commute and avoid delays. Try saying</string>
+    <string name="board_route_sample">How long will it take to get home?</string>
+    <string name="board_songs">Find music for your drive. Try saying</string>
+    <string name="board_song_sample">Play my driving playlist</string>
+    <string name="board_refresh">Next voice suggestion</string>
+    <string name="board_more">Next dashboard page</string>
+    <string name="board_shortcuts">Shortcuts</string>
+    <string name="board_map">Open map</string>
+    <string name="board_music">Choose music</string>
+    <string name="board_battery">Phone battery %1$d%%</string>
+    <string name="board_pages">Page %1$d of 3</string>
+    <string name="board_split">Split screen</string>
 </resources>

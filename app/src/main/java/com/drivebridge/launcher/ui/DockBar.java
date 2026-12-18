@@ -183,6 +183,7 @@ public final class DockBar extends LinearLayout {
             button.setScaleType(ImageView.ScaleType.FIT_CENTER);
             button.setBackground(Ui.dockControl(getContext()));
             button.setFocusable(true);
+            Ui.asButton(button, entry.label);
             button.setContentDescription(entry.label);
             button.setTooltipText(entry.label);
             button.setOnClickListener(v -> actions.open(entry));
@@ -203,6 +204,9 @@ public final class DockBar extends LinearLayout {
     public void setSplitState(boolean available, boolean requested, boolean pending) {
         Ui.visible(split, available);
         split.setEnabled(!pending);
+        split.setAlpha(pending ? .55f : 1f);
+        split.setStateDescription(pending ? getContext().getString(R.string.split_waiting_state)
+                : requested ? getContext().getString(R.string.split_active_state) : null);
         Ui.setActive(split, requested);
         updateClockVisibility();
     }
@@ -220,6 +224,9 @@ public final class DockBar extends LinearLayout {
         if (notificationsAvailable == available && notificationCount == normalized) return;
         notificationsAvailable = available;
         notificationCount = normalized;
+        more.setImageResource(normalized > 0 ? R.drawable.ic_notifications_dot : R.drawable.ic_more);
+        more.setImageTintList(android.content.res.ColorStateList.valueOf(
+                Ui.color(getContext(), normalized > 0 ? R.color.accent : R.color.text)));
         more.setContentDescription(getContext().getString(R.string.dock_more)
                 + (normalized > 0 ? ", " + normalized + " " + getContext().getString(R.string.dock_notifications) : ""));
     }

@@ -1,0 +1,343 @@
+package com.drivebridge.launcher.ui;
+
+import android.appwidget.AppWidgetHostView;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.os.BatteryManager;
+import android.view.*;
+import android.widget.*;
+import com.drivebridge.launcher.R;
+import com.drivebridge.launcher.apps.AppEntry;
+import com.drivebridge.launcher.core.BoardGeometry;
+import com.drivebridge.launcher.core.HostObservation;
+import java.util.function.IntConsumer;
+
+/** The rail and status stay fixed while the content pages change. */
+final class DriveBoard extends FrameLayout {
+    private final LinearLayout rail, body, cards, right, settings, status;
+    private final FrameLayout map, voice, fallback;
+    private final ScrollView favorites, options;
+    private final TextView time, heading, sample, mapLabel;
+    private final ImageView connection,battery;
+    private final ImageButton refresh;
+    private final TextView splitKey;
+    void allowSplit(boolean supported){ Ui.visible(splitKey,supported); }
+    private final LinearLayout dots;
+    private final View[] marks=new View[3];
+    final BoardPlayer player;
+    private int page, suggestion;
+    private float downX,downY;
+    private boolean swiping;
+    private AppWidgetHostView embedded;
+    private BoardGeometry geometry;
+    private int lastH,lastW;
+    private int px(int dp) { return Ui.dp(getContext(),dp); }
+
+    DriveBoard(Context c,Runnable speak,Runnable externalVoice,Runnable navigate,Runnable call,Runnable apps,
+               Runnable openPlayer,Runnable changePlayer,IntConsumer command,
+               Runnable switchWidgets,Runnable openSettings,Runnable workspaces,Runnable split) {
+        super(c);
+        setBackground(DriveArt.backdrop(c));
+        rail=column();
+        rail.setBackgroundColor(0xff030407);
+        time=Ui.text(c,"",17,true,R.color.text);
+        time.setGravity(Gravity.CENTER);
+        time.setSingleLine();
+        time.setHorizontallyScrolling(false);
+        time.setFontFeatureSettings("tnum");
+        time.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        rail.addView(time,new LinearLayout.LayoutParams(-1,px(31)));
+        key(R.drawable.ic_rail_assistant,R.string.drive_voice,speak).setOnLongClickListener(v->{externalVoice.run();return true;});
+        key(R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
+        ImageButton music=key(R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
+        music.setOnLongClickListener(v->{changePlayer.run();return true;});
+        music.setTooltipText(c.getString(R.string.drive_change_music));
+        key(R.drawable.ic_rail_phone,R.string.drive_phone,call);
+        ImageButton grid=key(R.drawable.ic_rail_apps,R.string.dock_apps,apps);
+        grid.setOnLongClickListener(v->{select(2);return true;});
+        addView(rail);
+        body=column();
+        addView(body);
+        status=new LinearLayout(c);
+        status.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        connection=indicator();
+        battery=indicator();
+        battery.setImageResource(R.drawable.ic_board_battery);
+        body.addView(status);
+        FrameLayout pages=new FrameLayout(c);
+        body.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
+        cards=new LinearLayout(c);
+        pages.addView(cards);
+        voice=panel(c);
+        voice.addView(new DriveArt(c,true));
+        LinearLayout words=column();
+        heading=Ui.text(c,"",22,true,R.color.text);
+        heading.setMaxLines(3);
+        heading.setTextColor(0xffffffff);
+        heading.setLineSpacing(px(5),1);
+        words.addView(heading);
+        sample=Ui.text(c,"",15,false,R.color.text);
+        sample.setTextColor(0xffffffff);
+        var bubble=Ui.rounded(0x20ffffff,px(20));
+        float chipRadius=px(20);
+        bubble.setCornerRadii(new float[]{chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,0,0});
+        sample.setBackground(bubble);
+        sample.setMaxLines(2);
+        sample.setPadding(px(16),px(8),px(16),px(8));
+        LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
+        chip.topMargin=px(16);
+        words.addView(sample,chip);
+        voice.addView(words,new LayoutParams(-1,-2));
+        voice.setOnClickListener(v->speak.run());
+        voice.setOnLongClickListener(v->{externalVoice.run();return true;});
+        voice.setFocusable(true);
+        refresh=Ui.iconButton(c,R.drawable.ic_board_refresh,R.string.board_refresh);
+        LayoutParams action=new LayoutParams(px(48),px(48),Gravity.END|Gravity.BOTTOM);
+        action.setMargins(0,0,px(12),px(12));
+        refresh.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        refresh.setPadding(px(9),px(9),px(9),px(9));
+        voice.addView(refresh,action);
+        refresh.setOnClickListener(v->{suggestion=(suggestion+1)%3;prompt();});
+        prompt();
+        cards.addView(voice);
+        right=column();
+        cards.addView(right);
+        map=panel(c);
+        map.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(embedded!=null && (r-l!=or-ol || b-t!=ob-ot))map.post(this::updateMapSize);
+        });
+        fallback=new FrameLayout(c);
+        fallback.addView(new DriveArt(c,false));
+        mapLabel=Ui.text(c,"",12,true,R.color.text);
+        mapLabel.setMaxLines(1);
+        mapLabel.setGravity(Gravity.CENTER);
+        mapLabel.setBackground(Ui.rounded(0xe6ffffff,px(18)));
+        mapLabel.setTextColor(0xff445267);
+        mapLabel.setPadding(px(9),px(4),px(9),px(4));
+        LayoutParams caption=new LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.CENTER_VERTICAL);
+        caption.setMargins(px(10),0,px(10),px(36));
+        fallback.addView(mapLabel,caption);
+        fallback.setOnClickListener(v->navigate.run());
+        fallback.setFocusable(true);
+        map.addView(fallback);
+        LinearLayout shortcuts=new LinearLayout(c);
+        shortcuts.setGravity(Gravity.CENTER);
+        shortcuts.setPadding(px(18),0,px(18),0);
+        shortcut(shortcuts,R.drawable.ic_map,R.string.drive_map,0xff397ce6,navigate);
+        shortcut(shortcuts,R.drawable.ic_board_work,R.string.dock_workspaces,0xff1bb699,workspaces);
+        shortcut(shortcuts,R.drawable.ic_favorite_filter,R.string.home_favorites,0xffffaf26,()->select(1));
+        fallback.addView(shortcuts,new LayoutParams(-1,px(60),Gravity.BOTTOM));
+        right.addView(map,new LinearLayout.LayoutParams(-1,0,1));
+        player=new BoardPlayer(c,openPlayer,command);
+        right.addView(player);
+        favorites=new ScrollView(c);
+        pages.addView(favorites);
+        options=new ScrollView(c);
+        settings=column();
+        options.addView(settings);
+        option(R.string.widget_view,switchWidgets);
+        option(R.string.dock_settings,openSettings);
+        option(R.string.dock_workspaces,workspaces);
+        splitKey=option(R.string.board_split,split);
+        allowSplit(false);
+        option(R.string.drive_choose_music,changePlayer);
+        pages.addView(options);
+        dots=new LinearLayout(c);
+        dots.setGravity(Gravity.CENTER);
+        dots.setOnClickListener(v->select((page+1)%3));
+        dots.setFocusable(true);
+        dots.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)-> {
+            if(b-t>=px(48)) return;
+            android.graphics.Rect hit=new android.graphics.Rect(l,Math.max(0,b-px(48)),r,b);
+            body.setTouchDelegate(new TouchDelegate(hit,dots));
+        });
+        Ui.asButton(dots,c.getString(R.string.board_more));
+        for(int i=0;i<3;i++) {
+            marks[i]=new View(c);
+            LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(px(14),px(3));
+            mark.setMargins(px(3),0,px(3),0);
+            dots.addView(marks[i],mark);
+        }
+        body.addView(dots);
+        select(0);
+    }
+
+    private LinearLayout column() {
+        LinearLayout col=new LinearLayout(getContext());
+        col.setOrientation(LinearLayout.VERTICAL);
+        return col;
+    }
+
+    private FrameLayout panel(Context c) {
+        FrameLayout panel=new FrameLayout(c);
+        panel.setBackground(Ui.rounded(0xff182638,px(17)));
+        panel.setClipToOutline(true);
+        return panel;
+    }
+
+    private ImageButton key(int icon,int text,Runnable action) {
+        ImageButton button=Ui.iconButton(getContext(),icon,text);
+        // Preserve the assistant gradient and the two facets of the navigation arrow.
+        button.setImageTintList(null);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT) button.setImageAlpha(205);
+        button.setBackground(Ui.dockControl(getContext()));
+        button.setOnClickListener(v->action.run());
+        rail.addView(button,new LinearLayout.LayoutParams(-1,0,1));
+        return button;
+    }
+
+    private ImageView indicator() {
+        ImageView icon=new ImageView(getContext());
+        icon.setImageTintList(ColorStateList.valueOf(0xffb8bbbf));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(px(19),px(19));
+        p.leftMargin=px(10);
+        status.addView(icon,p);
+        return icon;
+    }
+
+    private void shortcut(LinearLayout row,int icon,int label,int color,Runnable action) {
+        ImageButton button=Ui.iconButton(getContext(),icon,label);
+        button.setImageTintList(ColorStateList.valueOf(color));
+        button.setBackground(new android.graphics.drawable.InsetDrawable(
+                Ui.pressable(getContext(),0xfffafbfc,px(21)),px(4)));
+        button.setPadding(px(12),px(12),px(12),px(12));
+        button.setElevation(px(3));
+        button.setOnClickListener(v->action.run());
+        Space space=new Space(getContext());
+        row.addView(space,new LinearLayout.LayoutParams(0,1,1));
+        row.addView(button,new LinearLayout.LayoutParams(px(48),px(48)));
+        row.addView(new Space(getContext()),new LinearLayout.LayoutParams(0,1,1));
+    }
+
+    private TextView option(int id,Runnable action) {
+        TextView button=Ui.pill(getContext(),getContext().getString(id));
+        button.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+        p.bottomMargin=px(12);
+        settings.addView(button,p);
+        return button;
+    }
+
+    void attach(View card) {
+        if(card.getParent() instanceof ViewGroup parent)parent.removeView(card);
+        favorites.addView(card,new LayoutParams(-1,-2));
+        select(0);
+    }
+
+    void setMapWidget(AppWidgetHostView widget) {
+        if(embedded==widget && (widget==null || widget.getParent()==map))return;
+        if(embedded!=null)map.removeView(embedded);
+        embedded=widget;
+        Ui.visible(fallback,widget==null);
+        if(widget==null)return;
+        if(widget.getParent() instanceof ViewGroup parent)parent.removeView(widget);
+        map.addView(widget,new LayoutParams(-1,-1));
+        map.post(this::updateMapSize);
+    }
+
+    private void updateMapSize(){
+        if(embedded==null || map.getWidth()==0 || map.getHeight()==0 || !isAttachedToWindow())return;
+        float d=getResources().getDisplayMetrics().density;
+        try {
+            embedded.updateAppWidgetSize(new android.os.Bundle(),java.util.List.of(
+                    new android.util.SizeF(map.getWidth()/d,map.getHeight()/d)));
+        } catch (IllegalArgumentException | SecurityException unavailable) {
+            setMapWidget(null);
+        }
+    }
+
+    void showTime(CharSequence value,CharSequence day) {
+        if(!android.text.TextUtils.equals(time.getText(),value))time.setText(value);
+        BatteryManager bm=getContext().getSystemService(BatteryManager.class);
+        int level=bm==null?-1:bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        Ui.visible(battery,level>=0 && level<=100);
+        if(level>=0)battery.setContentDescription(getContext().getString(R.string.board_battery,level));
+    }
+
+    void showConnection(HostObservation state,int description) {
+        connection.setImageResource(state==HostObservation.ACCEPTED?R.drawable.ic_board_online:R.drawable.ic_board_offline);
+        connection.setContentDescription(getContext().getString(description));
+    }
+
+    void bindVoice(AppEntry app) {
+        voice.setTooltipText("Voice commands • Hold for external assistant");
+    }
+
+    void bindMap(AppEntry app) {
+        mapLabel.setText(app==null?getContext().getString(R.string.drive_choose_map)
+                :getContext().getString(R.string.home_open_map,app.label));
+    }
+
+    private void prompt() {
+        heading.setText(new int[]{R.string.board_explore,R.string.board_route,R.string.board_songs}[suggestion]);
+        sample.setText(new int[]{R.string.board_nearby,R.string.board_route_sample,R.string.board_song_sample}[suggestion]);
+    }
+
+    void select(int index){
+        page=index;
+        Ui.visible(cards,page==0);
+        Ui.visible(favorites,page==1);
+        Ui.visible(options,page==2);
+        for(int i=0;i<3;i++)marks[i].setBackgroundColor(i==page?0xffffffff:0xff28292c);
+        dots.setContentDescription(getContext().getString(R.string.board_pages,index+1));
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+            downX=event.getX();downY=event.getY();swiping=false;
+        } else if(event.getActionMasked()==MotionEvent.ACTION_MOVE && event.getPointerCount()==1) {
+            float dx=Math.abs(event.getX()-downX),dy=Math.abs(event.getY()-downY);
+            if(dx>px(20) && dx>dy*1.5f)swiping=true;
+        }
+        if(event.getPointerCount()>1)swiping=false;
+        return swiping;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if(event.getActionMasked()==MotionEvent.ACTION_UP && swiping)
+            select(BoardGeometry.swipe(page,event.getX()-downX,event.getY()-downY,px(48)));
+        return true;
+    }
+
+    void resize(int w,int h) {
+        BoardGeometry g=BoardGeometry.at(w,h);
+        if(g.equals(geometry) && lastH==h && lastW==w)return;
+        lastH=h; lastW=w;
+        geometry=g;
+        rail.setLayoutParams(new LayoutParams(px(g.rail()),-1));
+        // All five assets share a 32-unit optical box. Keep hit cells full width.
+        int size=px(Math.max(32,Math.min(42,Math.round(g.rail()*32f/77))));
+        int x=Math.max(0,(px(g.rail())-size)/2);
+        int y=Math.max(0,((px(h)-px(31))/5-size)/2);
+        int offset=px(2);
+        time.setPadding(offset*2,px(10),0,0);
+        for(int i=1;i<=5;i++)
+            rail.getChildAt(i).setPadding(px(g.rail())-size-x+offset,y,Math.max(0,x-offset),y);
+        LayoutParams bp=new LayoutParams(-1,-1);
+        bp.leftMargin=px(g.rail()+g.left());
+        bp.rightMargin=px(g.right());
+        body.setLayoutParams(bp);
+        status.setLayoutParams(new LinearLayout.LayoutParams(-1,px(g.top())));
+        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(px(63),px(g.bottom()));
+        dp.gravity=Gravity.END;
+        dp.rightMargin=-px(6);
+        dots.setLayoutParams(dp);
+        cards.setOrientation(g.portrait()?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        voice.setLayoutParams(g.portrait()?new LinearLayout.LayoutParams(-1,0,.40f)
+                :new LinearLayout.LayoutParams(px(g.voiceWidth()),-1));
+        LinearLayout.LayoutParams rp=g.portrait()?new LinearLayout.LayoutParams(-1,0,.60f)
+                :new LinearLayout.LayoutParams(0,-1,1);
+        if(g.portrait())rp.topMargin=px(g.gap());else rp.leftMargin=px(g.gap());
+        right.setLayoutParams(rp);
+        LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,px(g.musicHeight()));
+        mp.topMargin=px(g.gap());
+        player.setLayoutParams(mp);
+        int width=g.portrait()?w-g.rail()-g.left()-g.right():g.voiceWidth();
+        int pad=px(Math.min(36,Math.max(14,width/15)));
+        voice.getChildAt(1).setPadding(pad,Math.min(px(42),px(h/10)),Math.max(px(12),pad/2),0);
+        heading.setTextSize(Math.max(16,Math.min(Math.min(30,width/15f),h/14f)));
+        sample.setTextSize(Math.max(12,Math.min(18,width/22f)));
+        map.post(this::updateMapSize);
+    }
+}

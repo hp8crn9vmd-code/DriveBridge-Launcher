@@ -53,6 +53,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.mlkit:genai-agent:1.0.0-alpha2")
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation(project(":profile-sdk"))
     testImplementation("junit:junit:4.13.2")
 }

@@ -36,4 +36,27 @@ public class AppSearchTest {
         }
         assertTrue(AppSearch.compile("MUSICA").matchesIndexed(AppSearch.index("Música", "com.example.player")));
     }
+
+    @Test public void handlesArabicMarksSpacingAndNumeralsWithoutChangingLabels() {
+        String label = "\u200f\u0625\u0644\u0640\u0649\u064e\u00a0\u0661\u0662";
+        assertTrue(AppSearch.matches(label, "", "\u0627\u0644\u064a 12"));
+        assertTrue(AppSearch.matches("Radio 42", "", "\u06f4\u0662"));
+        assertFalse(AppSearch.matches("Radio 42", "", "\u0662\u0664"));
+    }
+
+    @Test public void exactPrefixLabelThenPackageWithStableTies() {
+        var apps = java.util.List.of("Other", "My Maps", "Maps Z", "Maps", "Maps A");
+        var index = new AppSearch.Catalog<>(apps, s -> s, s -> "com.maps");
+        assertEquals(java.util.List.of("Maps", "Maps Z", "Maps A", "My Maps", "Other"),
+                index.search("MAPS"));
+        assertEquals(apps, index.search("  "));
+        assertEquals(java.util.List.of("My Maps"), index.search("com my"));
+        assertTrue(index.search("notfound").isEmpty());
+    }
+
+    @Test public void equalLabelsPreserveDistinctComponents() {
+        var index = new AppSearch.Catalog<>(java.util.List.of("org.a", "org.b"), key -> "Maps", key -> key);
+        assertEquals(java.util.List.of("org.a", "org.b"), index.search("maps"));
+        assertEquals(java.util.List.of("org.b"), index.search("maps org.b"));
+    }
 }

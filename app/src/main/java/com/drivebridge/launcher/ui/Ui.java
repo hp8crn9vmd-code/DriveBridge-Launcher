@@ -78,6 +78,24 @@ public final class Ui {
                 palette.backdrop());
     }
 
+    /** Rebuild only on width changes. No frame timer, blur or background capture. */
+    public static void styleClock(TextView clock, int maxSp) {
+        clock.setSingleLine();
+        clock.setHorizontallyScrolling(false);
+        clock.setFontFeatureSettings("tnum");
+        clock.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        clock.setAutoSizeTextTypeUniformWithConfiguration(16, maxSp, 1, TypedValue.COMPLEX_UNIT_SP);
+        int text = palette.text(), accent = palette.accent();
+        clock.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int width = r - l;
+            if (width <= 0 || width == or - ol) return;
+            clock.getPaint().setShader(new android.graphics.LinearGradient(0, 0,
+                    Math.min(width, dp(v.getContext(), 175)), 0, text, accent,
+                    android.graphics.Shader.TileMode.CLAMP));
+            clock.invalidate();
+        });
+    }
+
     private static boolean motionReduced = com.drivebridge.launcher.core.MotionPolicy.DEFAULT_REDUCED;
 
     /** DB-P11: apply the reduced-motion decision to new views and to marked views under root. */
@@ -85,6 +103,7 @@ public final class Ui {
         motionReduced = reduced;
         if (root != null) applyMotion(root);
     }
+
 
     private static void applyMotion(View view) {
         if (Boolean.TRUE.equals(view.getTag(R.id.motion_feedback))) installFeedback(view);
@@ -137,7 +156,7 @@ public final class Ui {
         GradientDrawable glass = new GradientDrawable(vertical ? GradientDrawable.Orientation.LEFT_RIGHT
                 : GradientDrawable.Orientation.TOP_BOTTOM,
                 palette.dock());
-        glass.setCornerRadius(dp(context,14));
+        glass.setCornerRadius(dp(context,20));
         glass.setStroke(Math.max(1,dp(context,1)),palette.dockStroke());
         return glass;
     }
@@ -145,16 +164,25 @@ public final class Ui {
     public static Drawable dockControl(Context context) {
         float radius=dp(context,12);
         android.graphics.drawable.StateListDrawable fill=new android.graphics.drawable.StateListDrawable();
-        fill.addState(new int[]{android.R.attr.state_selected},rounded(0x2497b6d0,radius));
-        fill.addState(new int[]{android.R.attr.state_focused},rounded(0x3297b6d0,radius));
+        GradientDrawable focus = rounded(palette.accentDim(),radius);
+        focus.setStroke(dp(context,2),palette.accent());
+        fill.addState(new int[]{android.R.attr.state_focused},focus);
+        GradientDrawable active = rounded(palette.accentDim(),radius);
+        active.setStroke(Math.max(1,dp(context,1)),palette.accent());
+        fill.addState(new int[]{android.R.attr.state_selected},active);
         fill.addState(new int[]{},rounded(0x00000000,radius));
         return new RippleDrawable(ColorStateList.valueOf(color(context,R.color.accent_dim)),
                 fill,rounded(0xffffffff,radius));
     }
 
     public static Drawable glassPressable(Context context, float radiusDp) {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable focus = (GradientDrawable) glass(context, radiusDp);
+        focus.setStroke(dp(context, 2), palette.accent());
+        states.addState(new int[]{android.R.attr.state_focused}, focus);
+        states.addState(new int[]{}, glass(context, radiusDp));
         return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.accent_dim)),
-                glass(context, radiusDp), rounded(0xffffffff, dp(context, radiusDp)));
+                states, rounded(0xffffffff, dp(context, radiusDp)));
     }
 
     /** Background with a touch ripple; mask matches the rounded shape. */

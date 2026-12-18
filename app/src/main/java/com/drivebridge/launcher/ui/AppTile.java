@@ -34,6 +34,7 @@ public final class AppTile extends LinearLayout {
         label = Ui.text(context, "", 14, false, R.color.text);
         label.setGravity(Gravity.CENTER_HORIZONTAL);
         label.setMaxLines(2);
+        label.setMinLines(2);
         label.setPadding(0, Ui.dp(context, 8), 0, 0);
         addView(label, new LayoutParams(-1, -2));
         bind(entry);
@@ -43,6 +44,19 @@ public final class AppTile extends LinearLayout {
         icon.jumpDrawablesToCurrentState();
         if (icon.getStateListAnimator()!=null) icon.getStateListAnimator().jumpToCurrentState();
         super.onDetachedFromWindow();
+    }
+
+    public void setFavorite(boolean favorite) {
+        label.setTextColor(Ui.color(getContext(), favorite ? R.color.accent : R.color.text));
+        setStateDescription(favorite ? getContext().getString(R.string.app_favorite_state) : null);
+        if (favorite) {
+            android.graphics.drawable.Drawable star = getContext().getDrawable(R.drawable.ic_favorite_filter).mutate();
+            star.setTint(Ui.color(getContext(), R.color.accent));
+            int size = Ui.dp(getContext(), 14);
+            star.setBounds(0, 0, size, size);
+            label.setCompoundDrawablePadding(Ui.dp(getContext(), 3));
+            label.setCompoundDrawablesRelative(star, null, null, null);
+        } else label.setCompoundDrawablesRelative(null, null, null, null);
     }
 
     public void bind(AppEntry app) {

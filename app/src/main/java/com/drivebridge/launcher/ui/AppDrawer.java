@@ -23,7 +23,6 @@ import com.drivebridge.launcher.core.AppSearch;
 import com.drivebridge.launcher.core.CatalogResizeGate;
 import com.drivebridge.launcher.core.DashboardGeometry;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -31,6 +30,8 @@ import java.util.function.Predicate;
 /** Searchable grid of every app the host can open. Long-press adds or removes a favorite. */
 public final class AppDrawer extends LinearLayout {
     private final EditText search;
+    private final android.widget.ImageButton favoritesButton, clear;
+    private boolean favoritesOnly;
     private final LinearLayout resizeControls;
     private final android.widget.SeekBar ratioSlider;
     public static final int PADDING_DP = 16;
@@ -45,8 +46,7 @@ public final class AppDrawer extends LinearLayout {
     private final IconCache icons;
     private final Adapter adapter = new Adapter();
     private List<AppEntry> all = List.of();
-    private record IndexedApp(AppEntry app, String text) {}
-    private List<IndexedApp> searchIndex = List.of();
+    private AppSearch.Catalog<AppEntry> searchIndex;
     private Predicate<AppEntry> isFavorite = app -> false;
 
     public AppDrawer(Context context, IconCache icons, Consumer<AppEntry> open, Consumer<AppEntry> toggleFavorite) {
@@ -56,7 +56,9 @@ public final class AppDrawer extends LinearLayout {
         // The drawer itself owns initial focus. The editor is entered only by a deliberate tap.
         setFocusableInTouchMode(true);
         setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
-        setBackground(Ui.workspaceBackdrop(context));
+        setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{Ui.palette().surfaceHigh(), Ui.palette().bg(), Ui.palette().surface()}));
         int pad = Ui.dp(context, PADDING_DP);
         setPadding(pad, pad, pad, 0);
 
@@ -127,9 +129,17 @@ public final class AppDrawer extends LinearLayout {
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setPadding(Ui.dp(context, 12), Ui.dp(context, 12), 0, Ui.dp(context, 12));
         bar.addView(search, new LayoutParams(0, -2, 1));
-        android.widget.ImageButton clear = Ui.iconButton(context, R.drawable.ic_close, R.string.apps_search_clear);
+        clear = Ui.iconButton(context, R.drawable.ic_close, R.string.apps_search_clear);
         clear.setOnClickListener(v -> search.setText(""));
         bar.addView(clear, new LayoutParams(Ui.dp(context, Ui.MIN_TOUCH_DP), Ui.dp(context, Ui.MIN_TOUCH_DP)));
+        favoritesButton = Ui.iconButton(context, R.drawable.ic_favorite_filter, R.string.apps_only_favorites);
+        favoritesButton.setBackground(Ui.dockControl(context));
+        favoritesButton.setOnClickListener(v -> {
+            favoritesOnly = !favoritesOnly;
+            filter();
+            gridToStart();
+        });
+        bar.addView(favoritesButton, new LayoutParams(Ui.dp(context, Ui.MIN_TOUCH_DP), Ui.dp(context, Ui.MIN_TOUCH_DP)));
         addView(bar, new LayoutParams(-1, -2));
 
         empty = Ui.text(context, context.getString(R.string.apps_empty), 15, false, R.color.text_muted);
@@ -139,7 +149,9 @@ public final class AppDrawer extends LinearLayout {
 
         grid = new GridView(context);
         grid.setAdapter(adapter);
-        grid.setVerticalSpacing(Ui.dp(context, 4));
+        grid.setVerticalSpacing(Ui.dp(context, 8));
+        grid.setHorizontalSpacing(Ui.dp(context, 8));
+        empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         grid.setClipToPadding(false);
         grid.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 12));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
@@ -154,10 +166,11 @@ public final class AppDrawer extends LinearLayout {
         });
         addView(grid, new LayoutParams(-1, 0, 1));
 
+        filter();
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable s) { filter(); }
+            @Override public void afterTextChanged(Editable s) { filter(); grid.setSelection(0); }
         });
     }
 
@@ -185,10 +198,7 @@ public final class AppDrawer extends LinearLayout {
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
         if (!all.equals(apps)) {
             all = List.copyOf(apps);
-            List<IndexedApp> indexed = new ArrayList<>(all.size());
-            for (AppEntry app : all)
-                indexed.add(new IndexedApp(app, AppSearch.index(app.label, app.component.getPackageName())));
-            searchIndex = List.copyOf(indexed);
+            searchIndex = new AppSearch.Catalog<>(all, app -> app.label, app -> app.component.getPackageName());
         }
         isFavorite = favorite;
         filter();
@@ -204,27 +214,44 @@ public final class AppDrawer extends LinearLayout {
     }
 
     /** Clears the query when the drawer is opened again without opening the keyboard. */
+    private void gridToStart() { grid.setSelection(0); }
+
     public void reset() {
+        favoritesOnly = false;
         dismissSearchInput();
         requestFocus();
-        if (search.length() > 0) search.setText("");
+        if (search.length() > 0) search.setText(""); else filter();
         grid.setSelection(0);
     }
 
     private void filter() {
-        AppSearch.Query query = AppSearch.compile(search.getText().toString());
-        List<AppEntry> matches = new ArrayList<>();
-        for (IndexedApp entry : searchIndex)
-            if (query.matchesIndexed(entry.text())) matches.add(entry.app());
+        List<AppEntry> matches = searchIndex == null ? List.of() : searchIndex.search(search.getText().toString());
+        if (favoritesOnly) matches = matches.stream().filter(isFavorite).collect(java.util.stream.Collectors.toList());
+        boolean typing = search.length() != 0;
+        Ui.visible(clear, typing);
+        Ui.visible(favoritesButton, !typing);
+        Ui.setActive(favoritesButton, favoritesOnly);
+        String action = getContext().getString(favoritesOnly ? R.string.apps_everything : R.string.apps_only_favorites);
+        favoritesButton.setContentDescription(action);
+        favoritesButton.setTooltipText(action);
+        search.setHint(favoritesOnly ? R.string.home_favorites : R.string.apps_search_hint);
+        empty.setText(favoritesOnly && !typing ? R.string.apps_no_favorites : R.string.apps_empty);
         adapter.items = matches;
         adapter.notifyDataSetChanged();
         Ui.visible(empty, matches.isEmpty() && !all.isEmpty());
     }
 
-    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        int inner = w - getPaddingLeft() - getPaddingRight();
-        grid.setNumColumns(DashboardGeometry.columns(inner, Ui.dp(getContext(), 104), 8));
+    private int measuredColumns;
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // Establish cell widths before GridView measures and recycles the first row.
+        int inner = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+        int columns = DashboardGeometry.columns(inner, Ui.dp(getContext(), 114), 8);
+        if (columns != measuredColumns) {
+            measuredColumns = columns;
+            grid.setNumColumns(columns);
+        }
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     private final class Adapter extends BaseAdapter {
@@ -235,9 +262,11 @@ public final class AppDrawer extends LinearLayout {
 
         @Override public View getView(int position, View convertView, ViewGroup parent) {
             AppEntry app = getItem(position);
-            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 44);
+            AppTile tile = convertView instanceof AppTile ? (AppTile) convertView : new AppTile(getContext(), icons, app, 50);
             if (tile.entry != app) tile.bind(app);
-            tile.label.setTextColor(Ui.color(getContext(), isFavorite.test(app) ? R.color.accent : R.color.text));
+            tile.setFavorite(isFavorite.test(app));
+            tile.setFocusable(false);
+            if (convertView != null) tile.forceLayout();
             return tile;
         }
     }

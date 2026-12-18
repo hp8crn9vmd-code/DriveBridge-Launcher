@@ -36,6 +36,8 @@ public final class MusicWidget extends LinearLayout {
         previous=Ui.iconButton(context,R.drawable.ic_previous,R.string.music_previous);
         playPause=Ui.iconButton(context,R.drawable.ic_play,R.string.music_play_pause);
         next=Ui.iconButton(context,R.drawable.ic_next,R.string.music_next);
+        playPause.setBackground(Ui.pressable(context, Ui.color(context, R.color.accent_dim), Ui.dp(context, 24)));
+        controls.setPadding(0,Ui.dp(context,8),0,0);
         int size=Ui.dp(context,48);
         for(ImageButton button:new ImageButton[]{previous,playPause,next})
             controls.addView(button,new LayoutParams(0,size,1));
@@ -59,6 +61,8 @@ public final class MusicWidget extends LinearLayout {
         Ui.visible(artist,false);
         Ui.visible(controls,false);
         playPause.setImageResource(R.drawable.ic_play);
+        playPause.setContentDescription(getContext().getString(R.string.music_play_pause));
+        playPause.setTooltipText(playPause.getContentDescription());
         status.setText(allowed?R.string.widget_music_waiting:R.string.widget_music_disconnected);
         Ui.visible(status,true);
     }
@@ -76,5 +80,7 @@ public final class MusicWidget extends LinearLayout {
         Ui.visible(status,false);
         Ui.visible(controls,true);
         playPause.setImageResource(track.isPlaying()?R.drawable.ic_pause:R.drawable.ic_play);
+        playPause.setContentDescription(getContext().getString(track.isPlaying()?R.string.media_pause_action:R.string.media_play_action));
+        playPause.setTooltipText(playPause.getContentDescription());
     }
 }

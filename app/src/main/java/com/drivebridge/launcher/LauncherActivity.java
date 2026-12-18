@@ -211,6 +211,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        microphoneResult=null;
+        if(voicePanel!=null)voicePanel.close();
         invalidateNotifications();
         invalidateMedia();
         invalidateSingleLaunch();
@@ -267,12 +269,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        resumeVoicePermission();
         applyMotion(true);
         readNotifications();
         maybeAutoLaunch();
     }
 
     @Override protected void onPause() {
+        if(voicePanel!=null)voicePanel.close();
         backFallback.invalidate();
         choiceEpoch++;
         cancelCatalogGesture();
@@ -325,6 +329,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onDestroy() {
+        if(voicePanel!=null)voicePanel.destroy();
         prefs.raw().unregisterOnSharedPreferenceChangeListener(this);
         unregisterReceiver(catalogChanges);
         catalogLabels.clear();
@@ -374,7 +379,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
-        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp);
+        home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, () -> openConfiguredShortcut(prefs.voiceApp()), this::openPhoneApp,
+                this::apps, () -> musicShortcut(false), () -> musicShortcut(true),
+                this::settings, this::chooseWorkspace, this::configureSplit);
+        home.onChromeChanged(this::updateHomeChrome);
+        home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
         mainArea.addView(home, new FrameLayout.LayoutParams(-1, -1));
@@ -406,6 +415,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         Ui.visible(status, false);
 
         dock = new DockBar(this, icons, this);
+        dock.home.setOnLongClickListener(v->{
+            if(started && resumed && !splitPending && !resetInterruptedSplit) {
+                home();
+                openVoiceApp();
+            }
+            return true;
+        });
         dockPx = Ui.dp(this, DOCK_DP);
         root.addView(dock, new LinearLayout.LayoutParams(-1, dockPx));
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -478,6 +494,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         updateCatalogControl();
         dock.setMusicActive(next.music());
         dock.showClock(!next.music());
+        updateHomeChrome();
         syncWeather();
         traceWorkspaceMode();
     }
@@ -935,11 +952,22 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         mainArea.addView(settings,2,new FrameLayout.LayoutParams(-1,-1));
     }
 
+    private void updateHomeChrome() {
+        if(dock==null || home==null)return;
+        boolean dashboard=home.dashboardVisible() && page==Page.HOME && !target
+                && !splitRequested && !splitPending && catalogApplied==null;
+        Ui.visible(dock,!dashboard);
+        if(side!=null)Ui.visible(side,!dashboard);
+        home.allowSplit(host.canSplit());
+    }
+
     private void showPage(Page next) {
+        if(next!=Page.HOME && voicePanel!=null)voicePanel.close();
         backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
         if(next==Page.SETTINGS)ensureSettings();
         page = next;
+        updateHomeChrome();
         Ui.visible(home, next == Page.HOME);
         Ui.visible(drawer, next == Page.APPS);
         if(settings!=null)Ui.visible(settings, next == Page.SETTINGS);
@@ -969,7 +997,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         });
     }
 
+    private final Runnable dismissStandalone = () -> {
+        if (!host.connected() && getString(R.string.status_standalone).contentEquals(status.getText()))
+            hideStatus();
+    };
+
     private void showStatus(int message) {
+        status.removeCallbacks(dismissStandalone);
+        if (message == R.string.status_standalone) status.postDelayed(dismissStandalone, 3500);
         status.setText(message);
         Ui.visible(status, true);
     }
@@ -998,6 +1033,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         List<AppEntry> list = catalog.resolve(favorites.items());
         dock.setFavorites(list);
         home.setFavorites(list);
+        refreshRecentPair();
         ComponentName nav = prefs.navigationApp();
         home.setNavigation(nav == null ? null : catalog.find(nav.flattenToString()));
         ComponentName voice = prefs.voiceApp();
@@ -1019,6 +1055,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     // ---------------------------------------------------------------- dock actions
 
     @Override public void home() {
+        home.resetBoard();
         cancelWorkspaceRestoreByUser();
         invalidateSingleLaunch();
         catalogRequested=false;
@@ -1074,7 +1111,106 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         layoutChanged();
     }
 
-    private void openVoiceApp() { openConfiguredShortcut(prefs.voiceApp()); }
+    private void musicShortcut(boolean change) {
+        if (!started || !resumed || page != Page.HOME || target || splitPending || resetInterruptedSplit) return;
+        var storage = getSharedPreferences("dashboard", MODE_PRIVATE);
+        AppEntry selected = catalog.find(storage.getString("musicComponent", null));
+        if (!change && selected != null) {
+            open(selected);
+            return;
+        }
+        List<AppEntry> choices = catalog.entries();
+        if (choices.isEmpty()) { showStatus(R.string.status_connecting); return; }
+        long epoch = ++choiceEpoch;
+        com.drivebridge.launcher.ui.PairPicker.show(this,getString(R.string.drive_choose_music),
+                choices,null,app -> {
+                    if (!started || !resumed || epoch != choiceEpoch || page != Page.HOME || target
+                            || splitPending || resetInterruptedSplit || catalog.find(app.key) == null) return;
+                    storage.edit().putString("musicComponent",app.key).apply();
+                    if (!change && host.connected()) open(app);
+                    else toast(getString(R.string.drive_music_set,app.label));
+                });
+    }
+
+    private com.drivebridge.launcher.voice.VoicePanel voicePanel;
+    private Boolean microphoneResult;
+
+    private boolean voiceVisible() {
+        return started && resumed && page==Page.HOME && !target && !splitPending
+                && !resetInterruptedSplit && !isFinishing() && !isDestroyed();
+    }
+
+    private void openVoiceApp() {
+        if(!voiceVisible())return;
+        if(voicePanel==null)voicePanel=new com.drivebridge.launcher.voice.VoicePanel(this,this::voiceAction);
+        voicePanel.show(true);
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results) {
+        super.onRequestPermissionsResult(code,names,results);
+        if(code==com.drivebridge.launcher.voice.VoicePanel.MIC) {
+            microphoneResult=results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            main.post(this::resumeVoicePermission);
+        }
+    }
+
+    private void resumeVoicePermission() {
+        if(!resumed || microphoneResult==null)return;
+        boolean allowed=microphoneResult;
+        microphoneResult=null;
+        if(voiceVisible() && voicePanel!=null)voicePanel.show(allowed);
+    }
+
+    private void voiceAction(com.drivebridge.launcher.core.VoiceCommand command) {
+        if(!voiceVisible())return;
+        switch(command.action()) {
+            case APPS -> apps();
+            case NAVIGATE, IN_APP -> voiceDestination(command);
+            case HOME -> home.resetBoard();
+            case FAVORITES -> home.voicePage(1);
+            case OPTIONS -> home.voicePage(2);
+            case SETTINGS -> settings();
+            case MAP -> map();
+            case PHONE -> openPhoneApp();
+            case MUSIC -> musicShortcut(false);
+            case SPLIT -> configureSplit();
+            case NOTIFICATIONS -> notifications();
+            case NEXT, TOGGLE_PLAYBACK, PLAY, PAUSE -> {
+                if(!mediaWanted()){toast("Media control unavailable");return;}
+                int run=session;
+                long revision=mediaRevision;
+                long ticket=++choiceEpoch;
+                host.nowPlaying(track->{
+                    if(!voiceVisible() || session!=run || mediaRevision!=revision
+                            || ticket!=choiceEpoch || !mediaWanted())return;
+                    if(track==null){toast("No active media session");return;}
+                    if((command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.PLAY && track.isPlaying())
+                            || (command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.PAUSE && !track.isPlaying()))return;
+                    sendMediaCommand(command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.NEXT
+                            ?ProfileContract.MEDIA_NEXT:ProfileContract.MEDIA_PLAY_PAUSE);
+                });
+            }
+            case OPEN, SEARCH -> {
+                List<AppEntry> entries=new java.util.ArrayList<>(catalog.entries());
+                List<String> names=new java.util.ArrayList<>();
+                for(AppEntry entry:entries)names.add(entry.label);
+                List<AppEntry> matches=new java.util.ArrayList<>();
+                for(int index:command.matches(names))matches.add(entries.get(index));
+                if(matches.isEmpty()){toast("No matching apps");return;}
+                if(matches.size()==1 && command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.OPEN
+                        && command.exact(matches.get(0).label)){
+                    open(matches.get(0));
+                    return;
+                }
+                int run=session;
+                long ticket=++choiceEpoch;
+                com.drivebridge.launcher.ui.PairPicker.show(this,"Matching apps",matches,null,app->{
+                    if(voiceVisible() && run==session && ticket==choiceEpoch && catalog.find(app.key)!=null)open(app);
+                });
+            }
+            case UNKNOWN -> toast("Command unclear");
+        }
+    }
     private void openPhoneApp() { openConfiguredShortcut(prefs.phoneApp()); }
 
     private void openConfiguredShortcut(ComponentName selected) {
@@ -1115,9 +1251,41 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void refreshSplitControl() {
+        updateHomeChrome();
         if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed,
                 resetInterruptedSplit || splitPending || (splitRequested && !splitConfirmed));
+        refreshRecentPair();
         traceWorkspaceMode();
+    }
+
+    private SavedPairs.Pair recentCandidate() {
+        if (!ready || page != Page.HOME || target || !host.canSplit() || splitRequested ||
+                splitPending || resetInterruptedSplit) return null;
+        return prefs.savedPairs().latestAvailable(catalog.keys());
+    }
+
+    private void refreshRecentPair() {
+        if (home == null) return;
+        SavedPairs.Pair pair = recentCandidate();
+        if (pair == null) {
+            home.setRecentPair(null, null);
+            return;
+        }
+        home.setRecentPair(getString(R.string.home_open_pair, pairLabel(pair)), () -> {
+            if (workspaceChoice() == null || dockPx <= 0 || !pair.equals(recentCandidate())) {
+                refreshRecentPair();
+                showStatus(R.string.split_unavailable);
+                return;
+            }
+            ComponentName first = ComponentName.unflattenFromString(pair.first);
+            ComponentName next = ComponentName.unflattenFromString(pair.second);
+            if (first == null || next == null) return;
+            cancelWorkspaceRestoreByUser();
+            choiceEpoch++;
+            prefs.setSplitRatio(pair.ratio);
+            saveConfirmedPair = true;
+            requestSplit(first, next);
+        });
     }
 
     @Override public void toggleSplit() {
@@ -1138,7 +1306,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         if (splitRequested) {
             // An observed pair is resized in place; a different pair starts after exiting two-app mode.
-            if (splitConfirmed) chooseRatio(R.string.split_change_size, ratio -> {
+            if (splitConfirmed) chooseRatio(getString(R.string.split_change_size), ratio -> {
                 if (choiceToken.matches(workspaceChoice())) resizeSplit(ratio);
             });
             return;
@@ -1162,6 +1330,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                         ComponentName first = ComponentName.unflattenFromString(pair.first);
                         ComponentName next = ComponentName.unflattenFromString(pair.second);
                         if (first == null || next == null || dockPx <= 0) return;
+                        if (catalog.find(pair.first) == null || catalog.find(pair.second) == null) {
+                            showStatus(R.string.split_unavailable);
+                            return;
+                        }
                         prefs.setSplitRatio(pair.ratio);
                         saveConfirmedPair = true;
                         requestSplit(first, next);
@@ -1179,6 +1351,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     SavedPairs pairs = prefs.savedPairs();
                     if (pairs.remove(saved.get(index).first, saved.get(index).second)) {
                         prefs.setSavedPairs(pairs);
+                        refreshRecentPair();
                         showStatus(R.string.split_pair_removed);
                     }
                 }).setNegativeButton(R.string.action_cancel, null).show();
@@ -1191,40 +1364,49 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return getString(R.string.split_pair_label, a == null ? pair.first : a.label, b == null ? pair.second : b.label, ratio);
     }
 
-    private void chooseNewPair(WorkspaceChoice choiceToken) {
-        ComponentName first = prefs.navigationApp() != null ? prefs.navigationApp() : current;
-        if (first == null) {
-            settings();
-            showStatus(R.string.split_choose_navigation);
-            return;
-        }
-        List<AppEntry> choices = new ArrayList<>();
-        for (AppEntry app : catalog.entries()) {
-            if (!app.component.getPackageName().equals(first.getPackageName())) choices.add(app);
-        }
-        if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
-        String[] names = choices.stream().map(app -> app.label).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle(R.string.split_choose_second)
-                .setItems(names, (dialog, index) -> {
-                    if (choiceToken.matches(workspaceChoice()) && host.canSplit())
-                        chooseSplitRatio(first, choices.get(index).component, choiceToken);
-                }).setNegativeButton(R.string.action_cancel, null).show();
+    private void chooseNewPair(WorkspaceChoice token) {
+        ComponentName preferred = prefs.navigationApp();
+        AppEntry first = preferred == null ? null : catalog.find(preferred.flattenToString());
+        if (first == null && current != null) first = catalog.find(current.flattenToString());
+        pickPairApp(first, token);
     }
 
-    private void chooseSplitRatio(ComponentName first, ComponentName next, WorkspaceChoice choiceToken) {
-        chooseRatio(R.string.split_ratio, ratio -> {
-            if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
+    private void pickPairApp(AppEntry first, WorkspaceChoice token) {
+        if (!token.matches(workspaceChoice()) || !host.canSplit() || dockPx <= 0) return;
+        List<AppEntry> choices = new ArrayList<>();
+        for (AppEntry app : catalog.entries()) {
+            if (first == null || !app.component.getPackageName().equals(first.component.getPackageName()))
+                choices.add(app);
+        }
+        if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
+        String title = first == null ? getString(R.string.split_choose_first)
+                : getString(R.string.split_choose_second, first.label);
+        com.drivebridge.launcher.ui.PairPicker.show(this, title, choices,
+                first == null ? null : () -> pickPairApp(null, token), picked -> {
+                    if (!token.matches(workspaceChoice()) || !host.canSplit()) return;
+                    if (first == null) pickPairApp(picked, token);
+                    else chooseSplitRatio(first, picked, token);
+                });
+    }
+
+    private void chooseSplitRatio(AppEntry first, AppEntry next, WorkspaceChoice token) {
+        chooseRatio(getString(R.string.split_pair_sizes, first.label, next.label), ratio -> {
+            if (token.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
+                if (catalog.find(first.key) == null || catalog.find(next.key) == null) {
+                    showStatus(R.string.split_unavailable);
+                    return;
+                }
                 prefs.setSplitRatio(ratio);
                 saveConfirmedPair = true;
-                requestSplit(first, next);
+                requestSplit(first.component, next.component);
             }
         });
     }
 
-    private void chooseRatio(int title, java.util.function.IntConsumer chosen) {
-        int[] ratios = {250, 333, 500, 667, 750};
-        String[] labels = {"25 / 75", "33 / 67", "50 / 50", "67 / 33", "75 / 25"};
-        int selected = 2;
+    private void chooseRatio(String title, java.util.function.IntConsumer chosen) {
+        int[] ratios = {250, 333, 400, 500, 600, 667, 750};
+        String[] labels = {"25 / 75", "33 / 67", "40 / 60", "50 / 50", "60 / 40", "67 / 33", "75 / 25"};
+        int selected = 3;
         for (int i = 0; i < ratios.length; i++) if (ratios[i] == prefs.splitRatio()) selected = i;
         int[] choice = {selected};
         new AlertDialog.Builder(this).setTitle(title)
@@ -1527,14 +1709,69 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
     }
 
-    private void launch(ComponentName component) {
+    private void voiceDestination(com.drivebridge.launcher.core.VoiceCommand command) {
+        if(!voiceVisible() || splitRequested || launchRequests.pending()){
+            toast("Return to single-app mode and try again");
+            return;
+        }
+        boolean route=command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.NAVIGATE;
+        String name=command.appName();
+        boolean maps=route || java.util.Set.of("maps","google maps","الخرائط","خرائط","خرائط جوجل","خرائط غوغل").contains(name);
+        AppEntry app=null;
+        var search=new com.drivebridge.launcher.core.VoiceCommand(
+                com.drivebridge.launcher.core.VoiceCommand.Action.OPEN,name);
+        for(AppEntry entry:catalog.entries()){
+            if(maps ? !"com.google.android.apps.maps".equals(entry.component.getPackageName()) : !search.exact(entry.label))continue;
+            if(app!=null && !maps){toast("Multiple matching apps. Choose one from Apps.");return;}
+            app=entry;
+            if(maps)break;
+        }
+        if(app==null){toast(maps?"Google Maps is not available":"App not found");return;}
+        String query=command.payload();
+        Intent request=maps ? new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(
+                (route?"google.navigation:q=":"geo:0,0?q=")+android.net.Uri.encode(query)+(route?"&mode=d":"")))
+                :new Intent(Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY,query);
+        request.setPackage(app.component.getPackageName());
+        request.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ComponentName destination=request.resolveActivity(getPackageManager());
+        if(destination==null || !app.component.getPackageName().equals(destination.getPackageName())){
+            toast("This app does not expose a compatible search or navigation action");
+            return;
+        }
+        request.setComponent(destination);
+        cancelWorkspaceRestoreByUser();
+        autoLaunch.cancel();
+        if(!host.connected()){
+            if(getDisplay()!=null && getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY)
+                sendVoiceIntent(request);
+            else showStatus(R.string.status_standalone);
+            return;
+        }
+        // Obtain the ordinary launch authorization before requesting any public app action.
+        launch(app.component,request);
+    }
+
+    private void sendVoiceIntent(Intent request) {
+        Display display=getDisplay();
+        if(display==null || !display.isValid()){toast("Display unavailable");return;}
+        try {
+            var options=android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display.getDisplayId());
+            startActivity(request,options.toBundle());
+        } catch(android.content.ActivityNotFoundException | SecurityException | IllegalArgumentException rejected){
+            toast("This app cannot handle the request on this display");
+        }
+    }
+
+    private void launch(ComponentName component) { launch(component,null); }
+
+    private void launch(ComponentName component,Intent request) {
         backFallback.invalidate();
         if (component == null || splitPending) return;
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
         if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
         if (!ready) { showStatus(R.string.status_connecting); layoutChanged(); return; }
-        if (!launchRequests.pending() && component.equals(current)) {
+        if (request==null && !launchRequests.pending() && component.equals(current)) {
             // The host keeps the task while the launcher is shown: reveal it instead of relaunching.
             target = true;
             showPage(page);
@@ -1549,10 +1786,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         host.launch(component, accepted -> {
             if (!launchRequests.complete(ticket, session) || !started) return;
             if (!accepted) { showStatus(R.string.status_rejected); return; }
+            if(request!=null && (!voiceVisible() || !host.connected() || !host.canLaunch() || !ready))return;
             // Accepted means queued; HeadSwap still validates and places the window.
             current = component;
             target = true;
             hideStatus();
+            if(request!=null)sendVoiceIntent(request);
             showPage(page);
             layoutChanged();
         });
