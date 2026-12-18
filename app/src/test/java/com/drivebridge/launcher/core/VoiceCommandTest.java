@@ -29,4 +29,26 @@ public class VoiceCommandTest {
         assertTrue(VoiceCommand.parse("افتح واتساب").exact("WhatsApp"));
         assertTrue(VoiceCommand.parse("open unknown").matches(names).isEmpty());
     }
+    @Test public void streetAddressesPreserveSpellingPunctuationAndNumbers() {
+        for(String prefix:List.of("ابدأ رحلة إلى ","ابداء رحلة الى ","خذني إلى ","وديني على ","Navigate to ","Start a trip to ")) {
+            String address="شارع الملك عبدالله الثاني، عمّان 12";
+            var result=VoiceCommand.parse(prefix+address);
+            assertEquals(NAVIGATE,result.action());
+            assertEquals(address,result.payload());
+        }
+        assertEquals("Main St, 12 & 3",VoiceCommand.parse("Take me to Main St, 12 & 3").payload());
+        assertEquals(UNKNOWN,VoiceCommand.proposal("NAVIGATE").action());
+        assertEquals(UNKNOWN,VoiceCommand.proposal("IN_APP").action());
+        assertNotEquals(NAVIGATE,VoiceCommand.parse("لا تبدأ رحلة إلى عمان").action());
+        assertNotEquals(NAVIGATE,VoiceCommand.parse("navigate to ").action());
+    }
+    @Test public void separateSearchFromLauncherLookup() {
+        var result=VoiceCommand.parse("ابحث داخل الخرائط عن أقرب محطة شحن");
+        assertEquals(IN_APP,result.action());
+        assertEquals("الخرائط",result.appName());
+        assertEquals("أقرب محطة شحن",result.payload());
+        assertEquals("maps",VoiceCommand.parse("Search in Maps for coffee").appName());
+        assertEquals(SEARCH,VoiceCommand.parse("ابحث عن الخرائط").action());
+        assertEquals(UNKNOWN,VoiceCommand.parse("search in Maps for a\nb").action());
+    }
 }

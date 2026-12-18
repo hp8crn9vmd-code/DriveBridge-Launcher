@@ -26,7 +26,7 @@ public final class VoicePanel {
     private SpeechRecognizer recognizer;
     private TextView state;
     private EditText input;
-    private Button run, download;
+    private Button run;
     private int generation;
     private VoiceCommand proposal;
     private String language;
@@ -83,7 +83,7 @@ public final class VoicePanel {
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(state);
         input=new EditText(context);
-        input.setHint("Open apps, maps, favorites or an app by name");
+        input.setHint("Navigate to a street or open an app");
         input.setSingleLine();
         input.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -107,15 +107,15 @@ public final class VoicePanel {
             public void afterTextChanged(android.text.Editable s){
                 invalidate();
                 run.setText("Run");
-                download.setVisibility(View.GONE);
+
                 state.setText("Local commands • Run to submit");
             }
         });
         LinearLayout tools=new LinearLayout(context);
         body.addView(tools);
-        button(tools,"Check Nano",()->infer("",false));
-        download=button(tools,"Download",()->infer("",true));
-        download.setVisibility(View.GONE);
+        button(tools,"Examples",()->state.setText("Navigate to Main Street • Search in Maps for coffee • Open apps"));
+
+
         button(tools,"Cancel",this::close);
         ScrollView scroll=new ScrollView(context);
         scroll.addView(body);
@@ -129,10 +129,12 @@ public final class VoicePanel {
             listen(language);
     }
 
-    private void listen(String tag) {
+    private void listen(String tag) { listen(tag,null); }
+
+    private void listen(String tag,VoiceCommand route) {
         invalidate();
         run.setText("Run");
-        download.setVisibility(View.GONE);
+
         language=tag;
         owner.getSharedPreferences("dashboard",0).edit().putString("voice_language",tag).apply();
         if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(owner)){
@@ -144,12 +146,13 @@ public final class VoicePanel {
             owner.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);
             return;
         }
-        input.setText("");
+        if(route==null)input.setText("");
+        else {proposal=route;run.setText("Start");}
         int token=generation;
         try {
             recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(owner);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle b){if(live(token))state.setText("Listening • "+tag);}
+                public void onReadyForSpeech(Bundle b){if(live(token))state.setText(route==null?"Listening • "+tag:"Say Start or Cancel • "+tag);}
                 public void onBeginningOfSpeech(){}
                 public void onRmsChanged(float f){}
                 public void onBufferReceived(byte[] b){}
@@ -157,6 +160,7 @@ public final class VoicePanel {
                 public void onError(int code){
                     if(!live(token))return;
                     invalidate();
+                    run.setText("Run");
                     state.setText(code==12 || code==13?"Install the offline speech language or type a command."
                             :"Speech unavailable or unclear. Tap a language to retry, or type.");
                 }
@@ -164,8 +168,22 @@ public final class VoicePanel {
                     if(!live(token))return;
                     List<String> lines=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(lines==null || lines.isEmpty()){onError(7);return;}
+                    if(route!=null){
+                        String reply=VoiceCommand.normalize(lines.get(0));
+                        if(java.util.Set.of("start","yes","confirm","ابدا","نعم","تاكيد","انطلق").contains(reply))
+                            dispatch(route);
+                        else close();
+                        return;
+                    }
                     input.setText(lines.get(0));
                     submit();
+                    if(proposal!=null && proposal.action()==VoiceCommand.Action.NAVIGATE){
+                        int pending=generation;
+                        VoiceCommand trip=proposal;
+                        input.postDelayed(()->{
+                            if(live(pending) && proposal==trip)listen(tag,trip);
+                        },650);
+                    }
                 }
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int i,Bundle b){}
@@ -177,6 +195,7 @@ public final class VoicePanel {
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
         } catch(RuntimeException failure) {
             invalidate();
+            run.setText("Run");
             state.setText("Speech service unavailable. Type a command.");
         }
     }
@@ -186,8 +205,14 @@ public final class VoicePanel {
         String text=input.getText().toString().trim();
         if(text.isEmpty() || text.length()>160){state.setText("Enter a short command.");return;}
         VoiceCommand command=VoiceCommand.parse(text);
-        if(command.action()!=VoiceCommand.Action.UNKNOWN)dispatch(command);
-        else infer(text,false);
+        if(command.action()==VoiceCommand.Action.NAVIGATE){
+            invalidate();
+            proposal=command;
+            state.setText("Start driving directions in Google Maps?");
+            input.setSelection(input.length());
+            run.setText("Start");
+        } else if(command.action()!=VoiceCommand.Action.UNKNOWN)dispatch(command);
+        else infer(text);
     }
 
     private void dispatch(VoiceCommand command) {
@@ -195,24 +220,19 @@ public final class VoicePanel {
         execute.accept(command);
     }
 
-    private void infer(String text,boolean install) {
+    private void infer(String text) {
         invalidate();
         int token=generation;
         run.setText("Run");
-        download.setVisibility(View.GONE);
-        state.setText(install?"Downloading Gemini Nano…":text.isEmpty()?"Checking Gemini Nano…":"Asking Gemini Nano…");
+
+        state.setText("Understanding command…");
         work=worker.submit(()->{
-            LocalNano.Result result=LocalNano.run(text,install);
+            LocalNano.Result result=LocalNano.run(text);
             owner.runOnUiThread(()->{
                 if(!live(token))return;
                 switch(result.state()){
-                    case OFFLINE -> state.setText("Gemini Nano unavailable. Try a direct command like Open apps.");
-                    case FAILED -> state.setText("Nano request failed. Try Open apps or check AICore.");
-                    case DOWNLOADING -> state.setText("Nano download in progress. Check again later.");
-                    case DOWNLOAD -> {
-                        download.setVisibility(View.VISIBLE);
-                        state.setText("Gemini Nano requires a model download. Data charges may apply.");
-                    }
+                    case OFFLINE -> state.setText("Direct commands available. Try Navigate to followed by an address.");
+                    case FAILED -> state.setText("Try a direct command such as Open apps.");
                     case READY -> {
                         if(result.command()==null)state.setText("Gemini Nano ready on this device.");
                         else if(result.command().action()==VoiceCommand.Action.UNKNOWN)

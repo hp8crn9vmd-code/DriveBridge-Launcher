@@ -1165,6 +1165,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if(!voiceVisible())return;
         switch(command.action()) {
             case APPS -> apps();
+            case NAVIGATE, IN_APP -> voiceDestination(command);
             case HOME -> home.resetBoard();
             case FAVORITES -> home.voicePage(1);
             case OPTIONS -> home.voicePage(2);
@@ -1708,14 +1709,69 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
     }
 
-    private void launch(ComponentName component) {
+    private void voiceDestination(com.drivebridge.launcher.core.VoiceCommand command) {
+        if(!voiceVisible() || splitRequested || launchRequests.pending()){
+            toast("Return to single-app mode and try again");
+            return;
+        }
+        boolean route=command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.NAVIGATE;
+        String name=command.appName();
+        boolean maps=route || java.util.Set.of("maps","google maps","الخرائط","خرائط","خرائط جوجل","خرائط غوغل").contains(name);
+        AppEntry app=null;
+        var search=new com.drivebridge.launcher.core.VoiceCommand(
+                com.drivebridge.launcher.core.VoiceCommand.Action.OPEN,name);
+        for(AppEntry entry:catalog.entries()){
+            if(maps ? !"com.google.android.apps.maps".equals(entry.component.getPackageName()) : !search.exact(entry.label))continue;
+            if(app!=null && !maps){toast("Multiple matching apps. Choose one from Apps.");return;}
+            app=entry;
+            if(maps)break;
+        }
+        if(app==null){toast(maps?"Google Maps is not available":"App not found");return;}
+        String query=command.payload();
+        Intent request=maps ? new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(
+                (route?"google.navigation:q=":"geo:0,0?q=")+android.net.Uri.encode(query)+(route?"&mode=d":"")))
+                :new Intent(Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY,query);
+        request.setPackage(app.component.getPackageName());
+        request.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ComponentName destination=request.resolveActivity(getPackageManager());
+        if(destination==null || !app.component.getPackageName().equals(destination.getPackageName())){
+            toast("This app does not expose a compatible search or navigation action");
+            return;
+        }
+        request.setComponent(destination);
+        cancelWorkspaceRestoreByUser();
+        autoLaunch.cancel();
+        if(!host.connected()){
+            if(getDisplay()!=null && getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY)
+                sendVoiceIntent(request);
+            else showStatus(R.string.status_standalone);
+            return;
+        }
+        // Obtain the ordinary launch authorization before requesting any public app action.
+        launch(app.component,request);
+    }
+
+    private void sendVoiceIntent(Intent request) {
+        Display display=getDisplay();
+        if(display==null || !display.isValid()){toast("Display unavailable");return;}
+        try {
+            var options=android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display.getDisplayId());
+            startActivity(request,options.toBundle());
+        } catch(android.content.ActivityNotFoundException | SecurityException | IllegalArgumentException rejected){
+            toast("This app cannot handle the request on this display");
+        }
+    }
+
+    private void launch(ComponentName component) { launch(component,null); }
+
+    private void launch(ComponentName component,Intent request) {
         backFallback.invalidate();
         if (component == null || splitPending) return;
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
         if (!host.connected()) { showStatus(R.string.status_standalone); return; }
         if (!host.canLaunch()) { showStatus(R.string.status_no_launch); return; }
         if (!ready) { showStatus(R.string.status_connecting); layoutChanged(); return; }
-        if (!launchRequests.pending() && component.equals(current)) {
+        if (request==null && !launchRequests.pending() && component.equals(current)) {
             // The host keeps the task while the launcher is shown: reveal it instead of relaunching.
             target = true;
             showPage(page);
@@ -1730,10 +1786,12 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         host.launch(component, accepted -> {
             if (!launchRequests.complete(ticket, session) || !started) return;
             if (!accepted) { showStatus(R.string.status_rejected); return; }
+            if(request!=null && (!voiceVisible() || !host.connected() || !host.canLaunch() || !ready))return;
             // Accepted means queued; HeadSwap still validates and places the window.
             current = component;
             target = true;
             hideStatus();
+            if(request!=null)sendVoiceIntent(request);
             showPage(page);
             layoutChanged();
         });

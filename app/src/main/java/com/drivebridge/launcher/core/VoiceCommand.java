@@ -7,7 +7,7 @@ import java.util.ArrayList;
 /** Explicit commands run locally. Model answers can only nominate a visible action for review. */
 public record VoiceCommand(Action action, String query) {
     public enum Action { HOME, APPS, FAVORITES, OPTIONS, SETTINGS, MAP, PHONE, MUSIC,
-        NEXT, PLAY, PAUSE, TOGGLE_PLAYBACK, SPLIT, NOTIFICATIONS, OPEN, SEARCH, UNKNOWN }
+        NEXT, PLAY, PAUSE, TOGGLE_PLAYBACK, SPLIT, NOTIFICATIONS, OPEN, SEARCH, NAVIGATE, IN_APP, UNKNOWN }
 
     public static String normalize(String text) {
         return text.toLowerCase(Locale.ROOT).replaceAll("[\\u064B-\\u065F\\u0640]", "")
@@ -15,7 +15,30 @@ public record VoiceCommand(Action action, String query) {
             .replaceAll("[\\p{Punct}،؟؛]+", " ").trim().replaceAll("\\s+", " ");
     }
 
+    private static final java.util.regex.Pattern ROUTE=java.util.regex.Pattern.compile(
+        "^(?:please |لو سمحت )?(?:navigate to|drive to|take me to|start (?:a )?trip to|"
+        +"(?:ابدا|ابداء|ابدء|ابدأ|إبدأ|إبداء|أبدأ|ابدألي) (?:رحلة|رحله|الملاحة|التنقل) (?:الى|الي|إلى|إلي|ل)|"
+        +"خذني (?:الى|الي|إلى|إلي)|وديني (?:الى|الي|إلى|على)|وصلني (?:الى|الي|إلى|على)) +(.+)$",
+        java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern IN_APP=java.util.regex.Pattern.compile(
+        "^(?:please |لو سمحت )?(?:search (?:in|inside) (.+?) for |[اإ]بحث (?:في|داخل) (?:تطبيق )?(.+?) عن )(.+)$",
+        java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    public String appName() { return action==Action.IN_APP?query.substring(0,query.indexOf('\n')):""; }
+    public String payload() { return action==Action.IN_APP?query.substring(query.indexOf('\n')+1):query; }
+
     public static VoiceCommand parse(String raw) {
+        if(raw==null || raw.length()>160 || raw.chars().anyMatch(Character::isISOControl))return unknown();
+        String phrase=raw.trim().replaceAll(" +"," ");
+        var route=ROUTE.matcher(phrase);
+        if(route.matches() && !normalize(route.group(1)).isEmpty())
+            return new VoiceCommand(Action.NAVIGATE,route.group(1));
+        var inside=IN_APP.matcher(phrase);
+        if(inside.matches()){
+            String name=normalize(inside.group(1)!=null?inside.group(1):inside.group(2));
+            if(name.isEmpty() || normalize(inside.group(3)).isEmpty())return unknown();
+            return new VoiceCommand(Action.IN_APP,name+"\n"+inside.group(3));
+        }
         String s=normalize(raw).replaceFirst("^(please |لو سمحت )","")
                 .replaceFirst("( please| من فضلك)$","");
         if(s.isEmpty() || s.length()>160) return unknown();
@@ -46,7 +69,7 @@ public record VoiceCommand(Action action, String query) {
     public static VoiceCommand proposal(String result) {
         try {
             Action a=Action.valueOf(result.trim().toUpperCase(Locale.ROOT));
-            return a==Action.OPEN || a==Action.SEARCH ? unknown():new VoiceCommand(a,"");
+            return a==Action.OPEN || a==Action.SEARCH || a==Action.IN_APP || a==Action.NAVIGATE ? unknown():new VoiceCommand(a,"");
         } catch(IllegalArgumentException ignored) { return unknown(); }
     }
 

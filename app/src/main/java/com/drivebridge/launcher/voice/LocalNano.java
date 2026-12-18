@@ -1,6 +1,5 @@
 package com.drivebridge.launcher.voice;
 
-import com.google.mlkit.genai.common.DownloadCallback;
 import com.google.mlkit.genai.common.FeatureStatus;
 import com.google.mlkit.genai.prompt.Generation;
 import com.google.mlkit.genai.prompt.java.GenerativeModelFutures;
@@ -9,20 +8,14 @@ import java.util.concurrent.TimeUnit;
 
 /** Worker only. No cloud fallback or installed-app inventory in the prompt. */
 final class LocalNano {
-    enum State { READY, DOWNLOAD, DOWNLOADING, OFFLINE, FAILED }
+    enum State { READY, OFFLINE, FAILED }
     record Result(State state,VoiceCommand command) {}
-    static Result run(String text,boolean install) {
+    static Result run(String text) {
         try {
             var model=Generation.INSTANCE.getClient();
             try {
                 var client=GenerativeModelFutures.from(model);
                 int status=client.checkStatus().get(10,TimeUnit.SECONDS);
-                if(status==FeatureStatus.DOWNLOADABLE) {
-                    if(!install)return new Result(State.DOWNLOAD,null);
-                    client.download(new DownloadCallback() {}).get(10,TimeUnit.MINUTES);
-                    status=client.checkStatus().get(10,TimeUnit.SECONDS);
-                }
-                if(status==FeatureStatus.DOWNLOADING)return new Result(State.DOWNLOADING,null);
                 if(status!=FeatureStatus.AVAILABLE)return new Result(State.OFFLINE,null);
                 if(text.isEmpty())return new Result(State.READY,null);
                 String prompt="Classify one Arabic or English car launcher command. Return exactly one "
