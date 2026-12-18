@@ -375,7 +375,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         side = new SidePanel(this, this::sendMediaCommand);
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, this::openPhoneApp,
-                this::apps, () -> musicShortcut(false), () -> musicShortcut(true));
+                this::apps, () -> musicShortcut(false), () -> musicShortcut(true),
+                this::settings, this::chooseWorkspace, this::configureSplit);
+        home.onChromeChanged(this::updateHomeChrome);
         home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
@@ -480,6 +482,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         updateCatalogControl();
         dock.setMusicActive(next.music());
         dock.showClock(!next.music());
+        updateHomeChrome();
         syncWeather();
         traceWorkspaceMode();
     }
@@ -937,11 +940,21 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         mainArea.addView(settings,2,new FrameLayout.LayoutParams(-1,-1));
     }
 
+    private void updateHomeChrome() {
+        if(dock==null || home==null)return;
+        boolean dashboard=home.dashboardVisible() && page==Page.HOME && !target
+                && !splitRequested && !splitPending && catalogApplied==null;
+        Ui.visible(dock,!dashboard);
+        if(side!=null)Ui.visible(side,!dashboard);
+        home.allowSplit(host.canSplit());
+    }
+
     private void showPage(Page next) {
         backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
         if(next==Page.SETTINGS)ensureSettings();
         page = next;
+        updateHomeChrome();
         Ui.visible(home, next == Page.HOME);
         Ui.visible(drawer, next == Page.APPS);
         if(settings!=null)Ui.visible(settings, next == Page.SETTINGS);
@@ -1029,6 +1042,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     // ---------------------------------------------------------------- dock actions
 
     @Override public void home() {
+        home.resetBoard();
         cancelWorkspaceRestoreByUser();
         invalidateSingleLaunch();
         catalogRequested=false;
@@ -1146,6 +1160,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void refreshSplitControl() {
+        updateHomeChrome();
         if (dock != null) dock.setSplitState(host.canSplit(), splitConfirmed,
                 resetInterruptedSplit || splitPending || (splitRequested && !splitConfirmed));
         refreshRecentPair();

@@ -4,86 +4,71 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.View;
 
-/** Decorative voice waves and road illustration. Never shows a position, route or traffic. */
+/** Static artwork. The map shortcut is an illustration and contains no location or guidance. */
 final class DriveArt extends View {
     private final boolean voice;
-    private final boolean dim = Ui.palette() == com.drivebridge.launcher.core.Palette.NIGHT;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
-    private Shader base, glow;
-    private final float radius;
-
-    DriveArt(Context context, boolean voice) {
-        super(context);
-        this.voice = voice;
-        radius = Ui.dp(context, 22);
+    private final boolean dim=Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT;
+    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path=new Path();
+    private Shader sky, light;
+    DriveArt(Context c,boolean voice) {
+        super(c);
+        this.voice=voice;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
-
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        if (w <= 0 || h <= 0) return;
-        int[] colors = voice ? new int[]{0xff102666,0xff174db7,0xff168fc5}
-                : new int[]{0xff102339,0xff173a50,0xff126064};
-        base = new LinearGradient(0,0,w*.72f,h,colors,null,Shader.TileMode.CLAMP);
-        glow = new RadialGradient(w*.76f,h*.81f,Math.max(w,h)*.64f,
-                voice ? 0x9963eaff : 0x6640d9b3,0x00000000,Shader.TileMode.CLAMP);
+    @Override protected void onSizeChanged(int w,int h,int ow,int oh) {
+        if(w<=0 || h<=0)return;
+        sky=new LinearGradient(0,h*.55f,w,0,0xff003871,0xff00a6b9,Shader.TileMode.CLAMP);
+        light=new RadialGradient(w*.49f,h*.74f,w*.54f,0xff2ff7f5,0x0000cdd9,Shader.TileMode.CLAMP);
     }
-
-    @Override protected void onDraw(Canvas canvas) {
-        float w=getWidth(), h=getHeight();
+    private void polygon(Canvas c,int color,float... xy) {
         path.reset();
-        path.addRoundRect(0,0,w,h,radius,radius,Path.Direction.CW);
-        canvas.save();
-        canvas.clipPath(path);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setShader(base);
-        canvas.drawPaint(paint);
-        paint.setShader(glow);
-        canvas.drawPaint(paint);
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        if (voice) {
-            paint.setStrokeWidth(Math.max(1,h*.004f));
-            for (int i=0;i<20;i++) {
-                float f=i/19f;
-                paint.setColor(Color.argb(45+i*4,135,242,255));
-                path.reset();
-                path.moveTo(-w*.08f,h*(.57f+f*.4f));
-                path.cubicTo(w*.27f,h*(1.45f-f*.6f),w*.68f,h*(.15f+f*.84f),w*1.1f,h*(.86f-f*.34f));
-                canvas.drawPath(path,paint);
-            }
-        } else {
-            // A perspective highway, deliberately distinct from a live navigation surface.
-            paint.setColor(0x343de9cd);
-            paint.setStrokeWidth(h*.005f);
-            for (int i=-3;i<=6;i++) canvas.drawLine(w*.75f,h*.34f,w*i*.28f,h,paint);
-            for (int i=1;i<=6;i++) {
-                float y=h*(.34f+i*i*.018f);
-                canvas.drawLine(0,y,w,y,paint);
-            }
-            path.reset();
-            path.moveTo(w*.74f,h*.32f);
-            path.cubicTo(w*.65f,h*.57f,w*1.22f,h*.53f,w*.69f,h*1.13f);
-            path.lineTo(w*.12f,h*1.13f);
-            path.cubicTo(w*1.20f,h*.55f,w*.59f,h*.62f,w*.74f,h*.32f);
-            path.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xff103956);
-            canvas.drawPath(path,paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(h*.009f);
-            paint.setColor(0xff61efd8);
-            canvas.drawPath(path,paint);
-            path.reset();
-            path.moveTo(w*.74f,h*.34f);
-            path.cubicTo(w*.62f,h*.57f,w*1.22f,h*.56f,w*.43f,h*1.1f);
-            paint.setColor(0xbee4ffff);
-            paint.setPathEffect(new DashPathEffect(new float[]{h*.06f,h*.05f},0));
-            canvas.drawPath(path,paint);
-            paint.setPathEffect(null);
+        path.moveTo(xy[0],xy[1]);
+        for(int i=2;i<xy.length;i+=2)path.lineTo(xy[i],xy[i+1]);
+        path.close();
+        paint.setColor(color);
+        c.drawPath(path,paint);
+    }
+    @Override protected void onDraw(Canvas c) {
+        float w=getWidth(),h=getHeight();
+        if(voice){
+            paint.setShader(sky);
+            c.drawPaint(paint);
+            paint.setShader(light);
+            c.drawPaint(paint);
+            paint.setShader(null);
+            polygon(c,0xff063570,0,h*.98f,w,h*.43f,w,h,0,h);
+            polygon(c,0xff102155,0,h*.58f,w,h*1.04f,0,h);
+            polygon(c,0xe9091744,0,h*.98f,w*.4f,h*.76f,w*.84f,h,0,h);
+            polygon(c,0x80105789,w*.4f,h*.76f,w,h*.43f,w,h*.80f,w*.83f,h*.95f);
+            if(dim)c.drawColor(0x66000319);
+            return;
         }
-        if (dim) canvas.drawColor(0x77051120);
-        canvas.restore();
+        c.drawColor(dim?0xff243446:0xffe6ebef);
+        c.save();
+        c.rotate(21,w*.5f,h*.5f);
+        paint.setStyle(Paint.Style.STROKE);
+        for(int layer=0;layer<2;layer++){
+            paint.setColor(layer==0?(dim?0xff1c2630:0xffccd3da):(dim?0xff405368:0xfffefefe));
+            paint.setStrokeWidth((layer==0?2:0)+Ui.dp(getContext(),4));
+            for(int i=-4;i<10;i++) {
+                c.drawLine(w*i/6,-h,w*i/6,h*2,paint);
+                c.drawLine(-w,h*i/5,w*2,h*i/5,paint);
+            }
+        }
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(dim?0xff29594d:0xffb8e7d0);
+        c.drawRoundRect(w*.51f,h*.215f,w*.658f,h*.388f,6,6,paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Ui.dp(getContext(),13));
+        paint.setColor(dim?0xff245477:0xffa9dafa);
+        path.reset();
+        path.moveTo(-w*.25f,h);
+        path.cubicTo(w*.45f,h*.52f,w*.66f,h*.9f,w*1.18f,-h*.55f);
+        c.drawPath(path,paint);
+        paint.setStrokeWidth(Ui.dp(getContext(),8));
+        paint.setColor(dim?0xff806f45:0xffffda97);
+        c.drawLine(0,-h*.4f,w*.89f,h*1.1f,paint);
+        c.restore();
     }
 }

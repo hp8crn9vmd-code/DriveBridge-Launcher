@@ -255,4 +255,18 @@
     <string name="drive_choose_music">Choose a music app</string>
     <string name="drive_change_music">Hold to change music app</string>
     <string name="drive_music_set">Music shortcut set to %1$s</string>
+    <string name="board_explore">Find places to visit and plan your trip. Try saying</string>
+    <string name="board_nearby">What’s worth visiting nearby?</string>
+    <string name="board_route">Plan your commute and avoid delays. Try saying</string>
+    <string name="board_route_sample">How long will it take to get home?</string>
+    <string name="board_songs">Find music for your drive. Try saying</string>
+    <string name="board_song_sample">Play my driving playlist</string>
+    <string name="board_refresh">Next voice suggestion</string>
+    <string name="board_more">Next dashboard page</string>
+    <string name="board_shortcuts">Shortcuts</string>
+    <string name="board_map">Open map</string>
+    <string name="board_music">Choose music</string>
+    <string name="board_battery">Phone battery %1$d%%</string>
+    <string name="board_pages">Page %1$d of 3</string>
+    <string name="board_split">Split screen</string>
 </resources>

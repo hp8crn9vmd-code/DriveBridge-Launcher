@@ -1,171 +1,316 @@
 package com.drivebridge.launcher.ui;
 
+import android.appwidget.AppWidgetHostView;
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
+import android.os.BatteryManager;
+import android.view.*;
 import android.widget.*;
 import com.drivebridge.launcher.R;
-import com.drivebridge.launcher.core.DriveLayout;
 import com.drivebridge.launcher.apps.AppEntry;
+import com.drivebridge.launcher.core.BoardGeometry;
+import com.drivebridge.launcher.core.HostObservation;
+import java.util.function.IntConsumer;
 
-/** A compact control rail and two responsive panels, sharing the real widget views. */
-final class DriveBoard extends LinearLayout {
-    private final LinearLayout rail, panels, lower;
-    private final FrameLayout voice, map;
-    private final TextView time, date, voiceLabel, mapLabel;
-    private final View musicKey;
-    private DriveLayout shape;
+/** The rail and status stay fixed while the content pages change. */
+final class DriveBoard extends FrameLayout {
+    private final LinearLayout rail, body, cards, right, settings, status;
+    private final FrameLayout map, voice, fallback;
+    private final ScrollView favorites, options;
+    private final TextView time, heading, sample, mapLabel;
+    private final ImageView connection,battery;
+    private final ImageButton refresh;
+    private final TextView splitKey;
+    void allowSplit(boolean supported){ Ui.visible(splitKey,supported); }
+    private final LinearLayout dots;
+    private final View[] marks=new View[3];
+    final BoardPlayer player;
+    private int page, suggestion;
+    private float downX,downY;
+    private boolean swiping;
+    private AppWidgetHostView embedded;
+    private BoardGeometry geometry;
+    private int lastH,lastW;
     private int px(int dp) { return Ui.dp(getContext(),dp); }
 
-    DriveBoard(Context c, Runnable speak, Runnable navigate, Runnable call,
-               Runnable apps, Runnable player, Runnable changePlayer) {
+    DriveBoard(Context c,Runnable speak,Runnable navigate,Runnable call,Runnable apps,
+               Runnable openPlayer,Runnable changePlayer,IntConsumer command,
+               Runnable switchWidgets,Runnable openSettings,Runnable workspaces,Runnable split) {
         super(c);
-        rail = new LinearLayout(c);
-        rail.setBackground(Ui.glass(c,22));
-        rail.setGravity(Gravity.CENTER);
-        addKey(R.drawable.ic_drive_mic,R.string.drive_voice,speak);
-        addKey(R.drawable.ic_map,R.string.drive_map,navigate);
-        musicKey=addKey(R.drawable.ic_music,R.string.widget_music,player);
-        musicKey.setOnLongClickListener(v->{changePlayer.run();return true;});
-        musicKey.setTooltipText(c.getString(R.string.drive_change_music));
-        addKey(R.drawable.ic_drive_phone,R.string.drive_phone,call);
-        addKey(R.drawable.ic_apps,R.string.dock_apps,apps);
-        panels=new LinearLayout(c);
-        lower=new LinearLayout(c);
-        voice=panel(true,speak);
-        map=panel(false,navigate);
-        LinearLayout clock=overlay(voice);
-        time=Ui.text(c,"",40,true,R.color.text);
-        Ui.styleClock(time,46);
-        clock.addView(time,new LayoutParams(-1,px(58)));
-        date=Ui.text(c,"",16,false,R.color.text);
-        clock.addView(date);
-        voiceLabel=caption(voice,R.drawable.ic_drive_mic);
-        LinearLayout nav=overlay(map);
-        TextView title=Ui.text(c,c.getString(R.string.home_navigation),22,true,R.color.text);
-        nav.addView(title);
-        mapLabel=caption(map,R.drawable.ic_map);
-        panels.addView(voice);
-        panels.addView(map);
-        LinearLayout stack=new LinearLayout(c);
-        stack.setOrientation(VERTICAL);
-        stack.addView(panels,new LayoutParams(-1,-2));
-        stack.addView(lower,new LayoutParams(-1,-2));
+        setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{0xff26272b,0xff101015,0xff050609}));
+        rail=column();
+        rail.setBackgroundColor(0xff050609);
+        time=Ui.text(c,"",17,true,R.color.text);
+        time.setGravity(Gravity.CENTER);
+        time.setSingleLine();
+        time.setHorizontallyScrolling(false);
+        time.setFontFeatureSettings("tnum");
+        time.setAutoSizeTextTypeUniformWithConfiguration(10,21,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        rail.addView(time,new LinearLayout.LayoutParams(-1,px(36)));
+        ImageButton mic=key(R.drawable.ic_drive_mic,R.string.drive_voice,speak);
+        mic.setBackground(new android.graphics.drawable.InsetDrawable(
+                Ui.rounded(0xff1679eb,px(12)),px(4)));
+        key(R.drawable.ic_board_arrow,R.string.drive_map,navigate);
+        ImageButton music=key(R.drawable.ic_board_note,R.string.widget_music,openPlayer);
+        music.setOnLongClickListener(v->{changePlayer.run();return true;});
+        music.setTooltipText(c.getString(R.string.drive_change_music));
+        key(R.drawable.ic_drive_phone,R.string.drive_phone,call);
+        ImageButton grid=key(R.drawable.ic_board_tiles,R.string.dock_apps,apps);
+        grid.setOnLongClickListener(v->{select(2);return true;});
         addView(rail);
-        addView(stack);
+        body=column();
+        addView(body);
+        status=new LinearLayout(c);
+        status.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        connection=indicator();
+        battery=indicator();
+        battery.setImageResource(R.drawable.ic_board_battery);
+        body.addView(status);
+        FrameLayout pages=new FrameLayout(c);
+        body.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
+        cards=new LinearLayout(c);
+        pages.addView(cards);
+        voice=panel(c);
+        voice.addView(new DriveArt(c,true));
+        LinearLayout words=column();
+        heading=Ui.text(c,"",22,true,R.color.text);
+        heading.setMaxLines(3);
+        heading.setTextColor(0xffffffff);
+        heading.setLineSpacing(px(3),1);
+        words.addView(heading);
+        sample=Ui.text(c,"",15,false,R.color.text);
+        sample.setTextColor(0xffffffff);
+        sample.setBackground(Ui.rounded(0x2600c7e8,px(28)));
+        sample.setMaxLines(2);
+        sample.setPadding(px(13),px(9),px(13),px(9));
+        LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
+        chip.topMargin=px(14);
+        words.addView(sample,chip);
+        voice.addView(words,new LayoutParams(-1,-2));
+        voice.setOnClickListener(v->speak.run());
+        voice.setFocusable(true);
+        refresh=Ui.iconButton(c,R.drawable.ic_board_refresh,R.string.board_refresh);
+        LayoutParams action=new LayoutParams(px(48),px(48),Gravity.END|Gravity.BOTTOM);
+        action.setMargins(0,0,px(9),px(9));
+        voice.addView(refresh,action);
+        refresh.setOnClickListener(v->{suggestion=(suggestion+1)%3;prompt();});
+        prompt();
+        cards.addView(voice);
+        right=column();
+        cards.addView(right);
+        map=panel(c);
+        fallback=new FrameLayout(c);
+        fallback.addView(new DriveArt(c,false));
+        mapLabel=Ui.text(c,"",14,true,R.color.text);
+        mapLabel.setMaxLines(1);
+        mapLabel.setGravity(Gravity.CENTER);
+        mapLabel.setBackground(Ui.rounded(0xe5192b41,px(18)));
+        mapLabel.setPadding(px(12),px(6),px(12),px(6));
+        LayoutParams caption=new LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL|Gravity.TOP);
+        caption.setMargins(px(10),px(10),px(10),0);
+        fallback.addView(mapLabel,caption);
+        fallback.setOnClickListener(v->navigate.run());
+        fallback.setFocusable(true);
+        map.addView(fallback);
+        LinearLayout shortcuts=new LinearLayout(c);
+        shortcuts.setGravity(Gravity.CENTER);
+        shortcut(shortcuts,R.drawable.ic_map,R.string.drive_map,0xff397ce6,navigate);
+        shortcut(shortcuts,R.drawable.ic_board_work,R.string.dock_workspaces,0xff1bb699,workspaces);
+        shortcut(shortcuts,R.drawable.ic_favorite_filter,R.string.home_favorites,0xffffaf26,()->select(1));
+        fallback.addView(shortcuts,new LayoutParams(-1,px(60),Gravity.BOTTOM));
+        right.addView(map,new LinearLayout.LayoutParams(-1,0,1));
+        player=new BoardPlayer(c,openPlayer,command);
+        right.addView(player);
+        favorites=new ScrollView(c);
+        pages.addView(favorites);
+        options=new ScrollView(c);
+        settings=column();
+        options.addView(settings);
+        option(R.string.widget_view,switchWidgets);
+        option(R.string.dock_settings,openSettings);
+        option(R.string.dock_workspaces,workspaces);
+        splitKey=option(R.string.board_split,split);
+        allowSplit(false);
+        option(R.string.drive_choose_music,changePlayer);
+        pages.addView(options);
+        dots=new LinearLayout(c);
+        dots.setGravity(Gravity.CENTER);
+        dots.setOnClickListener(v->select((page+1)%3));
+        dots.setFocusable(true);
+        Ui.asButton(dots,c.getString(R.string.board_more));
+        for(int i=0;i<3;i++) {
+            marks[i]=new View(c);
+            LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(px(15),px(3));
+            mark.setMargins(px(3),0,px(3),0);
+            dots.addView(marks[i],mark);
+        }
+        body.addView(dots);
+        select(0);
     }
 
-    private View addKey(int icon,int text,Runnable action) {
-        Context c=getContext();
-        LinearLayout cell=new LinearLayout(c);
-        cell.setOrientation(VERTICAL);
-        cell.setGravity(Gravity.CENTER);
-        cell.setFocusable(true);
-        cell.setBackground(Ui.dockControl(c));
-        cell.setOnClickListener(v->action.run());
-        cell.setContentDescription(c.getString(text));
-        Ui.asButton(cell,c.getString(text));
-        ImageView glyph=new ImageView(c);
-        glyph.setImageResource(icon);
-        glyph.setImageTintList(ColorStateList.valueOf(Ui.color(c,R.color.text)));
-        cell.addView(glyph,new LayoutParams(px(25),px(25)));
-        TextView label=Ui.text(c,c.getString(text),12,true,R.color.text);
-        label.setGravity(Gravity.CENTER);
-        label.setMaxLines(1);
-        label.setPadding(0,px(3),0,0);
-        cell.addView(label);
-        rail.addView(cell);
-        return cell;
+    private LinearLayout column() {
+        LinearLayout col=new LinearLayout(getContext());
+        col.setOrientation(LinearLayout.VERTICAL);
+        return col;
     }
 
-    private FrameLayout panel(boolean isVoice,Runnable action) {
-        FrameLayout panel=new FrameLayout(getContext());
-        panel.addView(new DriveArt(getContext(),isVoice),new FrameLayout.LayoutParams(-1,-1));
-        android.graphics.drawable.StateListDrawable focus=new android.graphics.drawable.StateListDrawable();
-        var edge=Ui.rounded(0,px(22));
-        edge.setStroke(px(2),Ui.palette().text());
-        focus.addState(new int[]{android.R.attr.state_focused},edge);
-        focus.addState(new int[]{},Ui.rounded(0,px(22)));
-        panel.setForeground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf(Ui.palette().accentDim()),focus,Ui.rounded(0xffffffff,px(22))));
-        panel.setFocusable(true);
-        Ui.asButton(panel,null);
-        panel.setOnClickListener(v->action.run());
+    private FrameLayout panel(Context c) {
+        FrameLayout panel=new FrameLayout(c);
+        panel.setBackground(Ui.rounded(0xff182638,px(19)));
+        panel.setClipToOutline(true);
         return panel;
     }
 
-    private LinearLayout overlay(FrameLayout parent) {
-        LinearLayout layer=new LinearLayout(getContext());
-        layer.setOrientation(VERTICAL);
-        layer.setPadding(px(22),px(16),px(16),0);
-        parent.addView(layer,new FrameLayout.LayoutParams(-1,-2));
-        return layer;
+    private ImageButton key(int icon,int text,Runnable action) {
+        ImageButton button=Ui.iconButton(getContext(),icon,text);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setBackground(Ui.dockControl(getContext()));
+        button.setOnClickListener(v->action.run());
+        rail.addView(button,new LinearLayout.LayoutParams(-1,0,1));
+        return button;
     }
 
-    private TextView caption(FrameLayout parent,int icon) {
-        TextView label=Ui.text(getContext(),"",16,true,R.color.text);
-        label.setCompoundDrawablesRelativeWithIntrinsicBounds(icon,0,0,0);
-        label.setCompoundDrawableTintList(ColorStateList.valueOf(Ui.palette().text()));
-        label.setCompoundDrawablePadding(px(10));
-        label.setBackground(Ui.rounded(0xe4102038,px(25)));
-        label.setPadding(px(16),px(8),px(16),px(8));
-        label.setMaxLines(2);
-        label.setMinHeight(px(50));
-        label.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START);
-        p.setMargins(px(14),0,px(14),px(14));
-        parent.addView(label,p);
-        return label;
+    private ImageView indicator() {
+        ImageView icon=new ImageView(getContext());
+        icon.setImageTintList(ColorStateList.valueOf(0xffb8bbbf));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(px(19),px(19));
+        p.leftMargin=px(10);
+        status.addView(icon,p);
+        return icon;
     }
 
-    void showTime(CharSequence value, CharSequence day) {
-        if (!android.text.TextUtils.equals(time.getText(),value)) time.setText(value);
-        if (!android.text.TextUtils.equals(date.getText(),day)) date.setText(day);
+    private void shortcut(LinearLayout row,int icon,int label,int color,Runnable action) {
+        ImageButton button=Ui.iconButton(getContext(),icon,label);
+        button.setImageTintList(ColorStateList.valueOf(color));
+        button.setBackground(Ui.pressable(getContext(),0xfffafbfc,px(26)));
+        button.setElevation(px(3));
+        button.setOnClickListener(v->action.run());
+        Space space=new Space(getContext());
+        row.addView(space,new LinearLayout.LayoutParams(0,1,1));
+        row.addView(button,new LinearLayout.LayoutParams(px(48),px(48)));
+        row.addView(new Space(getContext()),new LinearLayout.LayoutParams(0,1,1));
     }
 
-    void bindVoice(AppEntry app) { bind(voiceLabel,app,R.string.drive_choose_voice); }
-    void bindMap(AppEntry app) { bind(mapLabel,app,R.string.drive_choose_map); }
-    private void bind(TextView label,AppEntry app,int unset) {
-        label.setText(app==null ? getContext().getString(unset)
-                : getContext().getString(R.string.widget_voice_open,app.label));
+    private TextView option(int id,Runnable action) {
+        TextView button=Ui.pill(getContext(),getContext().getString(id));
+        button.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+        p.bottomMargin=px(12);
+        settings.addView(button,p);
+        return button;
     }
 
-    void attach(View music,View favorites) {
-        lower.removeAllViews();
-        for(View v:new View[]{music,favorites}) {
-            if(v.getParent() instanceof ViewGroup group) group.removeView(v);
-            lower.addView(v);
+    void attach(View card) {
+        if(card.getParent() instanceof ViewGroup parent)parent.removeView(card);
+        favorites.addView(card,new LayoutParams(-1,-2));
+        select(0);
+    }
+
+    void setMapWidget(AppWidgetHostView widget) {
+        if(embedded==widget && (widget==null || widget.getParent()==map))return;
+        if(embedded!=null)map.removeView(embedded);
+        embedded=widget;
+        Ui.visible(fallback,widget==null);
+        if(widget==null)return;
+        if(widget.getParent() instanceof ViewGroup parent)parent.removeView(widget);
+        map.addView(widget,new LayoutParams(-1,-1));
+        map.post(this::updateMapSize);
+    }
+
+    private void updateMapSize(){
+        if(embedded==null || map.getWidth()==0 || map.getHeight()==0)return;
+        float d=getResources().getDisplayMetrics().density;
+        embedded.updateAppWidgetSize(new android.os.Bundle(),java.util.List.of(
+                new android.util.SizeF(map.getWidth()/d,map.getHeight()/d)));
+    }
+
+    void showTime(CharSequence value,CharSequence day) {
+        if(!android.text.TextUtils.equals(time.getText(),value))time.setText(value);
+        BatteryManager bm=getContext().getSystemService(BatteryManager.class);
+        int level=bm==null?-1:bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        Ui.visible(battery,level>=0 && level<=100);
+        if(level>=0)battery.setContentDescription(getContext().getString(R.string.board_battery,level));
+    }
+
+    void showConnection(HostObservation state,int description) {
+        connection.setImageResource(state==HostObservation.ACCEPTED?R.drawable.ic_board_online:R.drawable.ic_board_offline);
+        connection.setContentDescription(getContext().getString(description));
+    }
+
+    void bindVoice(AppEntry app) {
+        voice.setTooltipText(app==null?getContext().getString(R.string.drive_choose_voice):app.label);
+    }
+
+    void bindMap(AppEntry app) {
+        mapLabel.setText(app==null?getContext().getString(R.string.drive_choose_map)
+                :getContext().getString(R.string.home_open_map,app.label));
+    }
+
+    private void prompt() {
+        heading.setText(new int[]{R.string.board_explore,R.string.board_route,R.string.board_songs}[suggestion]);
+        sample.setText(new int[]{R.string.board_nearby,R.string.board_route_sample,R.string.board_song_sample}[suggestion]);
+    }
+
+    void select(int index){
+        page=index;
+        Ui.visible(cards,page==0);
+        Ui.visible(favorites,page==1);
+        Ui.visible(options,page==2);
+        for(int i=0;i<3;i++)marks[i].setBackgroundColor(i==page?0xffffffff:0xff51545d);
+        dots.setContentDescription(getContext().getString(R.string.board_pages,index+1));
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+            downX=event.getX();downY=event.getY();swiping=false;
+        } else if(event.getActionMasked()==MotionEvent.ACTION_MOVE && event.getPointerCount()==1) {
+            float dx=Math.abs(event.getX()-downX),dy=Math.abs(event.getY()-downY);
+            if(dx>px(20) && dx>dy*1.5f)swiping=true;
         }
-        shape=null;
+        return swiping;
     }
 
-    void resize(int width,int height) {
-        DriveLayout next=DriveLayout.measure(width,height);
-        if (next.equals(shape)) return;
-        shape=next;
-        boolean top=next.horizontalRail(), stacked=next.stacked();
-        setOrientation(top ? VERTICAL : HORIZONTAL);
-        rail.setOrientation(top ? HORIZONTAL : VERTICAL);
-        rail.setLayoutParams(top ? new LayoutParams(-1,px(66)) : new LayoutParams(px(78),-1));
-        for(int i=0;i<rail.getChildCount();i++)
-            rail.getChildAt(i).setLayoutParams(top ? new LayoutParams(0,-1,1) : new LayoutParams(-1,px(62),1));
-        LayoutParams stack=top ? new LayoutParams(-1,-2) : new LayoutParams(0,-2,1);
-        if(top) stack.topMargin=px(12); else stack.leftMargin=px(12);
-        getChildAt(1).setLayoutParams(stack);
-        panels.setOrientation(stacked ? VERTICAL : HORIZONTAL);
-        lower.setOrientation(stacked ? VERTICAL : HORIZONTAL);
-        for(int i=0;i<2;i++) {
-            LayoutParams hero=new LayoutParams(stacked ? -1 : 0,px(next.heroDp()),stacked?0:1);
-            LayoutParams card=stacked ? new LayoutParams(-1,-2) : new LayoutParams(0,-1,1);
-            if(i==1) {
-                if(stacked) hero.topMargin=px(12);
-                else {hero.leftMargin=px(12);card.leftMargin=px(12);}
-            }
-            card.topMargin=px(12);
-            panels.getChildAt(i).setLayoutParams(hero);
-            lower.getChildAt(i).setLayoutParams(card);
-        }
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if(event.getActionMasked()==MotionEvent.ACTION_UP && swiping)
+            select(BoardGeometry.swipe(page,event.getX()-downX,event.getY()-downY,px(48)));
+        return true;
+    }
+
+    void resize(int w,int h) {
+        BoardGeometry g=BoardGeometry.at(w,h);
+        if(g.equals(geometry) && lastH==h && lastW==w)return;
+        lastH=h; lastW=w;
+        geometry=g;
+        rail.setLayoutParams(new LayoutParams(px(g.rail()),-1));
+        int inset=Math.max(0,(px(g.rail())-px(34))/2);
+        int vertical=Math.max(0,(px(h-36)/5-px(26))/2);
+        rail.getChildAt(1).setBackground(new android.graphics.drawable.InsetDrawable(
+                Ui.rounded(0xff147dd9,px(12)),inset,vertical,inset,vertical));
+        LayoutParams bp=new LayoutParams(-1,-1);
+        bp.leftMargin=px(g.rail()+g.left());
+        bp.rightMargin=px(g.right());
+        body.setLayoutParams(bp);
+        status.setLayoutParams(new LinearLayout.LayoutParams(-1,px(g.top())));
+        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(px(72),px(g.bottom()));
+        dp.gravity=Gravity.END;
+        dots.setLayoutParams(dp);
+        cards.setOrientation(g.portrait()?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        voice.setLayoutParams(g.portrait()?new LinearLayout.LayoutParams(-1,0,.40f)
+                :new LinearLayout.LayoutParams(px(g.voiceWidth()),-1));
+        LinearLayout.LayoutParams rp=g.portrait()?new LinearLayout.LayoutParams(-1,0,.60f)
+                :new LinearLayout.LayoutParams(0,-1,1);
+        if(g.portrait())rp.topMargin=px(g.gap());else rp.leftMargin=px(g.gap());
+        right.setLayoutParams(rp);
+        LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,px(g.musicHeight()));
+        mp.topMargin=px(g.gap());
+        player.setLayoutParams(mp);
+        int width=g.portrait()?w-g.rail()-g.left()-g.right():g.voiceWidth();
+        int pad=px(Math.min(36,Math.max(14,width/15)));
+        voice.getChildAt(1).setPadding(pad,pad,Math.max(px(12),pad/2),0);
+        heading.setTextSize(Math.max(16,Math.min(30,width/15f)));
+        sample.setTextSize(Math.max(12,Math.min(18,width/22f)));
+        map.post(this::updateMapSize);
     }
 }
