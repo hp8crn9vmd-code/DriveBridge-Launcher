@@ -1,4 +1,4 @@
-name: Dashboard screenshots
+name: Rail motion checks
 on:
   push:
     branches: [qa/launcher-189-screens]
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: DriveBridge-Launcher-debug
-          run-id: 50307101061
+          run-id: 50308758725
           github-token: ${{ github.token }}
           path: apk
       - name: Run the unmodified debug APK on Android 15
@@ -60,38 +60,37 @@ jobs:
           PY
             sleep 1
           }
-          for size in 710x319 1280x720 900x1400; do
-            adb shell am force-stop "$pkg"
-            if [ "$size" = 710x319 ]; then adb shell wm density 160; else adb shell wm density 210; fi
-            adb shell wm size "$size"
-            sleep 2
-            adb shell am start -W -n "$pkg/.LauncherActivity"
-            sleep 5
-            tap "Got it"
-            capture "$size-home"
-            if [ "$size" = 1280x720 ]; then
-              tap "Next voice suggestion"
-              capture suggestion
-              tap Apps
-              capture apps
-              tap Contacts hold
-              tap Chrome hold
-              adb shell input tap 32 685
-              sleep 5
-              adb shell input swipe 640 370 220 370 350
-              capture favorites
-              adb shell input swipe 640 370 220 370 350
-              capture options
-              tap Widgets
-              capture widgets
-              tap Dashboard
-              capture return
-            fi
+          adb shell wm density 320
+          adb shell wm size 1420x640
+          sleep 2
+          adb shell am start -W -n "$pkg/.LauncherActivity"
+          sleep 5
+          tap "Got it"
+          capture reduced
+          adb shell am force-stop "$pkg"
+          # Set the existing user preference only on this disposable debug installation.
+          adb shell run-as "$pkg" mkdir -p shared_prefs
+          echo '<map><boolean name="reduce_motion" value="false" /></map>' | adb shell -T "run-as $pkg sh -c 'cat > shared_prefs/launcher.xml'"
+          adb shell settings put global animator_duration_scale 1
+          adb shell am start -W -n "$pkg/.LauncherActivity"
+          sleep 6
+          capture before
+          adb shell screenrecord --bit-rate 9000000 --time-limit 19 /sdcard/rail.mp4 &
+          rec=$!
+          sleep 1
+          for y in 120 234 350 464 580; do
+            adb shell "input motionevent DOWN 82 $y; sleep 0.28; input motionevent MOVE 310 $y; input motionevent UP 310 $y"
+            sleep .40
           done
+          wait "$rec" || true
+          adb pull /sdcard/rail.mp4 shots/rail.mp4 || true
+          capture after
+          tap Apps
+          capture drawer
           adb logcat -d -b crash | tail -50
           adb emu kill || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: dashboard-screens
-          path: shots/*.png
+          path: shots/
