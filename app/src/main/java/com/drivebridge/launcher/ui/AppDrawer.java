@@ -23,7 +23,6 @@ import com.drivebridge.launcher.core.AppSearch;
 import com.drivebridge.launcher.core.CatalogResizeGate;
 import com.drivebridge.launcher.core.DashboardGeometry;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -45,8 +44,7 @@ public final class AppDrawer extends LinearLayout {
     private final IconCache icons;
     private final Adapter adapter = new Adapter();
     private List<AppEntry> all = List.of();
-    private record IndexedApp(AppEntry app, String text) {}
-    private List<IndexedApp> searchIndex = List.of();
+    private AppSearch.Catalog<AppEntry> searchIndex;
     private Predicate<AppEntry> isFavorite = app -> false;
 
     public AppDrawer(Context context, IconCache icons, Consumer<AppEntry> open, Consumer<AppEntry> toggleFavorite) {
@@ -157,7 +155,7 @@ public final class AppDrawer extends LinearLayout {
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable s) { filter(); }
+            @Override public void afterTextChanged(Editable s) { filter(); grid.setSelection(0); }
         });
     }
 
@@ -185,10 +183,7 @@ public final class AppDrawer extends LinearLayout {
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
         if (!all.equals(apps)) {
             all = List.copyOf(apps);
-            List<IndexedApp> indexed = new ArrayList<>(all.size());
-            for (AppEntry app : all)
-                indexed.add(new IndexedApp(app, AppSearch.index(app.label, app.component.getPackageName())));
-            searchIndex = List.copyOf(indexed);
+            searchIndex = new AppSearch.Catalog<>(all, app -> app.label, app -> app.component.getPackageName());
         }
         isFavorite = favorite;
         filter();
@@ -212,10 +207,7 @@ public final class AppDrawer extends LinearLayout {
     }
 
     private void filter() {
-        AppSearch.Query query = AppSearch.compile(search.getText().toString());
-        List<AppEntry> matches = new ArrayList<>();
-        for (IndexedApp entry : searchIndex)
-            if (query.matchesIndexed(entry.text())) matches.add(entry.app());
+        List<AppEntry> matches = searchIndex == null ? List.of() : searchIndex.search(search.getText().toString());
         adapter.items = matches;
         adapter.notifyDataSetChanged();
         Ui.visible(empty, matches.isEmpty() && !all.isEmpty());

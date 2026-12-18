@@ -1138,7 +1138,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         if (splitRequested) {
             // An observed pair is resized in place; a different pair starts after exiting two-app mode.
-            if (splitConfirmed) chooseRatio(R.string.split_change_size, ratio -> {
+            if (splitConfirmed) chooseRatio(getString(R.string.split_change_size), ratio -> {
                 if (choiceToken.matches(workspaceChoice())) resizeSplit(ratio);
             });
             return;
@@ -1162,6 +1162,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                         ComponentName first = ComponentName.unflattenFromString(pair.first);
                         ComponentName next = ComponentName.unflattenFromString(pair.second);
                         if (first == null || next == null || dockPx <= 0) return;
+                        if (catalog.find(pair.first) == null || catalog.find(pair.second) == null) {
+                            showStatus(R.string.split_unavailable);
+                            return;
+                        }
                         prefs.setSplitRatio(pair.ratio);
                         saveConfirmedPair = true;
                         requestSplit(first, next);
@@ -1191,40 +1195,49 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return getString(R.string.split_pair_label, a == null ? pair.first : a.label, b == null ? pair.second : b.label, ratio);
     }
 
-    private void chooseNewPair(WorkspaceChoice choiceToken) {
-        ComponentName first = prefs.navigationApp() != null ? prefs.navigationApp() : current;
-        if (first == null) {
-            settings();
-            showStatus(R.string.split_choose_navigation);
-            return;
-        }
-        List<AppEntry> choices = new ArrayList<>();
-        for (AppEntry app : catalog.entries()) {
-            if (!app.component.getPackageName().equals(first.getPackageName())) choices.add(app);
-        }
-        if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
-        String[] names = choices.stream().map(app -> app.label).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle(R.string.split_choose_second)
-                .setItems(names, (dialog, index) -> {
-                    if (choiceToken.matches(workspaceChoice()) && host.canSplit())
-                        chooseSplitRatio(first, choices.get(index).component, choiceToken);
-                }).setNegativeButton(R.string.action_cancel, null).show();
+    private void chooseNewPair(WorkspaceChoice token) {
+        ComponentName preferred = prefs.navigationApp();
+        AppEntry first = preferred == null ? null : catalog.find(preferred.flattenToString());
+        if (first == null && current != null) first = catalog.find(current.flattenToString());
+        pickPairApp(first, token);
     }
 
-    private void chooseSplitRatio(ComponentName first, ComponentName next, WorkspaceChoice choiceToken) {
-        chooseRatio(R.string.split_ratio, ratio -> {
-            if (choiceToken.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
+    private void pickPairApp(AppEntry first, WorkspaceChoice token) {
+        if (!token.matches(workspaceChoice()) || !host.canSplit() || dockPx <= 0) return;
+        List<AppEntry> choices = new ArrayList<>();
+        for (AppEntry app : catalog.entries()) {
+            if (first == null || !app.component.getPackageName().equals(first.component.getPackageName()))
+                choices.add(app);
+        }
+        if (choices.isEmpty()) { showStatus(R.string.split_no_apps); return; }
+        String title = first == null ? getString(R.string.split_choose_first)
+                : getString(R.string.split_choose_second, first.label);
+        com.drivebridge.launcher.ui.PairPicker.show(this, title, choices,
+                first == null ? null : () -> pickPairApp(null, token), picked -> {
+                    if (!token.matches(workspaceChoice()) || !host.canSplit()) return;
+                    if (first == null) pickPairApp(picked, token);
+                    else chooseSplitRatio(first, picked, token);
+                });
+    }
+
+    private void chooseSplitRatio(AppEntry first, AppEntry next, WorkspaceChoice token) {
+        chooseRatio(getString(R.string.split_pair_sizes, first.label, next.label), ratio -> {
+            if (token.matches(workspaceChoice()) && host.canSplit() && dockPx > 0) {
+                if (catalog.find(first.key) == null || catalog.find(next.key) == null) {
+                    showStatus(R.string.split_unavailable);
+                    return;
+                }
                 prefs.setSplitRatio(ratio);
                 saveConfirmedPair = true;
-                requestSplit(first, next);
+                requestSplit(first.component, next.component);
             }
         });
     }
 
-    private void chooseRatio(int title, java.util.function.IntConsumer chosen) {
-        int[] ratios = {250, 333, 500, 667, 750};
-        String[] labels = {"25 / 75", "33 / 67", "50 / 50", "67 / 33", "75 / 25"};
-        int selected = 2;
+    private void chooseRatio(String title, java.util.function.IntConsumer chosen) {
+        int[] ratios = {250, 333, 400, 500, 600, 667, 750};
+        String[] labels = {"25 / 75", "33 / 67", "40 / 60", "50 / 50", "60 / 40", "67 / 33", "75 / 25"};
+        int selected = 3;
         for (int i = 0; i < ratios.length; i++) if (ratios[i] == prefs.splitRatio()) selected = i;
         int[] choice = {selected};
         new AlertDialog.Builder(this).setTitle(title)
