@@ -50,6 +50,7 @@ import com.drivebridge.launcher.core.DashboardGeometry;
 import com.drivebridge.launcher.core.DockMode;
 import com.drivebridge.launcher.core.Favorites;
 import com.drivebridge.launcher.core.SplitResumePolicy;
+import com.drivebridge.launcher.core.SplitSelection;
 import com.drivebridge.launcher.host.HostLink;
 import com.drivebridge.launcher.settings.Prefs;
 import com.drivebridge.launcher.settings.Weather;
@@ -122,8 +123,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final Runnable splitPoll = this::readSplitStatus;
     private int splitOperation;
     private boolean restoringSplit;
-    /** Set by a user pair choice; cleared on reset and consumed by the first exact observation. */
-    private boolean saveConfirmedPair;
+    private SplitSelection pendingSelection;
+    private final SessionRead splitReads = new SessionRead();
     private static final String SPLIT_LOG = "DriveBridgeSplit";
     private void splitTrace(String event) { android.util.Log.i(SPLIT_LOG, event); }
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
@@ -204,8 +205,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         state.putBoolean("target", target);
         if (current != null) state.putString("current", current.flattenToString());
         if (second != null) state.putString("second", second.flattenToString());
-        state.putBoolean("split_requested", splitRequested && !splitPending);
-        state.putBoolean("split_interrupted", resetInterruptedSplit || splitPending);
+        boolean interrupted = splitPending || pendingSelection != null;
+        state.putBoolean("split_requested", splitRequested && !interrupted);
+        state.putBoolean("split_interrupted", resetInterruptedSplit || interrupted);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -233,6 +235,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         splitRequested = false;
         splitPending = false;
         splitConfirmed = false;
+        pendingSelection = null;
         restoringSplit = false;
         lastObservation = 0L;
         resetInterruptedSplit = false;
@@ -293,6 +296,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void endSessionRequests() {
         updateReads.invalidate();
+        splitReads.invalidate();
         cancelWorkspaceRestore();
         invalidateNotifications();
         invalidateMedia();
@@ -314,7 +318,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         splitOperation++;
         // The same Binder session can outlive a temporary Activity stop. Keep a completed
         // pair as a candidate, but require fresh observations after returning.
-        if (splitPending) {
+        if (splitPending || pendingSelection != null) {
+            pendingSelection = null;
             resetInterruptedSplit = true;
             splitRequested = false;
             second = null;
@@ -728,7 +733,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 !ready || splitPending || resetInterruptedSplit, host.canEdgeWorkspace(), host.canSplit(),
                 host.canCatalogWorkspace(), appliedEdge, placementUserRequested, target && current != null,
                 current == null ? null : current.flattenToString(), launchRequests.pending(), splitRequested,
-                splitConfirmed, second == null ? null : second.flattenToString(), prefs.splitRatio(),
+                splitConfirmed && target, second == null ? null : second.flattenToString(), prefs.splitRatio(),
                 catalogRequested, catalogApplied != null));
         if (action != WorkspaceRestore.Action.WAIT) splitTrace("workspace-restore-step=" + action.name());
         restoreActing = true;
@@ -761,9 +766,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     toggleCatalog();
                 }
                 case REQUEST_SPLIT -> {
-                    prefs.setSplitRatio(w.ratio());
-                    saveConfirmedPair = false;
-                    requestSplit(ComponentName.unflattenFromString(w.first()), ComponentName.unflattenFromString(w.second()));
+                    if (!requestSplit(ComponentName.unflattenFromString(w.first()),
+                            ComponentName.unflattenFromString(w.second()), w.ratio(), false)) {
+                        finishWorkspaceRestore(false);
+                        return;
+                    }
                 }
                 case DONE -> { finishWorkspaceRestore(true); return; }
                 case FAIL -> { finishWorkspaceRestore(false); return; }
@@ -1356,9 +1363,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (first == null || next == null) return;
             cancelWorkspaceRestoreByUser();
             choiceEpoch++;
-            prefs.setSplitRatio(pair.ratio);
-            saveConfirmedPair = true;
-            requestSplit(first, next);
+            requestSplit(first, next, pair.ratio, true);
         });
     }
 
@@ -1408,9 +1413,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                             showStatus(R.string.split_unavailable);
                             return;
                         }
-                        prefs.setSplitRatio(pair.ratio);
-                        saveConfirmedPair = true;
-                        requestSplit(first, next);
+                        requestSplit(first, next, pair.ratio, true);
                     } else if (index == saved.size()) {
                         chooseNewPair(choiceToken);
                     } else removeSavedPair(saved, choiceToken);
@@ -1433,8 +1436,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private String pairLabel(SavedPairs.Pair pair) {
         AppEntry a = catalog.find(pair.first), b = catalog.find(pair.second);
-        int share = Math.round(pair.ratio / 10f);
-        String ratio = share + " / " + (100 - share);
+        String ratio = SplitSelection.label(pair.ratio);
         return getString(R.string.split_pair_label, a == null ? pair.first : a.toString(), b == null ? pair.second : b.toString(), ratio);
     }
 
@@ -1470,22 +1472,20 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     showStatus(R.string.split_unavailable);
                     return;
                 }
-                prefs.setSplitRatio(ratio);
-                saveConfirmedPair = true;
-                requestSplit(first.component, next.component);
+                requestSplit(first.component, next.component, ratio, true);
             }
         });
     }
 
     private void chooseRatio(String title, java.util.function.IntConsumer chosen) {
-        int[] ratios = {250, 333, 400, 500, 600, 667, 750};
-        String[] labels = {"25 / 75", "33 / 67", "40 / 60", "50 / 50", "60 / 40", "67 / 33", "75 / 25"};
-        int selected = 3;
-        for (int i = 0; i < ratios.length; i++) if (ratios[i] == prefs.splitRatio()) selected = i;
+        int previous = prefs.splitRatio();
+        var ratios = SplitSelection.choices(previous);
+        String[] labels = ratios.stream().map(SplitSelection::label).toArray(String[]::new);
+        int selected = ratios.indexOf(previous);
         int[] choice = {selected};
         new AlertDialog.Builder(this).setTitle(title)
                 .setSingleChoiceItems(labels, selected, (dialog, index) -> choice[0] = index)
-                .setPositiveButton(R.string.action_ok, (dialog, which) -> chosen.accept(ratios[choice[0]]))
+                .setPositiveButton(R.string.action_ok, (dialog, which) -> chosen.accept(ratios.get(choice[0])))
                 .setNegativeButton(R.string.action_cancel, null).show();
     }
 
@@ -1497,24 +1497,30 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void resizeSplit(int ratio) {
         if (!started || !ready || !splitRequested || !splitConfirmed || splitPending || resetInterruptedSplit ||
                 !host.canSplit() || dockPx <= 0 || ratio == prefs.splitRatio()) return;
-        final int previous = prefs.splitRatio();
-        final int run = session, operation = splitOperation;
-        prefs.setSplitRatio(ratio);
+        if (!available(current) || !available(second)) { showStatus(R.string.split_unavailable); return; }
+        final int run = session, operation = ++splitOperation;
+        final var selection = new SplitSelection(current.flattenToString(), second.flattenToString(), ratio, true);
+        pendingSelection = selection;
+        main.removeCallbacks(splitPoll);
         splitConfirmed = false;
         lastResumeWrite = 0L;
-        saveConfirmedPair = true;
         verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
         main.removeCallbacks(layoutRetry);
         layoutRevision++;
         splitTrace("split-resize-request");
         refreshSplitControl();
         requestSplitGeometry(true, true, accepted -> {
-            if (!started || run != session || operation != splitOperation || !splitRequested) return;
+            if (!started || run != session || operation != splitOperation || !splitRequested
+                    || pendingSelection != selection) return;
             splitTrace("split-resize-accepted=" + accepted);
             if (!accepted) {
-                prefs.setSplitRatio(previous);
-                saveConfirmedPair = false;
+                pendingSelection = null;
                 showStatus(R.string.split_rejected);
+            } else if (!target) {
+                // A resize requested from the dashboard brings the existing pair back.
+                target = true;
+                showPage(Page.HOME);
+                layoutChanged();
             }
             scheduleSplitPoll(600);
         });
@@ -1524,9 +1530,19 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         return started && run == session && operation == splitOperation && splitPending;
     }
 
-    private void requestSplit(ComponentName first, ComponentName next) {
-        if (launchRequests.pending() || !ready || splitPending || resetInterruptedSplit || !host.canSplit() || dockPx <= 0 || first == null || next == null ||
-                first.getPackageName().equals(next.getPackageName())) return;
+    private int activeSplitRatio() {
+        return pendingSelection == null ? prefs.splitRatio() : pendingSelection.ratio();
+    }
+
+    private boolean requestSplit(ComponentName first, ComponentName next, int ratio, boolean remember) {
+        if (launchRequests.pending() || !ready || splitPending || resetInterruptedSplit
+                || !host.canSplit() || dockPx <= 0) return false;
+        if (!available(first) || !available(next)
+                || !SavedPairs.valid(first.flattenToString(), next.flattenToString(), ratio)) {
+            showStatus(R.string.split_unavailable);
+            return false;
+        }
+        pendingSelection = new SplitSelection(first.flattenToString(), next.flattenToString(), ratio, remember);
         catalogRequested=false;
         autoLaunch.cancel();
         restoreEligible = false;
@@ -1547,6 +1563,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         refreshSplitControl();
         final int run = session, operation = ++splitOperation;
         submitSplitLayout(run, operation, first, next, 0);
+        return true;
     }
 
     /** The host's layout reservation may still be busy after an accepted dashboard update.
@@ -1573,9 +1590,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (android.os.SystemClock.elapsedRealtime() >= deadline) { splitTrace("stage-timeout=" + stage); splitFailed(); return; }
             host.splitStatus(state -> {
                 if (!liveSplit(run, operation)) return;
+                if (!available(first) || !available(next)) { splitFailed(); return; }
                 boolean layout = state != null && state.getBoolean(ProfileContract.SPLIT_ENABLED) &&
                         state.getBoolean(ProfileContract.SPLIT_VISIBLE) &&
-                        state.getInt(ProfileContract.SPLIT_RATIO) == prefs.splitRatio();
+                        state.getInt(ProfileContract.SPLIT_RATIO) == activeSplitRatio();
                 boolean firstPlaced = layout && first.flattenToString().equals(state.getString(ProfileContract.SPLIT_FIRST));
                 if ((stage == 0 && !layout) || (stage == 1 && !firstPlaced)) {
                     awaitSplitStage(run, operation, first, next, stage, deadline);
@@ -1636,7 +1654,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void resetSplit(boolean retainPreviouslyObserved) {
         splitOperation++;
-        saveConfirmedPair = false;
+        pendingSelection = null;
+        splitReads.invalidate();
         if (!retainPreviouslyObserved) prefs.clearSplitResume();
         main.removeCallbacks(splitPoll);
         splitPending = false;
@@ -1653,9 +1672,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void launchSplitApp(int pane, ComponentName app) {
         if (!available(app)) { toast(getString(R.string.apps_unavailable)); return; }
         backFallback.invalidate();
-        if (!ready || splitPending || resetInterruptedSplit || !host.canSplit()) return;
+        if (!ready || splitPending || pendingSelection != null || resetInterruptedSplit || !host.canSplit()) return;
         ComponentName other = pane == ProfileContract.PANE_FIRST ? second : current;
-        if (other != null && other.getPackageName().equals(app.getPackageName())) {
+        if (!available(other)) { showStatus(R.string.split_unavailable); return; }
+        if (other.getPackageName().equals(app.getPackageName())) {
             showStatus(R.string.split_distinct_apps);
             return;
         }
@@ -1669,8 +1689,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (!liveSplit(run, operation)) return;
             splitPending = false;
             if (accepted) {
+                if (!available(app) || !available(other)) { splitFailed(); return; }
                 if (pane == ProfileContract.PANE_FIRST) current = app; else second = app;
-                if (available(app)) remember(app);
+                pendingSelection = new SplitSelection(current.flattenToString(), second.flattenToString(),
+                        prefs.splitRatio(), true);
+                remember(app);
                 splitConfirmed = false;
                 lastResumeWrite = 0L;
                 prefs.clearSplitResume();
@@ -1696,25 +1719,33 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void readSplitStatus() {
         if (!started || !host.canSplit() || !splitRequested) return;
-        final int run = session, operation = splitOperation;
+        final int operation = splitOperation;
+        final long workspace = workspaceTicket;
+        final var read = splitReads.begin(session);
         host.splitStatus(state -> {
-            if (!started || run != session || operation != splitOperation) return;
-            if (splitPending) { scheduleSplitPoll(1000); return; }
+            if (!splitReads.complete(read, session, started) || operation != splitOperation || !splitRequested) return;
+            if (splitPending || workspace != workspaceTicket) { scheduleSplitPoll(1000); return; }
             if (state != null && state.containsKey(ProfileContract.SPLIT_ENABLED)) {
                 boolean enabled = state.getBoolean(ProfileContract.SPLIT_ENABLED);
                 String first = state.getString(ProfileContract.SPLIT_FIRST);
                 String next = state.getString(ProfileContract.SPLIT_SECOND);
-                boolean observed = enabled && current != null && second != null &&
-                        current.flattenToString().equals(first) && second.flattenToString().equals(next) &&
-                        state.getInt(ProfileContract.SPLIT_RATIO) == prefs.splitRatio();
-                if (splitRequested && observed) {
+                String localFirst = current == null ? null : current.flattenToString();
+                String localSecond = second == null ? null : second.flattenToString();
+                SplitSelection expected = pendingSelection != null ? pendingSelection
+                        : new SplitSelection(localFirst, localSecond, prefs.splitRatio(), false);
+                var observation = expected.observe(enabled, state.getBoolean(ProfileContract.SPLIT_VISIBLE),
+                        target, first, next, state.getInt(ProfileContract.SPLIT_RATIO));
+                boolean livePair = ready && available(current) && available(second) && expected.owns(localFirst, localSecond);
+                if (livePair && observation == SplitSelection.Observation.VISIBLE) {
                     lastObservation = android.os.SystemClock.elapsedRealtime();
                     splitConfirmed = true;
-                    if (saveConfirmedPair) {
-                        // Only a user-chosen pair, observed exactly as requested, becomes a saved pair.
-                        saveConfirmedPair = false;
+                    if (pendingSelection != null) {
+                        if (prefs.splitRatio() != expected.ratio()) prefs.setSplitRatio(expected.ratio());
+                        pendingSelection = null;
+                    }
+                    if (expected.rememberPair()) {
                         SavedPairs pairs = prefs.savedPairs();
-                        if (pairs.save(current.flattenToString(), second.flattenToString(), prefs.splitRatio())) {
+                        if (pairs.save(expected.first(), expected.second(), expected.ratio())) {
                             prefs.setSavedPairs(pairs);
                             splitTrace("saved-pair-recorded");
                         }
@@ -1722,7 +1753,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                     long now = System.currentTimeMillis();
                     if (SplitResumePolicy.shouldRefreshObservedRecord(state.getBoolean(ProfileContract.SPLIT_VISIBLE),
                             target,lastResumeWrite,now)) {
-                        prefs.saveObservedSplit(current, second, prefs.splitRatio(), now);
+                        prefs.saveObservedSplit(current, second, expected.ratio(), now);
                         lastResumeWrite = now;
                         // DB-P12: say what was restored. Windows only; each app restores its own content.
                         if (restoringSplit) toast(getString(R.string.split_restored));
@@ -1732,7 +1763,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 } else if (splitRequested && splitConfirmed && !enabled) {
                     splitFailed();
                     return;
-                } else if (splitRequested && !observed) {
+                } else if (observation == SplitSelection.Observation.MISMATCH || target) {
                     if (splitConfirmed) {
                         splitConfirmed = false;
                         lastResumeWrite = 0L;
@@ -1749,7 +1780,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 verificationDeadline = android.os.SystemClock.elapsedRealtime() + 20000L;
                 refreshSplitControl();
             }
-            if (splitRequested && !splitConfirmed && android.os.SystemClock.elapsedRealtime() >= verificationDeadline) {
+            if (splitRequested && !splitConfirmed && (target || pendingSelection != null)
+                    && android.os.SystemClock.elapsedRealtime() >= verificationDeadline) {
                 splitFailed();
                 return;
             }
@@ -1771,9 +1803,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (!firstAvailable || !secondAvailable) return false;
         restoringSplit = true;
         autoLaunch.cancel();
-        prefs.setSplitRatio(prefs.resumeRatio());
-        requestSplit(a, b);
-        return true;
+        if (requestSplit(a, b, prefs.resumeRatio(), false)) return true;
+        restoringSplit = false;
+        return false;
     }
 
     private void invalidateSingleLaunch() {
@@ -2095,11 +2127,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void requestSplitGeometry(boolean enabled, boolean shown, java.util.function.Consumer<Boolean> done) {
         if (desiredEdge>=0 && host.canEdgeWorkspace()) requestConfirmedWorkspace(enabled,shown,done);
-        else host.setSplitLayout(enabled,prefs.splitRatio(),legacyDockThickness(),done);
+        else host.setSplitLayout(enabled,activeSplitRatio(),legacyDockThickness(),done);
     }
 
     private void requestConfirmedWorkspace(boolean enabled, boolean shown, java.util.function.Consumer<Boolean> done) {
-        final int run=session, edge=desiredEdge, width=viewportWidth, height=viewportHeight, ratio=prefs.splitRatio();
+        final int run=session, edge=desiredEdge, width=viewportWidth, height=viewportHeight, ratio=activeSplitRatio();
         final long ticket=++workspaceTicket;
         final long revision=lastWireRevision=Math.max(lastWireRevision+1,android.os.SystemClock.elapsedRealtimeNanos());
         int axis=edge==ProfileContract.EDGE_LEFT || edge==ProfileContract.EDGE_RIGHT ? width : height;
