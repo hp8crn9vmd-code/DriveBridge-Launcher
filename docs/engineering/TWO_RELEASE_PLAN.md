@@ -8,16 +8,16 @@ This is the Launcher delivery schedule for the [joint engineering program](https
 
 | Field | Current position |
 | --- | --- |
-| Updated | 2026-12-18 |
-| Target | 0.5.0 · S03.1 · CarLife reference and visual comparison · **NEXT** |
-| Last engineering work | Session teardown, weather cancellation and media/update result ownership · [audit results](#baseline-audit-and-defect-register) |
-| Source to inspect | [development/launcher-050](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/tree/development/launcher-050) · [ab64e1b](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/ab64e1b68385e12d00c30f73285e5702aa52ed86). Continue here, not on main or the older PR. Keep this tracker on main. |
+| Updated | 2026-12-19 |
+| Target | 0.5.0 · S05.2 · viewport and touch verification · **NEXT** |
+| Last engineering work | [Dashboard measurements](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/blob/d1e3710c20056759012a4d930a173d438f0a5ea8/docs/engineering/BOARD_REFERENCE.md) · two layouts, revised rail, motion and masked color checks |
+| Source to inspect | [development/launcher-050](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/tree/development/launcher-050) · [d1e3710](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/d1e3710c20056759012a4d930a173d438f0a5ea8). Continue here, not on main or the older PR. Keep this tracker on main. |
 | Last verified build | [Build 204](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50361977344) passed unit tests and debug assembly. This is a CI run number, not a released version. |
 | Earlier UI evidence | [Android 15 emulator, Build 203](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50360384643) covered typed Arabic, cancellation and Maps handoff. Active guidance and spoken commands were not demonstrated. |
 | Open checks | Physical Nano download and inference, microphone and readback, screen off vs locked, paired Host, USB recovery, OEM camera priority, real display area and comparison with DriveDeck 413. |
 | Planned APK builds used | 0 of 2 under this plan. Existing Build 204 predates the plan. Neither target has shipped. |
 
-**Next action — S03.1** Pin the supplied CarLife dashboard crops (exclude phone viewer controls). Compare the 710×319 board, rail, icon geometry and card spacing against the reference. Keep dynamic imagery masked and motion unverified until video evidence is available. Continue S01 audit and S02 Android integration checks separately. Preserve the first APK for S01–S11 integration.
+**Next action — S05.2** Test insets, constrained panes, large text and touch routing for embedded widgets. Prepare the S06 compact voice panel before the planned integration build. Keep original motion timing, Android render comparison and the Honda viewport open until measured.
 
 - [x] **S01.1** Compare the current PR head with the baseline above. Record Launcher and matching Host SHAs, SDK compatibility, Android version, display size, available APK checksum and latest CI outcome in the handoff log. Reuse Build 204 for baseline checks. Do not trigger a full build for this inventory.
 - [ ] **S01.2** Audit lifecycle, permissions, dependencies, licenses, resource ownership, duplicate code and unsupported controls. Record defect, severity, reproduction, owner and regression test for each finding.
@@ -32,9 +32,9 @@ This is the Launcher delivery schedule for the [joint engineering program](https
 | --- | --- | --- | --- |
 | S01 | VERIFY | P01, P02, P11 | Complete the baseline checklist above, attach the defect register and preserve rollback instructions. |
 | S02 | VERIFY | P03, P04, P12 | Extract session, voice and workspace responsibilities incrementally. Test cancellation, stale callbacks, restart and bounded resource use. |
-| S03 | NEXT | P11 | Pin CarLife reference images and video. Compare card geometry, typography, backgrounds, day/night contrast and status indicators using overlays at 710×319. Mask dynamic content and report deviations. |
-| S04 | PLANNED | P07, P11 | Reproduce the five-icon rail, bottom to top: apps, phone, music, navigation, voice. Check folds, press feedback, active state, swipe tracking, reduced motion and touch targets against video. Preserve the configurable regular dock. |
-| S05 | PLANNED | P05, P07 | Test landscape, portrait, partial and ultrawide surfaces, DPI changes, insets and touch alignment. Measure the actual Honda viewport separately from video dimensions. |
+| S03 | VERIFY | P11 | Pin CarLife reference images and video. Compare card geometry, typography, backgrounds, day/night contrast and status indicators using overlays at 710×319. Mask dynamic content and report deviations. |
+| S04 | VERIFY | P07, P11 | Reproduce the five-icon rail, bottom to top: apps, phone, music, navigation, voice. Check folds, press feedback, active state, swipe tracking, reduced motion and touch targets against video. Preserve the configurable regular dock. |
+| S05 | NEXT | P05, P07 | Test landscape, portrait, partial and ultrawide surfaces, DPI changes, insets and touch alignment. Measure the actual Honda viewport separately from video dimensions. |
 | S06 | PLANNED | P08, P11 | Compact voice UI, Arabic/Jordanian and English speech, direct commands, optional Nano readiness, download/retry and fallback. Test confirmations, cancellation, ambiguous names, supported multi-step actions, audio focus and interruptions. Verify screen-off and locked behavior separately. |
 | S07 | PLANNED | P05, P10 | Show live location and route data only from authorized providers. Offer an explicit shortcut when unavailable. Test saved places, EV charging search, destination confirmation, provider selection and actual guidance. |
 | S08 | PLANNED | P03 | Test ranked multilingual search, favorites, recents, install/removal, duplicate names, five-app switching, visible first frame and correct task identity. |
@@ -107,4 +107,5 @@ Use PLANNED, NEXT, ACTIVE, BLOCKED, VERIFY or ACCEPTED. Existing code may satisf
 | 2026-12-18 | Planning | [Build 204](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/actions/runs/50361977344) on 87b1de7 · prior evidence only | Baseline inventory and device tests open | S01.1 |
 | 2026-12-18 | S01.1–4, S02.1–2 | [Audit and defect register](#baseline-audit-and-defect-register) · [development head](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/cb983a422777f1fb7ff752f2d3fa42fceeb2a911) · 19 local checks passed | Android build deferred, physical tests and full dependency audit pending | S02.3 · stop/restart and late Host callbacks |
 | 2026-12-18 | S02.3 | [ab64e1b](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/commit/ab64e1b68385e12d00c30f73285e5702aa52ed86) · 35 local checks passed | Android lifecycle and device verification pending | S03.1 · reference crops and geometry |
+| 2026-12-19 | S03, S04, S05.1 | [Dashboard measurements](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/blob/d1e3710c20056759012a4d930a173d438f0a5ea8/docs/engineering/BOARD_REFERENCE.md) · d1e3710 · 52 local methods passed | No new APK. Device rendering, video timing and insets unverified | S05.2 · viewport and touch verification |
 | YYYY-MM-DD | Sxx.y | Launcher SHA, Host SHA, test links and result | Blocker or missing evidence | Exact next action |
