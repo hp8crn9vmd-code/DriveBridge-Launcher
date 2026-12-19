@@ -116,27 +116,15 @@ public record VoiceCommand(Action action, String query) {
 
     public List<Integer> matches(List<String> names) {
         List<Integer> exact=new ArrayList<>(), partial=new ArrayList<>();
-        if(query.isBlank())return exact;
-        String key=alias(query);
-        for(int i=0;i<names.size();i++){
-            String name=alias(normalize(names.get(i)));
-            if(name.equals(key))exact.add(i);
-            if(name.contains(key))partial.add(i);
+        if (AppSearch.normalize(query).isEmpty()) return exact;
+        AppSearch.Query lookup = AppSearch.compile(query);
+        for (int i = 0; i < names.size(); i++) {
+            String name = normalize(names.get(i));
+            if (AppSearch.sameName(name, query)) exact.add(i);
+            if (lookup.matchesIndexed(AppSearch.index(name, ""))) partial.add(i);
         }
-        return action==Action.OPEN && !exact.isEmpty()?exact:partial;
+        return action == Action.OPEN && !exact.isEmpty() ? exact : partial;
     }
 
-    public boolean exact(String label) { return alias(normalize(label)).equals(alias(query)); }
-
-    private static String alias(String name) {
-        return switch(name) {
-            case "واتساب","واتس اب","واتس اب مسنجر" -> "whatsapp";
-            case "يوتيوب","يو تيوب" -> "youtube";
-            case "سبوتيفاي" -> "spotify";
-            case "تيليجرام","تليجرام" -> "telegram";
-            case "كروم" -> "chrome";
-            case "جيمني","جيميناي" -> "gemini";
-            default -> name;
-        };
-    }
+    public boolean exact(String label) { return AppSearch.sameName(normalize(label), query); }
 }

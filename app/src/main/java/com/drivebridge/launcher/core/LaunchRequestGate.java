@@ -10,6 +10,8 @@ public final class LaunchRequestGate<T> {
 
     public boolean pending() { return pending != null; }
 
+    public T pendingApp() { return pending == null ? null : pending.app(); }
+
     /** Duplicate taps while the same request is pending do not dispatch another launch. */
     public Ticket<T> begin(int session, T app) {
         Objects.requireNonNull(app);

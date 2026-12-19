@@ -33,6 +33,16 @@ public final class CatalogIndex<T> {
     public Set<String> keys() { return byKey.keySet(); }
     public T find(String key) { return key == null ? null : byKey.get(key); }
 
+    /** Remap keyboard selection or the top visible item by component after a refresh. */
+    public static <T> int remap(List<T> before, int position, List<T> after, Function<T, String> keyOf) {
+        if (position < 0 || position >= before.size() || after.isEmpty()) return -1;
+        String key = keyOf.apply(before.get(position));
+        for (int i = 0; i < after.size(); i++) {
+            if (key.equals(keyOf.apply(after.get(i)))) return i;
+        }
+        return Math.min(position, after.size() - 1);
+    }
+
     /** Preserve the user's requested order and skip unavailable entries without mutating it. */
     public List<T> resolve(List<String> keys) {
         List<T> result = new ArrayList<>();

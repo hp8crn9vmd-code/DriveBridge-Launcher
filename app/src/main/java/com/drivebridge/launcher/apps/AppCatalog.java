@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.os.SystemClock;
+import com.drivebridge.launcher.core.AppLabels;
 import com.drivebridge.launcher.core.CatalogLabelCache;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -62,7 +63,13 @@ public final class AppCatalog {
         }
         Collator collator = Collator.getInstance(Locale.ENGLISH);
         collator.setStrength(Collator.PRIMARY);
-        Collections.sort(entries, (a, b) -> collator.compare(a.label, b.label));
+        Collections.sort(entries, (a, b) -> {
+            int order = collator.compare(a.label, b.label);
+            return order == 0 ? a.key.compareTo(b.key) : order;
+        });
+        Map<String, String> qualifiers = AppLabels.qualifiers(entries, app -> app.key, app -> app.label);
+        entries.replaceAll(app -> qualifiers.containsKey(app.key)
+                ? new AppEntry(app.component, app.label, qualifiers.get(app.key)) : app);
         return entries;
     }
 

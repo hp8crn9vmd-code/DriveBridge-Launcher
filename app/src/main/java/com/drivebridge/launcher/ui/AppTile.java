@@ -14,6 +14,7 @@ import com.drivebridge.launcher.apps.IconCache;
 public final class AppTile extends LinearLayout {
     public final ImageView icon;
     public final TextView label;
+    private final TextView qualifier;
     public AppEntry entry;
     private final IconCache icons;
 
@@ -37,6 +38,11 @@ public final class AppTile extends LinearLayout {
         label.setMinLines(2);
         label.setPadding(0, Ui.dp(context, 8), 0, 0);
         addView(label, new LayoutParams(-1, -2));
+        qualifier = Ui.text(context, "", 12, false, R.color.text_muted);
+        qualifier.setGravity(Gravity.CENTER_HORIZONTAL);
+        qualifier.setMaxLines(1);
+        qualifier.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        addView(qualifier, new LayoutParams(-1, -2));
         bind(entry);
     }
 
@@ -62,7 +68,12 @@ public final class AppTile extends LinearLayout {
     public void bind(AppEntry app) {
         entry = app;
         label.setText(app.label);
-        setContentDescription(app.label);
+        int lines = app.qualifier == null ? 2 : 1;
+        label.setMinLines(lines);
+        label.setMaxLines(lines);
+        qualifier.setText(app.qualifier);
+        Ui.visible(qualifier, app.qualifier != null);
+        setContentDescription(app.toString());
         icons.into(icon, app.component);
     }
 }

@@ -37,6 +37,12 @@
 
     <!-- Apps -->
     <string name="apps_title">Apps</string>
+    <string name="apps_recent">Recent apps</string>
+    <string name="apps_only_recent">Show recent apps</string>
+    <string name="apps_no_recent">Open an app to see it here.</string>
+    <string name="apps_unavailable">This app is unavailable. Try again after the list updates.</string>
+    <string name="apps_missing_favorite">Unavailable · %1$s</string>
+    <string name="apps_refresh_failed">Could not refresh apps. Reopen the launcher to try again.</string>
     <string name="apps_search_hint">Search apps</string>
     <string name="apps_search_clear">Clear search</string>
     <string name="action_dismiss">Dismiss</string>

@@ -29,6 +29,7 @@ public final class SettingsPanel extends ScrollView {
     public interface Hooks {
         /** Null on the phone: only the car screen can ask the host to switch the phone display. */
         Runnable phoneScreen();
+        default boolean appAvailable(AppEntry app) { return true; }
         /** Called when weather is switched on; the phone screen asks for location there. */
         void weatherEnabled(Consumer<Boolean> granted);
         default void verifyUpdate() {}
@@ -117,7 +118,7 @@ public final class SettingsPanel extends ScrollView {
         section(R.string.settings_navigation_app);
         AppEntry nav = AppCatalog.find(apps.get(), prefs.navigationApp() == null ? null : prefs.navigationApp().flattenToString());
         int missing=prefs.navigationApp()==null?R.string.settings_none:R.string.places_missing;
-        LinearLayout navRow = row(nav, nav == null ? context.getString(missing) : nav.label);
+        LinearLayout navRow = row(nav, nav == null ? context.getString(missing) : nav.toString());
         navRow.setOnClickListener(v -> pick(R.string.settings_pick_navigation, true, choice -> {
             prefs.setNavigationApp(choice == null ? null : choice.component);
             rebuild();
@@ -132,7 +133,7 @@ public final class SettingsPanel extends ScrollView {
         section(R.string.settings_voice_app);
         var voiceComponent = prefs.voiceApp();
         AppEntry voice = AppCatalog.find(apps.get(), voiceComponent == null ? null : voiceComponent.flattenToString());
-        LinearLayout voiceRow = row(voice, voice == null ? context.getString(R.string.settings_none) : voice.label);
+        LinearLayout voiceRow = row(voice, voice == null ? context.getString(R.string.settings_none) : voice.toString());
         voiceRow.setOnClickListener(v -> pick(R.string.settings_pick_voice, true, choice -> {
             prefs.setVoiceApp(choice == null ? null : choice.component);
             rebuild();
@@ -144,7 +145,7 @@ public final class SettingsPanel extends ScrollView {
         section(R.string.settings_phone_app);
         var phoneComponent = prefs.phoneApp();
         AppEntry phoneApp = AppCatalog.find(apps.get(), phoneComponent == null ? null : phoneComponent.flattenToString());
-        LinearLayout phoneRow = row(phoneApp, phoneApp == null ? context.getString(R.string.settings_none) : phoneApp.label);
+        LinearLayout phoneRow = row(phoneApp, phoneApp == null ? context.getString(R.string.settings_none) : phoneApp.toString());
         phoneRow.setOnClickListener(v -> pick(R.string.settings_pick_phone, true, choice -> {
             prefs.setPhoneApp(choice == null ? null : choice.component);
             rebuild();
@@ -162,7 +163,7 @@ public final class SettingsPanel extends ScrollView {
         for (int i = 0; i < ordered.size(); i++) {
             String key = ordered.get(i);
             AppEntry app = AppCatalog.find(apps.get(), key);
-            if (app != null) content.addView(favoriteRow(app, i > 0, i + 1 < ordered.size()));
+            content.addView(favoriteRow(key, app, i > 0, i + 1 < ordered.size()));
         }
         if (!favorites.isFull()) {
             TextView add = Ui.pill(context, context.getString(R.string.settings_add_favorite));
@@ -436,6 +437,10 @@ public final class SettingsPanel extends ScrollView {
     }
 
     private LinearLayout row(AppEntry app, String text) {
+        return row(app, text, R.drawable.ic_map);
+    }
+
+    private LinearLayout row(AppEntry app, String text, int fallbackIcon) {
         Context context = getContext();
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -445,7 +450,7 @@ public final class SettingsPanel extends ScrollView {
         ImageView icon = new ImageView(context);
         int size = Ui.dp(context, 36);
         if (app != null) icons.into(icon, app.component);
-        else icon.setImageResource(R.drawable.ic_map);
+        else icon.setImageResource(fallbackIcon);
         row.addView(icon, new LinearLayout.LayoutParams(size, size));
         TextView label = Ui.text(context, text, 17, false, R.color.text);
         label.setMaxLines(2);
@@ -457,17 +462,19 @@ public final class SettingsPanel extends ScrollView {
         return row;
     }
 
-    private View favoriteRow(AppEntry app, boolean canMoveUp, boolean canMoveDown) {
-        LinearLayout row = row(app, app.label);
-        ImageButton up = small(R.drawable.ic_up, R.string.settings_move_up, () -> change(f -> f.move(app.key, -1)));
-        ImageButton down = small(R.drawable.ic_down, R.string.settings_move_down, () -> change(f -> f.move(app.key, 1)));
+    private View favoriteRow(String key, AppEntry app, boolean canMoveUp, boolean canMoveDown) {
+        LinearLayout row = row(app, app == null
+                ? getContext().getString(R.string.apps_missing_favorite, key) : app.toString(),
+                R.drawable.ic_favorite_filter);
+        ImageButton up = small(R.drawable.ic_up, R.string.settings_move_up, () -> change(f -> f.move(key, -1)));
+        ImageButton down = small(R.drawable.ic_down, R.string.settings_move_down, () -> change(f -> f.move(key, 1)));
         up.setEnabled(canMoveUp);
         down.setEnabled(canMoveDown);
         up.setAlpha(canMoveUp ? 1f : .35f);
         down.setAlpha(canMoveDown ? 1f : .35f);
         row.addView(up);
         row.addView(down);
-        row.addView(small(R.drawable.ic_close, R.string.settings_remove, () -> change(f -> f.remove(app.key))));
+        row.addView(small(R.drawable.ic_close, R.string.settings_remove, () -> change(f -> f.remove(key))));
         return row;
     }
 
@@ -492,12 +499,19 @@ public final class SettingsPanel extends ScrollView {
         List<AppEntry> list = new ArrayList<>(apps.get());
         List<String> names = new ArrayList<>();
         if (allowNone) names.add(getContext().getString(R.string.settings_none));
-        for (AppEntry app : list) names.add(app.label);
+        for (AppEntry app : list) names.add(app.toString());
         new AlertDialog.Builder(getContext(), android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle(title)
                 .setItems(names.toArray(new CharSequence[0]), (dialog, which) -> {
                     int index = allowNone ? which - 1 : which;
-                    chosen.accept(index < 0 ? null : list.get(index));
+                    if (index < 0) { chosen.accept(null); return; }
+                    AppEntry selected = AppCatalog.find(apps.get(), list.get(index).key);
+                    if (selected == null || !hooks.appAvailable(selected)) {
+                        android.widget.Toast.makeText(getContext(), R.string.apps_unavailable,
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    chosen.accept(selected);
                 })
                 .setNegativeButton(R.string.action_cancel, null)
                 .show();

@@ -1,0 +1,30 @@
+# App search and catalog refresh
+
+2026-12-19 · S08.1 · DB-P03 and DB-P11 · Launcher baseline 71ea0ccc1e67064a610493d7d046d7a19f02ca9f · unchanged Host reference 165a2140edde19e3798fe51e23896f39483c2fca. The Host still controls real tasks and display placement. This change keeps the shared SDK, permissions, signing, app identity, dependencies and OEM behavior unchanged.
+
+## What to expect
+
+- Open Apps. Use the clock for the five most recent distinct components, or the star for favorites. Each filter reuses the same grid. Tap the active filter again for all apps. Type within a filter, clear the query or hold a tile to change a favorite.
+- A new host connection or activity recreation starts with empty recents. The in-memory list records accepted single-app and pane launch requests and attempts to reveal an existing task. It stores only component keys. It cannot prove that a task appeared on the receiver. A removal broadcast without replacement drops that package from recents.
+- Search ranks exact names and known equivalents first, then literal prefixes, other name hits and package hits. Arabic marks, spacing, digit shapes, Latin accents and case are normalized for lookup. The small alias list covers common app names. It does not translate arbitrary installed apps. Spoken search uses the full index and always offers choices. An explicit Open command requires a single exact name or alias for automatic dispatch. A partial match requires selection. Package hits alone cannot authorize voice launch.
+- When labels collide the grid adds the package, or the component when one package exposes multiple activities under that name. The full caption is available to accessibility services and app pickers. A renamed activity with a different component is a separate choice.
+- Phone settings and the receiver refresh after package changes and on start. A scan does not remove saved favorites. Only resolvable keys appear as shortcuts. Unavailable favorites remain in their original position in Settings and occupy a slot until removed. A returning component can recover its position. No stored favorite is reassigned based on a label.
+
+## Findings and corrections
+
+| Finding | Change | Local evidence |
+| --- | --- | --- |
+| A17 · High · Package events invalidated cache entries while leaving the displayed list stale. A previous scan could win during the next refresh. | A shared monitor invalidates outstanding reads immediately, groups broadcasts over 180 ms and allows a 1,200 ms fallback for a replacement gap. A failed scan retries once after 800 ms and preserves the previous list. Stop invalidates late results. A changed package blocks reuse and cancels its pending single-app callback. | CatalogRefreshTest, SessionReadTest, LatestCatalogWorkTest and a local simulated monitor run. |
+| A18 · High · A temporary disappearance could delete favorites. Removing an item above the selection could also put another component under the old position. | Preserve favorite keys, recheck choices and remap the selected or first visible component on refresh. A removed selection falls back to the nearest valid position. Ignore clicks when the bound tile and current adapter row disagree. | CatalogExperienceTest covers disappearance, rename, selection, a full favorite list and five recent components. Android focus and touch still need a device. |
+| A19 · Medium · Two activities could have the same caption. Typed search and voice used different aliases. | Qualify duplicate captions, share normalized spellings and keep package discovery separate from launch authorization. | Tests caught an unnormalized Arabic hamza in the Google Maps alias. Normalizing both lookup text and alias definitions fixed it. Duplicate, partial, mixed-script and package-only cases pass locally. |
+
+## Evidence and remaining checks
+
+Local JDK 21, Java 17 source and target, lightweight runner covering the JUnit assertion subset. 129 of 129 selected Java test methods passed, including 16 new methods in CatalogExperienceTest and CatalogRefreshTest. Syntax parsing covered 83 selected Java files. All six added English strings and the history vector parsed and have source references. Three synthetic dock hierarchy tests passed. A temporary local harness exercised the production monitor and queue with simulated broadcasts, handler, icons and catalog. It covered a replacement burst, stale callback, uninstall, background stop, failed retry, recovery and cleanup. No Android SDK type check, resource linking, APK, Android broadcast delivery, spoken audio, first frame or physical task identity measurement. No phase acceptance or release. Revert the S08.1 commit on a review branch to roll back the source. No data migration is needed.
+
+At the combined 0.5.0 integration build, test while stationary with disposable apps and no personal data in public evidence.
+
+1. Keep an Arabic or mixed query open. Install an app above the selected result, rename another and disable the selected activity. Verify focus, scroll, filters and empty state on the phone and receiver where applicable. Repeat with a replacement, an uninstall, a stop and a reconnect. Check all six favorite slots and remove a missing favorite.
+2. Use two apps with identical names and two activities from one package. Check narrow tiles, large fonts, TalkBack, long press, rapid taps during rebind, spoken search and ambiguous Open. Verify the selected package and activity. Reopen pickers to see newly installed apps. Open dialogs use snapshots and revalidate selected keys.
+3. Switch among five apps for 100 launches and 100 switches. For each request compare the requested component, Host response, visible task identity, display, first frame and first usable input. Include rejected requests, warm return, stop during launch and unexpected task loss. Report failures and latency distributions separately from request acceptance.
+4. Check one visible dock, pane replacement, saved workspaces, native widget loss and OEM interruption. Check the actual viewport and the reference sizes at 710×319, 1280×720 and 900×1400. Preserve vehicle priority. Carry remaining split checks into S09.

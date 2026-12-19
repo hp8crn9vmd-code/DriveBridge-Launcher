@@ -10,7 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.LinearLayout;
 
-import com.drivebridge.launcher.apps.AppCatalog;
+import com.drivebridge.launcher.apps.CatalogMonitor;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.settings.Prefs;
@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 public final class PhoneSettingsActivity extends Activity {
     private static final int LOCATION_REQUEST = 7;
 
-    private final ExecutorService background = Executors.newSingleThreadExecutor();
+    private CatalogMonitor catalogMonitor;
     private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
     private boolean updateStarted, verificationRunning, phoneResumed, committed;
     private int installSession=-1;
@@ -67,6 +67,9 @@ public final class PhoneSettingsActivity extends Activity {
         root.setBackgroundColor(Ui.color(this, R.color.bg));
         root.setFitsSystemWindows(true);
         panel = new SettingsPanel(this, prefs, icons, () -> apps, new SettingsPanel.Hooks() {
+            @Override public boolean appAvailable(AppEntry app) {
+                return catalogMonitor.available(app.component.getPackageName());
+            }
             @Override public Runnable phoneScreen() { return null; }
             @Override public void verifyUpdate() { verifyAvailableUpdate(); }
             @Override public void installUpdate() { installAvailableUpdate(); }
@@ -80,14 +83,11 @@ public final class PhoneSettingsActivity extends Activity {
         root.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
 
-        background.execute(() -> {
-            List<AppEntry> loaded = AppCatalog.load(this);
-            main.post(() -> {
-                if (isDestroyed()) return;
-                apps = loaded;
-                panel.rebuild();
-            });
-        });
+        catalogMonitor = new CatalogMonitor(this, icons, loaded -> {
+            apps = loaded;
+            panel.rebuild();
+        }, (name, uninstalled) -> {}, () -> android.widget.Toast.makeText(this,
+                R.string.apps_refresh_failed, android.widget.Toast.LENGTH_SHORT).show());
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
@@ -102,6 +102,7 @@ public final class PhoneSettingsActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         icons.foreground(true);
+        catalogMonitor.start();
         if (!updateStarted) {
             updateStarted = true;
             updateWorker.execute(() -> {
@@ -244,6 +245,7 @@ public final class PhoneSettingsActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        catalogMonitor.stop();
         icons.foreground(false);
         super.onStop();
     }
@@ -259,7 +261,7 @@ public final class PhoneSettingsActivity extends Activity {
         discardInstall();
         main.removeCallbacksAndMessages(null);
         pendingLocation = null;
-        background.shutdownNow();
+        catalogMonitor.close();
         updateWorker.shutdownNow();
         icons.shutdown();
         super.onDestroy();

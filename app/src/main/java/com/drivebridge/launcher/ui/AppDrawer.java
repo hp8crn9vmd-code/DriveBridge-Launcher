@@ -1,7 +1,6 @@
 package com.drivebridge.launcher.ui;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -12,7 +11,6 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.GridView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -20,6 +18,7 @@ import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
 import com.drivebridge.launcher.core.AppSearch;
+import com.drivebridge.launcher.core.CatalogIndex;
 import com.drivebridge.launcher.core.CatalogResizeGate;
 import com.drivebridge.launcher.core.DashboardGeometry;
 
@@ -30,8 +29,9 @@ import java.util.function.Predicate;
 /** Searchable grid of every app the host can open. Long-press adds or removes a favorite. */
 public final class AppDrawer extends LinearLayout {
     private final EditText search;
-    private final android.widget.ImageButton favoritesButton, clear;
-    private boolean favoritesOnly;
+    private final android.widget.ImageButton favoritesButton, recentButton, clear;
+    private enum Scope { ALL, FAVORITES, RECENT }
+    private Scope scope = Scope.ALL;
     private final LinearLayout resizeControls;
     private final android.widget.SeekBar ratioSlider;
     public static final int PADDING_DP = 16;
@@ -47,6 +47,7 @@ public final class AppDrawer extends LinearLayout {
     private final Adapter adapter = new Adapter();
     private List<AppEntry> all = List.of();
     private AppSearch.Catalog<AppEntry> searchIndex;
+    private AppSearch.Catalog<AppEntry> recentIndex;
     private Predicate<AppEntry> isFavorite = app -> false;
 
     public AppDrawer(Context context, IconCache icons, Consumer<AppEntry> open, Consumer<AppEntry> toggleFavorite) {
@@ -65,12 +66,11 @@ public final class AppDrawer extends LinearLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackground(Ui.glass(context,24));
-        bar.setPadding(Ui.dp(context, 16), 0, Ui.dp(context, 8), 0);
-        ImageView glass = new ImageView(context);
-        glass.setImageResource(R.drawable.ic_search);
-        glass.setImageTintList(ColorStateList.valueOf(Ui.color(context, R.color.text_muted)));
-        glass.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        bar.addView(glass, new LayoutParams(Ui.dp(context, 22), Ui.dp(context, 22)));
+        bar.setPadding(Ui.dp(context, 4), 0, Ui.dp(context, 4), 0);
+        recentButton = Ui.iconButton(context, R.drawable.ic_recent_apps, R.string.apps_only_recent);
+        recentButton.setBackground(Ui.dockControl(context));
+        recentButton.setOnClickListener(v -> toggle(Scope.RECENT));
+        bar.addView(recentButton, new LayoutParams(Ui.dp(context, Ui.MIN_TOUCH_DP), Ui.dp(context, Ui.MIN_TOUCH_DP)));
         resizeControls = new LinearLayout(context);
         resizeControls.setOrientation(VERTICAL);
         ratioLabel = Ui.text(context,"",14,false,R.color.text);
@@ -127,18 +127,14 @@ public final class AppDrawer extends LinearLayout {
         search.setBackground(null);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        search.setPadding(Ui.dp(context, 12), Ui.dp(context, 12), 0, Ui.dp(context, 12));
+        search.setPadding(Ui.dp(context, 4), Ui.dp(context, 12), 0, Ui.dp(context, 12));
         bar.addView(search, new LayoutParams(0, -2, 1));
         clear = Ui.iconButton(context, R.drawable.ic_close, R.string.apps_search_clear);
         clear.setOnClickListener(v -> search.setText(""));
         bar.addView(clear, new LayoutParams(Ui.dp(context, Ui.MIN_TOUCH_DP), Ui.dp(context, Ui.MIN_TOUCH_DP)));
         favoritesButton = Ui.iconButton(context, R.drawable.ic_favorite_filter, R.string.apps_only_favorites);
         favoritesButton.setBackground(Ui.dockControl(context));
-        favoritesButton.setOnClickListener(v -> {
-            favoritesOnly = !favoritesOnly;
-            filter();
-            gridToStart();
-        });
+        favoritesButton.setOnClickListener(v -> toggle(Scope.FAVORITES));
         bar.addView(favoritesButton, new LayoutParams(Ui.dp(context, Ui.MIN_TOUCH_DP), Ui.dp(context, Ui.MIN_TOUCH_DP)));
         addView(bar, new LayoutParams(-1, -2));
 
@@ -156,12 +152,12 @@ public final class AppDrawer extends LinearLayout {
         grid.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 12));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
         grid.setOnItemClickListener((parent, view, position, id) -> {
+            if (!adapter.stillBound(view, position)) return;
             dismissSearchInput();
             open.accept(adapter.getItem(position));
         });
         grid.setOnItemLongClickListener((parent, view, position, id) -> {
-            toggleFavorite.accept(adapter.getItem(position));
-            adapter.notifyDataSetChanged();
+            if (adapter.stillBound(view, position)) toggleFavorite.accept(adapter.getItem(position));
             return true;
         });
         addView(grid, new LayoutParams(-1, 0, 1));
@@ -196,12 +192,40 @@ public final class AppDrawer extends LinearLayout {
     }
 
     public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite) {
-        if (!all.equals(apps)) {
+        setApps(apps, favorite, List.of());
+    }
+
+    public void setApps(List<AppEntry> apps, Predicate<AppEntry> favorite, List<AppEntry> recent) {
+        if (searchIndex == null || !all.equals(apps)) {
             all = List.copyOf(apps);
-            searchIndex = new AppSearch.Catalog<>(all, app -> app.label, app -> app.component.getPackageName());
+            searchIndex = index(all);
         }
+        recentIndex = index(recent);
         isFavorite = favorite;
+        refreshResults();
+    }
+
+    public void setRecents(List<AppEntry> recent) {
+        recentIndex = index(recent);
+        if (scope == Scope.RECENT) refreshResults();
+    }
+
+    private static AppSearch.Catalog<AppEntry> index(List<AppEntry> items) {
+        return new AppSearch.Catalog<>(items, app -> app.label, app -> app.component.getPackageName());
+    }
+
+    /** A spoken search uses the full index without mutating the current drawer filter. */
+    public List<AppEntry> searchAll(String query) {
+        return searchIndex == null ? List.of() : searchIndex.search(query);
+    }
+
+    private void refreshResults() {
+        int anchor = grid.getSelectedItemPosition();
+        if (anchor < 0) anchor = grid.getFirstVisiblePosition();
+        List<AppEntry> before = adapter.items;
         filter();
+        int next = CatalogIndex.remap(before, anchor, adapter.items, app -> app.key);
+        if (next >= 0 && next != anchor) grid.setSelection(next);
     }
 
     /** Only hide the keyboard belonging to this editor, never another app's IME. */
@@ -213,11 +237,15 @@ public final class AppDrawer extends LinearLayout {
         search.clearFocus();
     }
 
-    /** Clears the query when the drawer is opened again without opening the keyboard. */
-    private void gridToStart() { grid.setSelection(0); }
+    private void toggle(Scope next) {
+        scope = scope == next ? Scope.ALL : next;
+        filter();
+        grid.setSelection(0);
+    }
 
+    /** Clear the query only when deliberately reopening the drawer. */
     public void reset() {
-        favoritesOnly = false;
+        scope = Scope.ALL;
         dismissSearchInput();
         requestFocus();
         if (search.length() > 0) search.setText(""); else filter();
@@ -225,20 +253,29 @@ public final class AppDrawer extends LinearLayout {
     }
 
     private void filter() {
-        List<AppEntry> matches = searchIndex == null ? List.of() : searchIndex.search(search.getText().toString());
+        boolean favoritesOnly = scope == Scope.FAVORITES;
+        boolean recentOnly = scope == Scope.RECENT;
+        var index = recentOnly ? recentIndex : searchIndex;
+        List<AppEntry> matches = index == null ? List.of() : index.search(search.getText().toString());
         if (favoritesOnly) matches = matches.stream().filter(isFavorite).collect(java.util.stream.Collectors.toList());
         boolean typing = search.length() != 0;
         Ui.visible(clear, typing);
-        Ui.visible(favoritesButton, !typing);
+        Ui.visible(favoritesButton, !typing || favoritesOnly);
+        Ui.visible(recentButton, !typing || !favoritesOnly);
         Ui.setActive(favoritesButton, favoritesOnly);
+        Ui.setActive(recentButton, recentOnly);
         String action = getContext().getString(favoritesOnly ? R.string.apps_everything : R.string.apps_only_favorites);
         favoritesButton.setContentDescription(action);
         favoritesButton.setTooltipText(action);
-        search.setHint(favoritesOnly ? R.string.home_favorites : R.string.apps_search_hint);
-        empty.setText(favoritesOnly && !typing ? R.string.apps_no_favorites : R.string.apps_empty);
+        String recentAction = getContext().getString(recentOnly ? R.string.apps_everything : R.string.apps_only_recent);
+        recentButton.setContentDescription(recentAction);
+        recentButton.setTooltipText(recentAction);
+        search.setHint(favoritesOnly ? R.string.home_favorites : recentOnly ? R.string.apps_recent : R.string.apps_search_hint);
+        empty.setText(typing ? R.string.apps_empty : favoritesOnly ? R.string.apps_no_favorites
+                : recentOnly ? R.string.apps_no_recent : R.string.apps_empty);
         adapter.items = matches;
         adapter.notifyDataSetChanged();
-        Ui.visible(empty, matches.isEmpty() && !all.isEmpty());
+        Ui.visible(empty, matches.isEmpty() && searchIndex != null);
     }
 
     private int measuredColumns;
@@ -256,6 +293,11 @@ public final class AppDrawer extends LinearLayout {
 
     private final class Adapter extends BaseAdapter {
         List<AppEntry> items = List.of();
+        boolean stillBound(View view, int position) {
+            return position >= 0 && position < items.size() && view instanceof AppTile tile
+                    && tile.entry == items.get(position);
+        }
+
         @Override public int getCount() { return items.size(); }
         @Override public AppEntry getItem(int position) { return items.get(position); }
         @Override public long getItemId(int position) { return position; }
