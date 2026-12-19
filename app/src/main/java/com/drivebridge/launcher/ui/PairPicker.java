@@ -22,6 +22,11 @@ public final class PairPicker {
 
     public static void show(Activity owner, String title, List<AppEntry> choices,
                             Runnable changeFirst, Consumer<AppEntry> select) {
+        show(owner, title, choices, changeFirst, select, () -> {});
+    }
+
+    public static void show(Activity owner, String title, List<AppEntry> choices,
+                            Runnable changeFirst, Consumer<AppEntry> select, Runnable cancel) {
         AppSearch.Catalog<AppEntry> index = new AppSearch.Catalog<>(choices,
                 app -> app.label, app -> app.component.getPackageName());
         AlertDialog.Builder builder = new AlertDialog.Builder(owner);
@@ -50,7 +55,8 @@ public final class PairPicker {
         builder.setCustomTitle(header)
                 .setAdapter(adapter, (dialog, position) -> {
                     if (position >= 0 && position < adapter.getCount()) select.accept(adapter.getItem(position));
-                }).setNegativeButton(R.string.action_cancel, null);
+                }).setNegativeButton(R.string.action_cancel, (d, which) -> d.cancel())
+                .setOnCancelListener(d -> cancel.run());
         if (changeFirst != null)
             builder.setNeutralButton(R.string.split_change_first, (dialog, which) -> changeFirst.run());
         AlertDialog dialog = builder.create();

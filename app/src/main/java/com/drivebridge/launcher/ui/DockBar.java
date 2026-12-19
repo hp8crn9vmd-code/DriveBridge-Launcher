@@ -201,6 +201,14 @@ public final class DockBar extends LinearLayout {
         return true;
     }
 
+    public void setReturnAvailable(boolean available) {
+        String description = getContext().getString(available ? R.string.pane_return : R.string.dock_split);
+        if (!android.text.TextUtils.equals(description, split.getContentDescription())) {
+            split.setContentDescription(description);
+            split.setTooltipText(description);
+        }
+    }
+
     public void setSplitState(boolean available, boolean requested, boolean pending) {
         Ui.visible(split, available);
         split.setEnabled(!pending);

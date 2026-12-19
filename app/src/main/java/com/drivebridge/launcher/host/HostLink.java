@@ -14,6 +14,7 @@ import com.headswap.desk.component.api.ProfileContract;
 import com.headswap.desk.component.api.ProfileNowPlaying;
 import com.headswap.desk.component.api.ProfileSession;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -89,7 +90,13 @@ public final class HostLink {
     public void splitStatus(Consumer<Bundle> done) { call(ProfileSession::getSplitStatus, null, done); }
 
     public void launchInPane(int pane, ComponentName component, Consumer<Boolean> done) {
-        call(s -> component != null && s.requestLaunchInPane(pane, component.getPackageName(), component.getClassName()), false, done);
+        launchInPane(pane, component, () -> true, done);
+    }
+
+    /** Recheck a queued pane command on the worker, immediately before entering Binder. */
+    void launchInPane(int pane, ComponentName component, BooleanSupplier dispatchable, Consumer<Boolean> done) {
+        call(s -> component != null && dispatchable.getAsBoolean()
+                && s.requestLaunchInPane(pane, component.getPackageName(), component.getClassName()), false, done);
     }
 
     public void back(Consumer<Boolean> done) { call(s -> s.sendDashboardAction(ProfileContract.DASH_BACK), false, done); }
