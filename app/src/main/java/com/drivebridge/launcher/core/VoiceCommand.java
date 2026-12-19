@@ -7,7 +7,7 @@ import java.util.ArrayList;
 /** Explicit commands run locally. Model answers can only nominate a visible action for review. */
 public record VoiceCommand(Action action, String query) {
     public enum Action { HOME, APPS, FAVORITES, OPTIONS, SETTINGS, MAP, PHONE, MUSIC,
-        NEXT, PLAY, PAUSE, TOGGLE_PLAYBACK, SPLIT, NOTIFICATIONS, OPEN, SEARCH, NAVIGATE, IN_APP, UNKNOWN }
+        PREVIOUS, NEXT, PLAY, PAUSE, TOGGLE_PLAYBACK, SPLIT, NOTIFICATIONS, OPEN, SEARCH, NAVIGATE, IN_APP, UNKNOWN }
 
     public static String normalize(String text) {
         return text.toLowerCase(Locale.ROOT).replaceAll("[\\u064B-\\u065F\\u0640]", "")
@@ -68,8 +68,10 @@ public record VoiceCommand(Action action, String query) {
             case "map","maps","navigation","الخرائط","الملاحة" -> Action.MAP;
             case "phone","dialer","الهاتف","الاتصال" -> Action.PHONE;
             case "music","music player","الموسيقي","مشغل الموسيقي" -> Action.MUSIC;
+            case "previous song","previous track","previous","الاغنية السابقة","الاغنيه السابقه",
+                    "الاغنية اللي قبلها","الاغنيه اللي قبلها","المقطع السابق","السابق" -> Action.PREVIOUS;
             case "الاغنيه التاليه","الاغنية اللي بعدها","next","next song","next track","الاغنية التالية","التالي","المقطع التالي" -> Action.NEXT;
-            case "شغل الاغاني","شغل الموسيقا","play","resume music","شغل الموسيقي","استئناف" -> Action.PLAY;
+            case "شغل الاغاني","شغل الموسيقا","play","play music","resume music","شغل الموسيقي","استئناف" -> Action.PLAY;
             case "وقف الموسيقي","وقف الاغاني","pause","pause music","اوقف الموسيقي","ايقاف مؤقت" -> Action.PAUSE;
             case "toggle playback","تشغيل او ايقاف" -> Action.TOGGLE_PLAYBACK;
             case "split screen","configure split","تقسيم الشاشة","قسم الشاشة" -> Action.SPLIT;

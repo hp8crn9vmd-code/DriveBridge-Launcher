@@ -167,6 +167,10 @@ public final class HomePage extends ScrollView {
         weatherCard.addView(Ui.text(context,context.getString(R.string.widget_weather),14,true,R.color.text));
         weather=Ui.text(context,context.getString(R.string.widget_weather_unavailable),16,false,R.color.text_muted);weatherCard.addView(weather);
         music = new MusicWidget(context, mediaCommand);
+        music.setOnClickListener(v -> player.run());
+        music.setOnLongClickListener(v -> { changePlayer.run(); return true; });
+        music.setFocusable(true);
+        music.setTooltipText(context.getString(R.string.drive_change_music));
         voiceCard=new AppShortcutWidget(context,icons,R.string.widget_voice,R.string.widget_voice_unset,externalVoice);
         phoneCard=new AppShortcutWidget(context,icons,R.string.widget_phone,R.string.widget_phone_unset,onPhone);
         connectionCard=card(context);
@@ -303,8 +307,17 @@ public final class HomePage extends ScrollView {
     }
     public boolean weatherEnabled() { return layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.WEATHER && w.visible()); }
     public boolean musicEnabled() { return driveMode || layout.widgets().stream().anyMatch(w -> w.kind()==WidgetLayout.Kind.MUSIC && w.visible()); }
-    public void clearMusic(boolean allowed) { music.clear(allowed); board.player.update(null); }
-    public void setMusic(com.headswap.desk.component.api.ProfileNowPlaying track) { music.showTrack(track); board.player.update(track); }
+    public boolean playerVisible() { return driveMode ? board.playerPage() : musicEnabled(); }
+    public void onPlayerVisibilityChanged(Runnable callback) { board.onPlayerVisibilityChanged(callback); }
+    public void setMusicShortcut(String label) {
+        board.player.shortcut(label);
+        Ui.asButton(music, label == null ? getContext().getString(R.string.drive_choose_music)
+                : getContext().getString(R.string.media_open_app, label));
+    }
+    public void setMusic(com.drivebridge.launcher.core.MediaPlayback.Frame<android.graphics.Bitmap> frame) {
+        music.show(frame);
+        board.player.update(frame);
+    }
     /** DB-P10: driving state is unknown, so the car-screen editor needs the driver's statement each time. */
     private void openEditorSafely(Context context,int dp){
         var decision=com.drivebridge.launcher.core.EditingContext.decide(

@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,6 +36,8 @@ import com.drivebridge.launcher.core.SavedPairs;
 import com.drivebridge.launcher.core.SavedWorkspaces;
 import com.drivebridge.launcher.core.WorkspaceRestore;
 import com.drivebridge.launcher.core.SessionRead;
+import com.drivebridge.launcher.core.MediaPlayback;
+import com.drivebridge.launcher.host.PlaybackLink;
 import com.drivebridge.launcher.core.RestoreTimer;
 import com.drivebridge.launcher.core.LaunchRequestGate;
 import com.drivebridge.launcher.core.ClockText;
@@ -82,7 +85,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private enum Page { HOME, APPS, SETTINGS }
 
     private static final int DOCK_DP = AdaptiveWorkspace.DEFAULT_DOCK_DP;
-    private static final long LAYOUT_RETRY_MS = 650, MEDIA_POLL_MS = 1500, NOTIFICATION_POLL_MS = 1000,
+    private static final long LAYOUT_RETRY_MS = 650, NOTIFICATION_POLL_MS = 1000,
             WEATHER_REFRESH_MS = 30 * 60 * 1000L;
     private static final int LAYOUT_ATTEMPTS = 8;
 
@@ -98,7 +101,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private final AutoLaunchGate autoLaunch = new AutoLaunchGate();
     private final LaunchRequestGate<ComponentName> launchRequests = new LaunchRequestGate<>();
     private final com.drivebridge.launcher.core.BackFallbackGate backFallback = new com.drivebridge.launcher.core.BackFallbackGate();
-    private final Runnable layoutRetry = this::publishLayout, mediaPoll = this::readMedia,
+    private final Runnable layoutRetry = this::publishLayout,
             notificationPoll = this::readNotifications, weatherRefresh = this::refreshWeather;
 
     private Prefs prefs;
@@ -139,8 +142,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     /** connection changes only when HeadSwap hands over a new session; session also changes on every stop. */
     private int connection, session, attempts, layoutRevision, dockPx;
     private boolean viewportMusic;
-    private long mediaRevision;
-    private final SessionRead mediaReads = new SessionRead();
+    private final MediaPlayback<Bitmap> playback = PlaybackLink.create(host, this::renderPlayback, this::mediaNotice);
     private final SessionRead updateReads = new SessionRead();
     private final com.drivebridge.launcher.core.PollGate notificationGate = new com.drivebridge.launcher.core.PollGate();
     private com.drivebridge.launcher.core.HostObservation hostObservation = com.drivebridge.launcher.core.HostObservation.INACTIVE;
@@ -224,6 +226,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         microphoneResult=null;
         if(voicePanel!=null)voicePanel.close();
         endSessionRequests();
+        choiceEpoch++;
         returnPair = null;
         expandWithoutMusic = false;
         recentApps.clear();
@@ -293,6 +296,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         resumeVoicePermission();
         applyMotion(true);
+        readMedia();
         readNotifications();
         maybeAutoLaunch();
     }
@@ -318,6 +322,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         cancelCatalogGesture();
         drawer.cancelCatalogResize();
         resumed = false;
+        invalidateMedia();
         invalidateNotifications();
         host.hideNotificationEntry();
         drawer.dismissSearchInput();
@@ -426,7 +431,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 this::settings, this::chooseWorkspace, this::configureSplit,
                 new HomePage.Places(()->reviewPlace(NavigationPlan.Place.HOME),
                         ()->reviewPlace(NavigationPlan.Place.WORK),this::showPlaces));
-        home.onChromeChanged(this::updateHomeChrome);
+        home.onChromeChanged(() -> {
+            updateHomeChrome();
+            if (started && page == Page.HOME && !target) layoutChanged();
+        });
+        home.onPlayerVisibilityChanged(this::readMedia);
         home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
@@ -1132,6 +1141,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         // Resolve only available favorites. Keep saved keys until explicitly removed.
         refreshFavorites(favorites);
         refreshDrawerFavorites(favorites);
+        AppEntry shortcut = musicApp();
+        home.setMusicShortcut(shortcut == null ? null : shortcut.label);
         refreshSplitControl();
         if(page==Page.SETTINGS&&settings!=null)settings.rebuild();
         maybeAutoLaunch();
@@ -1194,6 +1205,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             });
         } else if (page != Page.HOME) {
             showPage(Page.HOME);
+            layoutChanged();
         }
     }
 
@@ -1226,22 +1238,30 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         layoutChanged();
     }
 
+    private AppEntry musicApp() {
+        String key = getSharedPreferences("dashboard", MODE_PRIVATE).getString("musicComponent", null);
+        AppEntry selected = catalog.find(key);
+        return selected != null && available(selected.component) ? selected : null;
+    }
+
     private void musicShortcut(boolean change) {
         if (!started || !resumed || page != Page.HOME || target || splitPending || resetInterruptedSplit) return;
         var storage = getSharedPreferences("dashboard", MODE_PRIVATE);
-        AppEntry selected = catalog.find(storage.getString("musicComponent", null));
+        AppEntry selected = musicApp();
         if (!change && selected != null) {
             open(selected);
             return;
         }
         List<AppEntry> choices = catalog.entries();
         if (choices.isEmpty()) { showStatus(R.string.status_connecting); return; }
+        final int run = session;
         long epoch = ++choiceEpoch;
-        com.drivebridge.launcher.ui.PairPicker.show(this,getString(R.string.drive_choose_music),
+        com.drivebridge.launcher.ui.PairPicker.show(this,getString(R.string.media_choose_shortcut),
                 choices,null,app -> {
-                    if (!started || !resumed || epoch != choiceEpoch || page != Page.HOME || target
-                            || splitPending || resetInterruptedSplit || catalog.find(app.key) == null) return;
+                    if (!started || !resumed || run != session || epoch != choiceEpoch || page != Page.HOME || target
+                            || splitPending || resetInterruptedSplit || !available(app.component)) return;
                     storage.edit().putString("musicComponent",app.key).apply();
+                    home.setMusicShortcut(app.label);
                     if (!change && host.connected()) open(app);
                     else toast(getString(R.string.drive_music_set,app.label));
                 });
@@ -1297,21 +1317,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case MUSIC -> musicShortcut(false);
             case SPLIT -> configureSplit();
             case NOTIFICATIONS -> notifications();
-            case NEXT, TOGGLE_PLAYBACK, PLAY, PAUSE -> {
-                if(!mediaWanted()){toast("Media control unavailable");return;}
-                int run=session;
-                long revision=mediaRevision;
-                long ticket=++choiceEpoch;
-                host.nowPlaying(track->{
-                    if(!voiceVisible() || session!=run || mediaRevision!=revision
-                            || ticket!=choiceEpoch || !mediaWanted())return;
-                    if(track==null){toast("No active media session");return;}
-                    if((command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.PLAY && track.isPlaying())
-                            || (command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.PAUSE && !track.isPlaying()))return;
-                    sendMediaCommand(command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.NEXT
-                            ?ProfileContract.MEDIA_NEXT:ProfileContract.MEDIA_PLAY_PAUSE);
-                });
-            }
+            case PREVIOUS -> requestPlayback(MediaPlayback.Request.PREVIOUS);
+            case NEXT -> requestPlayback(MediaPlayback.Request.NEXT);
+            case PLAY -> requestPlayback(MediaPlayback.Request.PLAY);
+            case PAUSE -> requestPlayback(MediaPlayback.Request.PAUSE);
+            case TOGGLE_PLAYBACK -> requestPlayback(MediaPlayback.Request.TOGGLE);
             case OPEN, SEARCH -> {
                 if (!appsLoaded) { showStatus(R.string.status_connecting); return; }
                 List<AppEntry> matches;
@@ -2185,7 +2195,6 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         workspaceTicket++;
         attempts = 0;
         main.removeCallbacks(layoutRetry);
-        main.removeCallbacks(mediaPoll);
         main.removeCallbacks(notificationPoll);
         if (started) main.post(layoutRetry);
     }
@@ -2196,7 +2205,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (!host.connected() || display == null || display.getDisplayId() == Display.DEFAULT_DISPLAY || !host.canChrome()) {
             setHostObservation(com.drivebridge.launcher.core.HostObservation.classify(started, host.connected(),
                     display!=null && display.getDisplayId()!=Display.DEFAULT_DISPLAY, host.canChrome()));
-            side.showAccess(false);
+            invalidateMedia();
             dock.setNotifications(false, 0);
             showStatus(R.string.status_standalone);
             return;
@@ -2220,7 +2229,6 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (accepted) {
                 if (status.getText().toString().equals(getString(R.string.status_connecting))
                         || status.getText().toString().equals(getString(R.string.status_unavailable))) hideStatus();
-                side.showAccess(host.canMedia());
                 readMedia();
                 readNotifications();
                 if (splitRequested) scheduleSplitPoll(650);
@@ -2263,7 +2271,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 AdaptiveWorkspace.measure(viewportWidth,viewportHeight,getResources().getDisplayMetrics().density,allowMusicColumn()).music();
         int bottom = legacyDockThickness();
         final int run=session, rev=layoutRevision;
-        host.setLayout(music,prefs.musicOnRight(),target,bottom,accepted -> {
+        // The foreground Home card also needs media visibility on the legacy Host. A covered
+        // app must still receive the measured side-column geometry when it becomes the target.
+        boolean showMusic = MediaPlayback.reportMusic(music,
+                page == Page.HOME && home.musicEnabled() && host.canMedia(), target, splitRequested);
+        host.setLayout(showMusic,prefs.musicOnRight(),target,bottom,accepted -> {
             if (!started || run!=session || rev!=layoutRevision) return;
             if (accepted && (appliedEdge>=0 || catalogApplied!=null)) { appliedEdge=-1; appliedEdgePx=0; catalogApplied=null; arrange(); }
             if (accepted && placementUserRequested && desiredEdge<0) {
@@ -2441,47 +2453,45 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     // ---------------------------------------------------------------- polling
 
-    private boolean mediaWanted() {
-        return started && ready && !splitRequested && !splitPending && !resetInterruptedSplit
-                && host.canMedia() && (viewportMusic || (!target && page == Page.HOME && home.musicEnabled()));
+    private MediaPlayback.Surface mediaSurface() {
+        boolean foreground = started && resumed && ready && host.connected() && !isFinishing() && !isDestroyed();
+        boolean column = renderedWorkspace != null && renderedWorkspace.music() && side.getVisibility() == View.VISIBLE;
+        boolean card = !target && page == Page.HOME && home.playerVisible();
+        return MediaPlayback.surface(foreground, host.canMedia(), appliedEdge >= 0 || catalogApplied != null,
+                splitPending || splitRequested || resetInterruptedSplit, column, card);
     }
 
-    private void invalidateMedia() {
-        mediaRevision++;
-        mediaReads.invalidate();
-        main.removeCallbacks(mediaPoll);
-        if (home != null) home.clearMusic(false);
-        if (side != null) side.showAccess(false);
+    private void invalidateMedia() { playback.show(MediaPlayback.Surface.HIDDEN); }
+
+    private void readMedia() { playback.show(mediaSurface()); }
+
+    private void renderPlayback(MediaPlayback.Frame<Bitmap> frame) {
+        home.setMusic(frame);
+        side.show(frame);
+    }
+
+    private void mediaNotice(MediaPlayback.Notice notice) {
+        if (!started || !resumed) return;
+        int text = switch (notice) {
+            case UNAVAILABLE -> R.string.media_unavailable;
+            case NO_TRACK -> R.string.music_nothing;
+            case CHANGED -> R.string.media_changed;
+            case DECLINED -> R.string.media_declined;
+            case TIMEOUT -> R.string.media_timeout;
+        };
+        toast(getString(text));
     }
 
     private void sendMediaCommand(int command) {
-        if (!mediaWanted()) return;
-        final int run = session;
-        final long revision = mediaRevision;
-        host.media(command, ok -> {
-            if (run != session || revision != mediaRevision || !mediaWanted()) return;
-            mediaReads.invalidate();
-            main.removeCallbacks(mediaPoll);
-            main.postDelayed(mediaPoll, 300);
-        });
+        readMedia();
+        playback.tap(command);
     }
 
-    private void readMedia() {
-        main.removeCallbacks(mediaPoll);
-        if (!mediaWanted()) {
-            mediaReads.invalidate();
-            home.clearMusic(false);
-            side.showAccess(false);
-            return;
-        }
-        side.showAccess(true);
-        var ticket = mediaReads.begin(session);
-        host.nowPlaying(track -> {
-            if (!mediaReads.complete(ticket, session, mediaWanted())) return;
-            side.showTrack(track);
-            home.setMusic(track);
-            main.postDelayed(mediaPoll, MEDIA_POLL_MS);
-        });
+    private void requestPlayback(MediaPlayback.Request request) {
+        readMedia();
+        if (playback.busy()) return;
+        long owner = ++choiceEpoch;
+        playback.voice(request, () -> voiceVisible() && owner == choiceEpoch);
     }
 
     private boolean notificationsWanted() {
@@ -2581,7 +2591,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case "home_widget_layout":
                 home.reloadLayout();
                 syncWeather();
-                readMedia();
+                if (page == Page.HOME && !target) layoutChanged();
                 break;
             case "clock_24h":
                 updateClock();

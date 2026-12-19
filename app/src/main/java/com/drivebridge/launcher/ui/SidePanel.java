@@ -12,8 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.drivebridge.launcher.R;
-import com.headswap.desk.component.api.ProfileContract;
-import com.headswap.desk.component.api.ProfileNowPlaying;
+import com.drivebridge.launcher.core.MediaPlayback;
 
 import java.util.function.IntConsumer;
 
@@ -26,7 +25,7 @@ public final class SidePanel extends LinearLayout {
     private final ImageView artwork;
     private final ImageButton previous, playPause, next;
     private final LinearLayout controls;
-    private boolean playing;
+    private final PlaybackButtons buttons;
 
     public SidePanel(Context context, IntConsumer onCommand) {
         super(context);
@@ -76,10 +75,12 @@ public final class SidePanel extends LinearLayout {
         card.addView(artwork, art);
         title = Ui.text(context, "", 17, true, R.color.text);
         title.setSingleLine();
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(0, Ui.dp(context, 10), 0, 0);
         card.addView(title);
         artist = Ui.text(context, "", 14, false, R.color.text_muted);
         artist.setSingleLine();
+        artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
         artist.setPadding(0, Ui.dp(context, 4), 0, 0);
         card.addView(artist);
         hint = Ui.text(context, "", 13, false, R.color.text_muted);
@@ -94,14 +95,11 @@ public final class SidePanel extends LinearLayout {
         next = Ui.iconButton(context, R.drawable.ic_next, R.string.music_next);
         playPause.setBackground(Ui.pressable(context, Ui.color(context, R.color.accent_dim), Ui.dp(context, 28)));
         int size = Ui.dp(context, 48);
-        controls.addView(previous, new LayoutParams(0, size, 1));
-        controls.addView(playPause, new LayoutParams(size, size, 1));
-        controls.addView(next, new LayoutParams(size, size, 1));
+        for (ImageButton button : new ImageButton[]{previous, playPause, next})
+            controls.addView(button, new LayoutParams(0, size, 1));
         card.addView(controls, new LayoutParams(-1, -2));
-        previous.setOnClickListener(v -> onCommand.accept(ProfileContract.MEDIA_PREVIOUS));
-        playPause.setOnClickListener(v -> onCommand.accept(ProfileContract.MEDIA_PLAY_PAUSE));
-        next.setOnClickListener(v -> onCommand.accept(ProfileContract.MEDIA_NEXT));
-        showAccess(false);
+        buttons = new PlaybackButtons(previous, playPause, next, onCommand);
+        show(MediaPlayback.Frame.empty(MediaPlayback.Surface.HIDDEN));
     }
 
     /** Keep the artwork square and bounded so the text and controls always fit on short screens. */
@@ -126,48 +124,21 @@ public final class SidePanel extends LinearLayout {
         Ui.visible(weather, line != null && !line.isEmpty());
     }
 
-    /** Without music permission the card explains how to grant it and hides the controls. */
-    public void showAccess(boolean allowed) {
-        Ui.visible(controls, allowed);
-        if (!allowed) {
-            Ui.visible(artwork, false);
-            artwork.setImageDrawable(null);
-            playing = false;
-            playPause.setImageResource(R.drawable.ic_play);
-            title.setText("");
-            artist.setText("");
-            hint.setText(R.string.music_no_access);
-            Ui.visible(hint, true);
-        }
-    }
-
-    public void showTrack(ProfileNowPlaying track) {
+    public void show(MediaPlayback.Frame<Bitmap> frame) {
+        var track = frame.track();
+        buttons.show(frame);
+        Ui.visible(controls, frame.anyControl());
         Ui.visible(hint, track == null);
+        Ui.visible(artwork, track != null);
+        Ui.visible(title, track != null);
+        Ui.visible(artist, track != null && !track.artist().isEmpty());
+        title.setText(track == null ? "" : track.title());
+        artist.setText(track == null ? "" : track.artist());
         if (track == null) {
-            title.setText("");
-            artist.setText("");
-            hint.setText(R.string.music_nothing);
             artwork.setImageDrawable(null);
-            Ui.visible(artwork, false);
-            playing = false;
+            hint.setText(PlaybackButtons.status(frame.surface()));
         } else {
-            Ui.visible(artwork, true);
-            title.setText(track.getTitle());
-            artist.setText(track.getArtist());
-            Bitmap art = track.getArtwork();
-            if (art != null) {
-                artwork.setImageTintList(null);
-                artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                artwork.setImageBitmap(art);
-            } else {
-                artwork.setImageResource(R.drawable.ic_music);
-                artwork.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                artwork.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.color(getContext(), R.color.text_muted)));
-            }
-            playing = track.isPlaying();
+            PlaybackButtons.cover(artwork, track.artwork(), R.drawable.ic_music);
         }
-        playPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-        playPause.setContentDescription(getContext().getString(playing ? R.string.media_pause_action : R.string.media_play_action));
-        playPause.setTooltipText(playPause.getContentDescription());
     }
 }

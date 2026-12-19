@@ -29,6 +29,9 @@ final class DriveBoard extends FrameLayout {
     private final View[] marks=new View[3];
     final BoardPlayer player;
     private int page, suggestion;
+    private Runnable playerVisibilityChanged = () -> {};
+    void onPlayerVisibilityChanged(Runnable callback) { playerVisibilityChanged = callback; }
+    boolean playerPage() { return page == 0; }
     private final BoardPager pages;
     private AppWidgetHostView embedded;
     private BoardViewport.Size viewport;
@@ -155,7 +158,7 @@ final class DriveBoard extends FrameLayout {
         shortcut(shortcuts,R.drawable.ic_favorite_filter,R.string.home_favorites,0xffffaf26,()->select(1));
         fallback.addView(shortcuts,new LayoutParams(-1,px(60),Gravity.BOTTOM));
         right.addView(map,new LinearLayout.LayoutParams(-1,0,1));
-        player=new BoardPlayer(c,openPlayer,command);
+        player=new BoardPlayer(c,openPlayer,changePlayer,command);
         right.addView(player);
         favorites=new ScrollView(c);
         pages.addView(favorites);
@@ -313,7 +316,9 @@ final class DriveBoard extends FrameLayout {
     void select(int index){ pages.select(index); }
 
     private void markPage(int index) {
+        boolean wasVisible = playerPage();
         page=index;
+        if (wasVisible != playerPage()) playerVisibilityChanged.run();
         for(int i=0;i<3;i++)marks[i].setBackgroundColor(i==page?0xffffffff:0xff28292c);
         dots.setContentDescription(getContext().getString(R.string.board_pages,index+1));
     }

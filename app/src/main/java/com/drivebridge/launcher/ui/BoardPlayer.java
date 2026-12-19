@@ -4,8 +4,8 @@ import android.content.Context;
 import android.view.Gravity;
 import android.widget.*;
 import com.drivebridge.launcher.R;
-import com.headswap.desk.component.api.ProfileContract;
-import com.headswap.desk.component.api.ProfileNowPlaying;
+import android.graphics.Bitmap;
+import com.drivebridge.launcher.core.MediaPlayback;
 import java.util.function.IntConsumer;
 
 final class BoardPlayer extends LinearLayout {
@@ -14,12 +14,13 @@ final class BoardPlayer extends LinearLayout {
     private final android.graphics.drawable.GradientDrawable base;
     private final ImageButton play,next;
     private final ImageView cover;
-    private final Runnable choose;
+    private final PlaybackButtons buttons;
+    private final LinearLayout row;
+    private String shortcut;
     private boolean ready;
 
-    BoardPlayer(Context c,Runnable choose,IntConsumer command) {
+    BoardPlayer(Context c,Runnable choose,Runnable change,IntConsumer command) {
         super(c);
-        this.choose=choose;
         setGravity(Gravity.CENTER_VERTICAL);
         base=new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
@@ -32,11 +33,13 @@ final class BoardPlayer extends LinearLayout {
         info.setOrientation(VERTICAL);
         track=Ui.text(c,"",14,true,R.color.text);
         track.setSingleLine();
+        track.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        track.setTextDirection(TEXT_DIRECTION_FIRST_STRONG);
         track.setPadding(Ui.dp(c,3),0,0,0);
         info.setPadding(0,Ui.dp(c,5),0,0);
         track.setGravity(Gravity.CENTER_VERTICAL);
         info.addView(track,new LayoutParams(-1,0,1));
-        LinearLayout row=new LinearLayout(c);
+        row=new LinearLayout(c);
         play=Ui.iconButton(c,R.drawable.ic_play,R.string.music_play_pause);
         next=Ui.iconButton(c,R.drawable.ic_board_next,R.string.music_next);
         row.setPadding(0,Ui.dp(c,6),0,0);
@@ -47,21 +50,21 @@ final class BoardPlayer extends LinearLayout {
         info.addView(row);
         addView(info,new LayoutParams(0,-1,1));
         cover=new ImageView(c);
-        cover.setContentDescription(c.getString(R.string.widget_music));
-        cover.setOnClickListener(v->choose.run());
+        cover.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         cover.setClipToOutline(true);
-        cover.setFocusable(true);
         cover.setBackground(Ui.rounded(0xff324560,Ui.dp(c,4)));
         addView(cover,new LayoutParams(Ui.dp(c,55),Ui.dp(c,55)));
         setOnClickListener(v->choose.run());
+        setOnLongClickListener(v->{change.run();return true;});
+        setFocusable(true);
+        setTooltipText(c.getString(R.string.drive_change_music));
         for(ImageButton key:new ImageButton[]{play,next}) {
             key.setScaleType(ImageView.ScaleType.FIT_CENTER);
             int p=Ui.dp(c,6);
             key.setPadding(p,p,p,p);
         }
-        play.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_PLAY_PAUSE);else choose.run();});
-        next.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_NEXT);});
-        update(null);
+        buttons=new PlaybackButtons(null,play,next,command);
+        update(MediaPlayback.Frame.empty(MediaPlayback.Surface.HIDDEN));
     }
 
     /** Keep media actions reachable independently of cover aspect ratio or long titles. */
@@ -91,26 +94,23 @@ final class BoardPlayer extends LinearLayout {
         cover.setLayoutParams(new LayoutParams(size,size));
     }
 
-    void update(ProfileNowPlaying value) {
-        ready=value!=null;
-        boolean playing=ready && value.isPlaying();
-        track.setText(ready ? value.getTitle()+(value.getArtist().isEmpty()?"":" · "+value.getArtist())
-                : getContext().getString(R.string.board_music));
-        play.setImageResource(playing?R.drawable.ic_pause:R.drawable.ic_play);
-        play.setContentDescription(getContext().getString(!ready?R.string.drive_choose_music:
-                playing?R.string.media_pause_action:R.string.media_play_action));
-        play.setTooltipText(play.getContentDescription());
-        next.setEnabled(ready);
-        play.setAlpha(ready?1f:.48f);
-        next.setAlpha(ready?1f:.5f);
-        if(ready && value.getArtwork()!=null) {
-            cover.setImageTintList(null);
-            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            cover.setImageBitmap(value.getArtwork());
-        } else {
-            cover.setImageTintList(null);
-            cover.setScaleType(ImageView.ScaleType.FIT_XY);
-            cover.setImageResource(R.drawable.ic_board_cover);
-        }
+    void shortcut(String name) {
+        shortcut = name;
+        String open = name == null ? getContext().getString(R.string.board_music)
+                : getContext().getString(R.string.media_open_app, name);
+        // The saved shortcut names the app this card opens, never the identity of the current player.
+        Ui.asButton(this, open);
+        if (!ready) track.setText(open);
+    }
+
+    void update(MediaPlayback.Frame<Bitmap> frame) {
+        var value = frame.track();
+        ready = value != null;
+        if (ready) {
+            track.setText(value.title() + (value.artist().isEmpty() ? "" : " · " + value.artist()));
+        } else shortcut(shortcut);
+        buttons.show(frame);
+        Ui.visible(row, frame.anyControl());
+        PlaybackButtons.cover(cover, ready ? value.artwork() : null, R.drawable.ic_board_cover);
     }
 }

@@ -53,7 +53,15 @@
 
     <!-- Music -->
     <string name="music_title">Now playing</string>
-    <string name="music_nothing">Nothing playing</string>
+    <string name="music_nothing">No track information</string>
+    <string name="media_open_app">Open %1$s</string>
+    <string name="media_choose_shortcut">Choose a shortcut. Controls follow the active player.</string>
+    <string name="media_next_previous">Next track. Hold for the previous track.</string>
+    <string name="media_declined">The player could not complete that action.</string>
+    <string name="media_unavailable">Playback controls are unavailable here.</string>
+    <string name="media_changed">Playback changed. Check the current track.</string>
+    <string name="media_timeout">No response from the player. Check playback before trying again.</string>
+    <string name="media_edge">Use the music app or switch to the standard dock for controls.</string>
     <string name="music_no_access">Allow music access when you select this profile in DriveBridge.</string>
     <string name="music_previous">Previous track</string>
     <string name="music_play_pause">Play or pause</string>

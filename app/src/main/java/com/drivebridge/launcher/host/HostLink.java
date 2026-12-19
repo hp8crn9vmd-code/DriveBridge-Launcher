@@ -101,8 +101,12 @@ public final class HostLink {
 
     public void back(Consumer<Boolean> done) { call(s -> s.sendDashboardAction(ProfileContract.DASH_BACK), false, done); }
     public void phoneScreen(Consumer<Boolean> done) { call(s -> s.sendDashboardAction(ProfileContract.DASH_PHONE_TOGGLE), false, done); }
-    public void media(int command, Consumer<Boolean> done) { call(s -> s.sendMediaCommand(command), false, done); }
-    public void nowPlaying(Consumer<ProfileNowPlaying> done) { call(ProfileSession::getNowPlaying, null, done); }
+    void media(int command, BooleanSupplier current, Consumer<Boolean> done) {
+        call(s -> current.getAsBoolean() && s.sendMediaCommand(command), false, done);
+    }
+    void nowPlaying(BooleanSupplier current, Consumer<ProfileNowPlaying> done) {
+        call(s -> current.getAsBoolean() ? s.getNowPlaying() : null, null, done);
+    }
     public void notificationStatus(boolean visible, Consumer<Bundle> done) {
         call(s -> s.getNotificationStatus(visible), null, done);
     }
