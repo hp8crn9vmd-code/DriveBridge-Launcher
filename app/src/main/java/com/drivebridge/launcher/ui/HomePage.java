@@ -61,7 +61,9 @@ public final class HomePage extends ScrollView {
     private FavoriteGridPlan renderedGrid;
     private WidgetLayout.RenderPlan renderedWidgets;
 
-    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice, Runnable externalVoice, Runnable onPhone, Runnable browse, Runnable player, Runnable changePlayer, Runnable openSettings, Runnable workspaces, Runnable split) {
+    public record Places(Runnable home,Runnable work,Runnable menu) {}
+
+    public HomePage(Context context, IconCache icons, Runnable onNavigation, Consumer<AppEntry> open, java.util.function.IntConsumer mediaCommand, Runnable onVoice, Runnable externalVoice, Runnable onPhone, Runnable browse, Runnable player, Runnable changePlayer, Runnable openSettings, Runnable workspaces, Runnable split, Places places) {
         super(context);
         this.icons = icons;
         this.open = open;
@@ -87,7 +89,7 @@ public final class HomePage extends ScrollView {
 
         switchMode=Ui.pill(context,"");
         board=new DriveBoard(context,onVoice,externalVoice,onNavigation,onPhone,browse,player,changePlayer,
-                mediaCommand,()->switchMode.performClick(),openSettings,workspaces,split);
+                mediaCommand,()->switchMode.performClick(),openSettings,workspaces,split,places);
         content.addView(board,new LinearLayout.LayoutParams(-1,-2));
         switchMode.setOnClickListener(v->{
             boolean enable=!driveMode;
@@ -138,6 +140,8 @@ public final class HomePage extends ScrollView {
         int np = Ui.dp(context, 18);
         navigation.setPadding(np, np, np, np);
         navigation.setOnClickListener(v -> onNavigation.run());
+        navigation.setOnLongClickListener(v->{places.menu().run();return true;});
+        navigation.setTooltipText(context.getString(R.string.places_map_hint));
         navigationIcon = new ImageView(context);
         int iconSize = Ui.dp(context, 48);
         navigation.addView(navigationIcon, new LinearLayout.LayoutParams(iconSize, iconSize));
@@ -355,6 +359,7 @@ public final class HomePage extends ScrollView {
             }
         }
         board.setMapWidget(provider);
+        if(driveMode)return; // Do not resize or reparent hidden providers behind the dashboard.
         int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
         float density=getResources().getDisplayMetrics().density;
         for(int i=0;i<nativeViews.size();i++){
@@ -362,10 +367,13 @@ public final class HomePage extends ScrollView {
             if(view==provider)continue;
             if(view.getParent() instanceof ViewGroup parent)parent.removeView(view);
             int height=nativeHeights.get(i);
-            if(inner>0){
-                // Tell the provider the size it is drawn at, so responsive layouts can choose.
+            if(inner/density>8){
                 var size=new android.util.SizeF(inner/density-8,height);
-                view.updateAppWidgetSize(new android.os.Bundle(),List.of(size));
+                try {
+                    view.updateAppWidgetSize(new android.os.Bundle(),List.of(size));
+                } catch(IllegalArgumentException | SecurityException unavailable) {
+                    continue;
+                }
             }
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,Ui.dp(getContext(),height));
             p.setMargins(Ui.dp(getContext(),4),Ui.dp(getContext(),8),Ui.dp(getContext(),4),0);

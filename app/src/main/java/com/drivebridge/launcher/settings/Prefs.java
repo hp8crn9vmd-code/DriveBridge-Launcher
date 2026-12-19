@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.drivebridge.launcher.core.Favorites;
+import com.drivebridge.launcher.core.NavigationPlan;
 
 /** All user settings. Shared by the head-unit launcher and the phone settings screen. */
 public final class Prefs {
@@ -71,6 +72,16 @@ public final class Prefs {
     public void setNavigationApp(ComponentName value) {
         if (value == null) prefs.edit().remove(NAVIGATION).apply();
         else prefs.edit().putString(NAVIGATION, value.flattenToString()).apply();
+    }
+
+    public String place(NavigationPlan.Place place) {
+        return prefs.getString(place.key,null);
+    }
+
+    public void setPlace(NavigationPlan.Place place,String address) {
+        if(address==null)prefs.edit().remove(place.key).apply();
+        else if(NavigationPlan.valid(address))prefs.edit().putString(place.key,address.strip()).apply();
+        else throw new IllegalArgumentException("Invalid saved address");
     }
 
     public ComponentName voiceApp() {

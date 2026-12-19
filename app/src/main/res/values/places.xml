@@ -1,0 +1,16 @@
+<resources>
+    <string name="places_title">Places and charging</string>
+    <string name="places_home">Directions home</string>
+    <string name="places_work">Directions to work</string>
+    <string name="places_ev">Find EV charging stations</string>
+    <string name="places_map_hint">Open map. Hold for places and charging</string>
+    <string name="places_private">Edit addresses on this phone. Only the selected address is shared with the map app after confirmation.</string>
+    <string name="places_add">Set %1$s address</string>
+    <string name="places_edit">Edit %1$s address</string>
+    <string name="places_address">Street, city or place name</string>
+    <string name="places_save">Save</string>
+    <string name="places_clear">Remove address</string>
+    <string name="places_invalid">Enter a valid address of up to 160 characters on one line.</string>
+    <string name="places_provider_hint">Google Maps can start directions. Other compatible map apps can show an address or search. If no app is selected, map commands use Google Maps when available.</string>
+    <string name="places_missing">Selected app unavailable. Choose another app</string>
+</resources>

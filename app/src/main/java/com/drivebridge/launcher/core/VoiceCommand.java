@@ -35,6 +35,16 @@ public record VoiceCommand(Action action, String query) {
     public static VoiceCommand parse(String raw) {
         if(raw==null || raw.length()>160 || raw.chars().anyMatch(Character::isISOControl))return unknown();
         String phrase=raw.trim().replaceAll(" +"," ");
+        String local=normalize(phrase).replaceFirst("^(please |لو سمحت )","");
+        switch(local) {
+            case "وديني عالبيت","خذني عالبيت","خدني عالبيت","روح عالبيت","بدي اروح عالبيت",
+                    "take me home","navigate home","drive home" -> {return NavigationPlan.Place.HOME.command();}
+            case "وديني عالشغل","وديني عالدوام","خذني عالشغل","خدني عالشغل","بدي اروح عالشغل",
+                    "take me to the office" -> {return NavigationPlan.Place.WORK.command();}
+            case "find a charger","find ev charging","find charging stations","ev charging",
+                    "محطات الشحن","اقرب محطة شحن","وين في محطة شحن","دورلي علي محطة شحن",
+                    "ابحث عن محطة شحن","ابحث عن محطات الشحن" -> {return NavigationPlan.charging();}
+        }
         var route=ROUTE.matcher(phrase);
         if(route.matches() && !normalize(route.group(1)).isEmpty())
             return new VoiceCommand(Action.NAVIGATE,route.group(1));
@@ -46,8 +56,7 @@ public record VoiceCommand(Action action, String query) {
         }
         var nearby=NEARBY.matcher(phrase);
         if(nearby.matches())return new VoiceCommand(Action.IN_APP,"maps\n"+nearby.group(1));
-        String s=normalize(raw).replaceFirst("^(please |لو سمحت )","")
-                .replaceFirst("( please| من فضلك)$","");
+        String s=local.replaceFirst("( please| من فضلك)$","");
         if(s.isEmpty() || s.length()>160) return unknown();
         String q=s.replaceFirst("^(open |launch |افتح(?:لي| لي)? |شغل تطبيق )(تطبيق )?","");
         Action a=switch(q) {

@@ -22,7 +22,7 @@ final class DriveBoard extends FrameLayout {
     private final ImageButton[] railKeys=new ImageButton[5];
     private int keyCount;
     private final ImageView connection,battery;
-    private final ImageButton refresh,mapKey;
+    private final ImageButton refresh,homeKey;
     private final TextView splitKey;
     void allowSplit(boolean supported){ Ui.visible(splitKey,supported); }
     private final LinearLayout dots;
@@ -39,7 +39,7 @@ final class DriveBoard extends FrameLayout {
 
     DriveBoard(Context c,Runnable speak,Runnable externalVoice,Runnable navigate,Runnable call,Runnable apps,
                Runnable openPlayer,Runnable changePlayer,IntConsumer command,
-               Runnable switchWidgets,Runnable openSettings,Runnable workspaces,Runnable split) {
+               Runnable switchWidgets,Runnable openSettings,Runnable workspaces,Runnable split,HomePage.Places places) {
         super(c);
         setBackground(DriveArt.backdrop(c));
         rail=column();
@@ -52,7 +52,9 @@ final class DriveBoard extends FrameLayout {
         time.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         rail.addView(time,new LinearLayout.LayoutParams(-1,px(31)));
         key(R.id.db_rail_voice,R.drawable.ic_rail_assistant,R.string.drive_voice,speak).setOnLongClickListener(v->{externalVoice.run();return true;});
-        key(R.id.db_rail_navigation,R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
+        ImageButton nav=key(R.id.db_rail_navigation,R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
+        nav.setOnLongClickListener(v->{places.menu().run();return true;});
+        nav.setTooltipText(c.getString(R.string.places_map_hint));
         ImageButton music=key(R.id.db_rail_music,R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
         music.setOnLongClickListener(v->{changePlayer.run();return true;});
         music.setTooltipText(c.getString(R.string.drive_change_music));
@@ -148,8 +150,8 @@ final class DriveBoard extends FrameLayout {
         shortcuts=new LinearLayout(c);
         shortcuts.setGravity(Gravity.CENTER);
         shortcuts.setPadding(px(18),0,px(18),0);
-        mapKey=shortcut(shortcuts,R.drawable.ic_map,R.string.drive_map,0xff397ce6,navigate);
-        shortcut(shortcuts,R.drawable.ic_board_work,R.string.dock_workspaces,0xff1bb699,workspaces);
+        homeKey=shortcut(shortcuts,R.drawable.ic_board_home,R.string.places_home,0xff397ce6,places.home());
+        shortcut(shortcuts,R.drawable.ic_board_work,R.string.places_work,0xff1bb699,places.work());
         shortcut(shortcuts,R.drawable.ic_favorite_filter,R.string.home_favorites,0xffffaf26,()->select(1));
         fallback.addView(shortcuts,new LayoutParams(-1,px(60),Gravity.BOTTOM));
         right.addView(map,new LinearLayout.LayoutParams(-1,0,1));
@@ -160,6 +162,7 @@ final class DriveBoard extends FrameLayout {
         options=new ScrollView(c);
         settings=column();
         options.addView(settings);
+        option(R.string.places_title,places.menu());
         option(R.string.widget_view,switchWidgets);
         option(R.string.dock_settings,openSettings);
         option(R.string.dock_workspaces,workspaces);
@@ -363,10 +366,10 @@ final class DriveBoard extends FrameLayout {
         voice.setBackground(Ui.rounded(0xff182638,px(g.corner())));
         map.setBackground(Ui.rounded(0xff182638,px(g.corner())));
         int rightWidth=w-g.rail()-g.left()-g.right()-(g.portrait()?0:g.gap()+g.voiceWidth());
-        // The map card itself still opens navigation when only two shortcut cells fit.
-        boolean showMapKey=rightWidth>=148;
-        Ui.visible(mapKey,showMapKey);
-        int side=px(Math.max(0,Math.min(18,(rightWidth-(showMapKey?148:100))/2)));
+        // Home remains available in Places when only two shortcut cells fit.
+        boolean showHomeKey=rightWidth>=148;
+        Ui.visible(homeKey,showHomeKey);
+        int side=px(Math.max(0,Math.min(18,(rightWidth-(showHomeKey?148:100))/2)));
         shortcuts.setPadding(side,0,side,0);
         player.fit(rightWidth,g.musicHeight(),g.corner());
         LayoutParams bp=new LayoutParams(-1,-1);

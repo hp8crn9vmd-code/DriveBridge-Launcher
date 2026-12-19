@@ -116,12 +116,18 @@ public final class SettingsPanel extends ScrollView {
 
         section(R.string.settings_navigation_app);
         AppEntry nav = AppCatalog.find(apps.get(), prefs.navigationApp() == null ? null : prefs.navigationApp().flattenToString());
-        LinearLayout navRow = row(nav, nav == null ? context.getString(R.string.settings_none) : nav.label);
+        int missing=prefs.navigationApp()==null?R.string.settings_none:R.string.places_missing;
+        LinearLayout navRow = row(nav, nav == null ? context.getString(missing) : nav.label);
         navRow.setOnClickListener(v -> pick(R.string.settings_pick_navigation, true, choice -> {
             prefs.setNavigationApp(choice == null ? null : choice.component);
             rebuild();
         }));
         content.addView(navRow);
+        content.addView(Ui.text(context,context.getString(R.string.places_provider_hint),13,false,R.color.text_muted));
+        if(phoneMode) {
+            section(R.string.places_title);
+            PlaceEditor.addTo(group(),prefs,this::rebuild);
+        }
 
         section(R.string.settings_voice_app);
         var voiceComponent = prefs.voiceApp();

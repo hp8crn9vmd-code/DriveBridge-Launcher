@@ -15,6 +15,8 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import com.drivebridge.launcher.core.VoiceCommand;
+import com.drivebridge.launcher.core.NavigationPlan;
+import java.util.function.Function;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -23,6 +25,9 @@ public final class VoicePanel {
     public static final int MIC=4712;
     private final Activity owner;
     private final Consumer<VoiceCommand> execute;
+    private final Function<VoiceCommand,NavigationPlan.Result> resolve;
+    private final Consumer<NavigationPlan> navigate;
+    private NavigationPlan mapReview;
     private final VoiceWorker worker=new VoiceWorker();
     private AlertDialog dialog;
     private SpeechRecognizer recognizer;
@@ -41,7 +46,10 @@ public final class VoicePanel {
         return bg;
     }
 
-    public VoicePanel(Activity owner,Consumer<VoiceCommand> execute) {
+    public VoicePanel(Activity owner,Consumer<VoiceCommand> execute,
+                      Function<VoiceCommand,NavigationPlan.Result> resolve,Consumer<NavigationPlan> navigate) {
+        this.resolve=resolve;
+        this.navigate=navigate;
         this.owner=owner;
         this.execute=execute;
         language=owner.getSharedPreferences("dashboard",0).getString("voice_language","ar-JO");
@@ -56,6 +64,7 @@ public final class VoicePanel {
 
     private void invalidate() {
         turn.cancel();
+        mapReview=null;
         if(review!=null) {
             review.setVisibility(View.GONE);
             review.setText("");
@@ -197,7 +206,7 @@ public final class VoicePanel {
         turn.stopListening(token);
         stopWork();
         if(turn.awaitingReview()) {
-            state.setText("Voice confirmation unavailable. Tap Start or Cancel.");
+            state.setText("Voice confirmation unavailable. Review or cancel below.");
             return;
         }
         state.setText(code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
@@ -232,7 +241,7 @@ public final class VoicePanel {
             }
             recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(owner);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle b){if(live(token))state.setText(route==null?"Listening • "+tag:"Say Start or Cancel • "+tag);}
+                public void onReadyForSpeech(Bundle b){if(live(token))state.setText(route==null?"Listening • "+tag:"Say Confirm or Cancel • "+tag);}
                 public void onBeginningOfSpeech(){}
                 public void onRmsChanged(float f){}
                 public void onBufferReceived(byte[] b){}
@@ -276,17 +285,27 @@ public final class VoicePanel {
     private void submit(){submit(false);}
 
     private void showReview(VoiceCommand command,boolean model,boolean spoken) {
+        NavigationPlan plan=null;
+        if(NavigationPlan.handles(command)) {
+            var result=resolve.apply(command);
+            if(result.plan()==null){state.setText(result.error());return;}
+            plan=result.plan();
+            if(model && plan.place()!=null) {
+                state.setText("For a saved address, say Navigate to Home or Navigate to Work.");
+                return;
+            }
+        }
         if(!turn.offer(turn.token(),command))return;
+        mapReview=plan;
         boolean route=command.action()==VoiceCommand.Action.NAVIGATE;
-        String action=route?"Start directions in Google Maps?"
-                :command.action()==VoiceCommand.Action.IN_APP?"Search Google Maps?"
-                :command.action().name().replace('_',' ')+"?";
+        String action=plan!=null?plan.prompt():command.action().name().replace('_',' ')+"?";
+        String payload=plan!=null?plan.query():command.payload();
         state.setText((model?"Nano • ":"")+action);
-        review.setText(command.payload());
-        review.setVisibility(command.payload().isEmpty()?View.GONE:View.VISIBLE);
+        review.setText(payload);
+        review.setVisibility(payload.isEmpty()?View.GONE:View.VISIBLE);
         var controller=input.getWindowInsetsController();
         if(controller!=null)controller.hide(android.view.WindowInsets.Type.ime());
-        run.setText(route?"Start":"Confirm");
+        run.setText(plan==null?"Confirm":plan.button());
         if(spoken && route)readRoute(command);
     }
 
@@ -305,19 +324,24 @@ public final class VoicePanel {
     }
 
     private void dispatch(VoiceCommand command) {
+        NavigationPlan approved=mapReview;
         close();
-        execute.accept(command);
+        if(approved!=null) {
+            if(approved.command()==command)navigate.accept(approved);
+        } else execute.accept(command);
     }
 
     private void readRoute(VoiceCommand command) {
         long pending=turn.token();
+        boolean directions=mapReview.kind()==NavigationPlan.Kind.DIRECTIONS;
+        String destination=mapReview.query();
         String prompt=language.startsWith("ar")
-                ?"الوجهة "+command.payload()+". قل ابدأ أو إلغاء."
-                :"Navigate to "+command.payload()+"? Say start or cancel.";
+                ?(directions?"الوجهة ":"عرض العنوان في الخريطة ")+destination+". قل تأكيد أو إلغاء."
+                :(directions?"Navigate to ":"Show address on map ")+destination+"? Say confirm or cancel.";
         feedback.say(owner,language,prompt,complete->{
             if(!live(pending) || !turn.reviewing(pending,command))return;
             if(!complete) {
-                state.setText("Readback unavailable. Tap Start or Cancel.");
+                state.setText("Readback unavailable. Review or cancel below.");
                 return;
             }
             timer.postDelayed(()->{

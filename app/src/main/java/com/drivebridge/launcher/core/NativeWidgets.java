@@ -21,6 +21,11 @@ public final class NativeWidgets {
         public Entry {
             if (id <= 0 || !Favorites.isComponent(provider)) throw new IllegalArgumentException("Invalid native widget");
         }
+
+        /** The stored consent is for one exact ID and component. */
+        public boolean matches(int boundId,String component) {
+            return id==boundId && provider.equals(component);
+        }
     }
 
     private final List<Entry> entries = new ArrayList<>();

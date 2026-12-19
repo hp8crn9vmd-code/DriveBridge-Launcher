@@ -21,6 +21,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.drivebridge.launcher.apps.MapActions;
+import com.drivebridge.launcher.core.NavigationPlan;
+import com.drivebridge.launcher.core.VoiceCommand;
+import com.drivebridge.launcher.ui.PlacesDialog;
 import com.drivebridge.launcher.apps.AppCatalog;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
@@ -131,6 +135,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
     private long workspaceTicket, lastWireRevision, choiceEpoch;
+    private final PlacesDialog places=new PlacesDialog();
     private boolean placementUserRequested;
     private boolean catalogRequested;
     private int catalogRatio = 650;
@@ -214,6 +219,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onNewIntent(Intent intent) {
+        places.close();
         microphoneResult=null;
         if(voicePanel!=null)voicePanel.close();
         endSessionRequests();
@@ -280,6 +286,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     @Override protected void onPause() {
+        places.close();
         if(voicePanel!=null)voicePanel.close();
         backFallback.invalidate();
         choiceEpoch++;
@@ -390,7 +397,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         mainArea = new FrameLayout(this);
         home = new HomePage(this, icons, this::map, this::open, this::sendMediaCommand, this::openVoiceApp, () -> openConfiguredShortcut(prefs.voiceApp()), this::openPhoneApp,
                 this::apps, () -> musicShortcut(false), () -> musicShortcut(true),
-                this::settings, this::chooseWorkspace, this::configureSplit);
+                this::settings, this::chooseWorkspace, this::configureSplit,
+                new HomePage.Places(()->reviewPlace(NavigationPlan.Place.HOME),
+                        ()->reviewPlace(NavigationPlan.Place.WORK),this::showPlaces));
         home.onChromeChanged(this::updateHomeChrome);
         home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
@@ -552,23 +561,37 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private void refreshNativeWidgets() {
         if (widgetHost == null) return;
         var manager = android.appwidget.AppWidgetManager.getInstance(this);
+        if(!widgetHostListening || manager==null) {
+            nativeViews.clear();
+            home.setNativeWidgets(List.of(),List.of());
+            return;
+        }
         List<android.appwidget.AppWidgetHostView> views = new ArrayList<>();
         List<Integer> heights = new ArrayList<>();
         java.util.Set<Integer> kept = new java.util.HashSet<>();
         float density = getResources().getDisplayMetrics().density;
         for (var entry : prefs.nativeWidgets().entries()) {
-            var info = manager == null ? null : manager.getAppWidgetInfo(entry.id());
-            // A missing provider gets the system error view from createView, never a substitute.
-            var view = nativeViews.get(entry.id());
-            var shownInfo = view == null ? null : view.getAppWidgetInfo();
-            // Reuse the view while its provider is unchanged; info objects are fresh copies each call.
-            if (view == null || !java.util.Objects.equals(shownInfo == null ? null : shownInfo.provider, info == null ? null : info.provider)) {
-                view = widgetHost.createView(this, entry.id(), info);
-                nativeViews.put(entry.id(), view);
+            try {
+                var info=manager.getAppWidgetInfo(entry.id());
+                if(info==null || info.provider==null
+                        || !entry.matches(entry.id(),info.provider.flattenToString())
+                        || !android.os.Process.myUserHandle().equals(info.getProfile()))continue;
+                var view=nativeViews.get(entry.id());
+                var shown=view==null?null:view.getAppWidgetInfo();
+                if(shown==null || !info.provider.equals(shown.provider) || view.getAppWidgetId()!=entry.id()) {
+                    view=widgetHost.createView(this,entry.id(),info);
+                }
+                var bound=view.getAppWidgetInfo();
+                if(bound==null || bound.provider==null
+                        || !entry.matches(view.getAppWidgetId(),bound.provider.flattenToString())
+                        || !info.getProfile().equals(bound.getProfile()))continue;
+                nativeViews.put(entry.id(),view);
+                kept.add(entry.id());
+                views.add(view);
+                heights.add(com.drivebridge.launcher.core.NativeWidgets.heightDp(Math.round(info.minHeight/density)));
+            } catch(IllegalArgumentException | SecurityException unavailable) {
+                // A revoked or removed widget must not displace the map shortcut.
             }
-            kept.add(entry.id());
-            views.add(view);
-            heights.add(com.drivebridge.launcher.core.NativeWidgets.heightDp(info == null ? 0 : Math.round(info.minHeight / density)));
         }
         nativeViews.keySet().retainAll(kept);
         home.setNativeWidgets(views, heights);
@@ -980,7 +1003,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private void showPage(Page next) {
-        if(next!=Page.HOME && voicePanel!=null)voicePanel.close();
+        if(next!=Page.HOME || target) {
+            places.close();
+            if(voicePanel!=null)voicePanel.close();
+        }
         backFallback.invalidate();
         if (next != Page.APPS || target) drawer.dismissSearchInput();
         if(next==Page.SETTINGS)ensureSettings();
@@ -1163,7 +1189,13 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void openVoiceApp() {
         if(!voiceVisible())return;
-        if(voicePanel==null)voicePanel=new com.drivebridge.launcher.voice.VoicePanel(this,this::voiceAction);
+        if(launchRequests.pending()){toast("Wait for the app to open");return;}
+        choiceEpoch++;
+        cancelWorkspaceRestoreByUser();
+        restoreEligible=false;
+        autoLaunch.cancel();
+        if(voicePanel==null)voicePanel=new com.drivebridge.launcher.voice.VoicePanel(this,this::voiceAction,
+                this::resolveNavigation,this::openNavigation);
         voicePanel.show(true);
     }
 
@@ -1186,7 +1218,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if(!voiceVisible())return;
         switch(command.action()) {
             case APPS -> apps();
-            case NAVIGATE, IN_APP -> voiceDestination(command);
+            case NAVIGATE -> toast("Review the destination before continuing");
+            case IN_APP -> searchInApp(command);
             case HOME -> home.resetBoard();
             case FAVORITES -> home.voicePage(1);
             case OPTIONS -> home.voicePage(2);
@@ -1250,8 +1283,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         ComponentName nav = prefs.navigationApp();
         if (nav == null) { settings(); return; }
         AppEntry entry = catalog.find(nav.flattenToString());
+        if (!appsLoaded) { showStatus(R.string.status_connecting); return; }
+        if (entry == null) { settings(); toast(getString(R.string.places_missing)); return; }
         if (splitRequested) launchSplitApp(ProfileContract.PANE_FIRST, nav);
-        else open(entry != null ? entry : new AppEntry(nav, nav.getPackageName()));
+        else open(entry);
     }
 
     @Override public void toggleMusic() {
@@ -1730,37 +1765,91 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
     }
 
-    private void voiceDestination(com.drivebridge.launcher.core.VoiceCommand command) {
-        if(!voiceVisible() || splitRequested || launchRequests.pending()){
+    private boolean navigationReady() {
+        if(!voiceVisible())return false;
+        if(splitRequested || launchRequests.pending()) {
             toast("Return to single-app mode and try again");
+            return false;
+        }
+        if(!appsLoaded) { showStatus(R.string.status_connecting);return false; }
+        return true;
+    }
+
+    private NavigationPlan.Result resolveNavigation(VoiceCommand command) {
+        if(!appsLoaded)return new NavigationPlan.Result(null,"Wait for the app list and retry.");
+        if(splitRequested || splitPending)return new NavigationPlan.Result(null,"Return to single-app mode.");
+        return MapActions.resolve(command,prefs,catalog);
+    }
+
+    private void showPlaces() {
+        if(!navigationReady())return;
+        cancelWorkspaceRestoreByUser();
+        restoreEligible=false;
+        autoLaunch.cancel();
+        places.menu(this,()->reviewPlace(NavigationPlan.Place.HOME),
+                ()->reviewPlace(NavigationPlan.Place.WORK),()->searchInApp(NavigationPlan.charging()));
+    }
+
+    private void reviewPlace(NavigationPlan.Place place) {
+        if(!navigationReady())return;
+        cancelWorkspaceRestoreByUser();
+        restoreEligible=false;
+        autoLaunch.cancel();
+        var result=resolveNavigation(place.command());
+        if(result.plan()==null){toast(result.error());return;}
+        int run=session;
+        long ticket=++choiceEpoch;
+        places.review(this,result.plan(),()->{
+            if(run!=session || ticket!=choiceEpoch)return;
+            choiceEpoch++;
+            openNavigation(result.plan());
+        });
+    }
+
+    private boolean currentPlan(NavigationPlan plan) {
+        if(plan==null || plan.equals(resolveNavigation(plan.command()).plan()))return true;
+        toast("Map app or destination changed. Review it again.");
+        return false;
+    }
+
+    private void openNavigation(NavigationPlan plan) {
+        if(!navigationReady() || !currentPlan(plan))return;
+        AppEntry app=catalog.find(plan.provider().key());
+        if(app==null){toast(getString(R.string.places_missing));return;}
+        handoff(app,MapActions.intent(plan),plan);
+    }
+
+    private void searchInApp(VoiceCommand command) {
+        if(!navigationReady() || command.action()!=VoiceCommand.Action.IN_APP)return;
+        if(NavigationPlan.handles(command)) {
+            var result=resolveNavigation(command);
+            if(result.plan()==null){toast(result.error());return;}
+            openNavigation(result.plan());
             return;
         }
-        boolean route=command.action()==com.drivebridge.launcher.core.VoiceCommand.Action.NAVIGATE;
-        String name=command.appName();
-        boolean maps=route || java.util.Set.of("maps","google maps","الخرائط","خرائط","خرائط جوجل","خرائط غوغل").contains(name);
         AppEntry app=null;
-        var search=new com.drivebridge.launcher.core.VoiceCommand(
-                com.drivebridge.launcher.core.VoiceCommand.Action.OPEN,name);
-        for(AppEntry entry:catalog.entries()){
-            if(maps ? !"com.google.android.apps.maps".equals(entry.component.getPackageName()) : !search.exact(entry.label))continue;
-            if(app!=null && !maps){toast("Multiple matching apps. Choose one from Apps.");return;}
+        var search=new VoiceCommand(VoiceCommand.Action.OPEN,command.appName());
+        for(AppEntry entry:catalog.entries()) {
+            if(!search.exact(entry.label))continue;
+            if(app!=null){toast("Multiple matching apps. Choose one from Apps.");return;}
             app=entry;
-            if(maps)break;
         }
-        if(app==null){toast(maps?"Google Maps is not available":"App not found");return;}
-        String query=command.payload();
-        Intent request=maps ? new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(
-                (route?"google.navigation:q=":"geo:0,0?q=")+android.net.Uri.encode(query)+(route?"&mode=d":"")))
-                :new Intent(Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY,query);
-        request.setPackage(app.component.getPackageName());
-        request.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ComponentName destination=request.resolveActivity(getPackageManager());
-        if(destination==null || !app.component.getPackageName().equals(destination.getPackageName())){
-            toast("This app does not expose a compatible search or navigation action");
+        if(app==null){toast("App not found");return;}
+        handoff(app,new Intent(Intent.ACTION_SEARCH)
+                .putExtra(android.app.SearchManager.QUERY,command.payload()),null);
+    }
+
+    private void handoff(AppEntry app,Intent request,NavigationPlan plan) {
+        String pkg=app.component.getPackageName();
+        request.setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ComponentName destination=MapActions.handler(getPackageManager(),request,pkg);
+        if(destination==null){
+            toast(plan==null?"This app does not support search":"Map action unavailable. Choose a compatible app in Settings.");
             return;
         }
         request.setComponent(destination);
         cancelWorkspaceRestoreByUser();
+        restoreEligible=false;
         autoLaunch.cancel();
         if(!host.connected()){
             if(getDisplay()!=null && getDisplay().getDisplayId()==Display.DEFAULT_DISPLAY)
@@ -1768,24 +1857,30 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             else showStatus(R.string.status_standalone);
             return;
         }
-        // Obtain the ordinary launch authorization before requesting any public app action.
-        launch(app.component,request);
+        // Host authorization is for the catalog component. It never receives address text here.
+        launch(app.component,request,plan);
     }
 
-    private void sendVoiceIntent(Intent request) {
+    private boolean sendVoiceIntent(Intent request) {
         Display display=getDisplay();
-        if(display==null || !display.isValid()){toast("Display unavailable");return;}
+        if(display==null || !display.isValid()){toast("Display unavailable");return false;}
+        if(!request.getComponent().equals(MapActions.handler(getPackageManager(),request,request.getPackage()))) {
+            toast("App action changed. Try again.");
+            return false;
+        }
         try {
             var options=android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display.getDisplayId());
             startActivity(request,options.toBundle());
+            return true;
         } catch(android.content.ActivityNotFoundException | SecurityException | IllegalArgumentException rejected){
             toast("This app cannot handle the request on this display");
+            return false;
         }
     }
 
-    private void launch(ComponentName component) { launch(component,null); }
+    private void launch(ComponentName component) { launch(component,null,null); }
 
-    private void launch(ComponentName component,Intent request) {
+    private void launch(ComponentName component,Intent request,NavigationPlan plan) {
         backFallback.invalidate();
         if (component == null || splitPending) return;
         if (resetInterruptedSplit) { showStatus(R.string.status_connecting); layoutChanged(); return; }
@@ -1801,18 +1896,26 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         final int run = session;
         boolean superseding = launchRequests.pending();
+        final long choice=choiceEpoch;
         final var ticket = launchRequests.begin(run, component);
         if (ticket == null) return;
         if (superseding) current = null;
         host.launch(component, accepted -> {
             if (!launchRequests.complete(ticket, session) || !started) return;
             if (!accepted) { showStatus(R.string.status_rejected); return; }
-            if(request!=null && (!voiceVisible() || !host.connected() || !host.canLaunch() || !ready))return;
-            // Accepted means queued; HeadSwap still validates and places the window.
+            if(request!=null) {
+                if(!voiceVisible() || splitRequested || choice!=choiceEpoch || !host.connected()
+                        || !host.canLaunch() || !ready || catalog.find(component.flattenToString())==null
+                        || !currentPlan(plan) || !sendVoiceIntent(request)) {
+                    current=null;
+                    layoutChanged();
+                    return;
+                }
+            }
+            // A queued launch is not evidence of active guidance.
             current = component;
             target = true;
             hideStatus();
-            if(request!=null)sendVoiceIntent(request);
             showPage(page);
             layoutChanged();
         });
@@ -2112,7 +2215,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (tryRestoreSplit()) return;
         if (!autoLaunch.shouldFire(connection, ready, resumed)) return;
         ComponentName nav = prefs.navigationApp();
-        if (nav != null) launch(nav);
+        if (nav != null && catalog.find(nav.flattenToString())!=null) launch(nav);
     }
 
     // ---------------------------------------------------------------- polling
@@ -2275,7 +2378,14 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
                 refreshDrawerFavorites(favorites);
                 break;
             }
+            case "place_home":
+            case "place_work":
             case "navigation_app":
+                choiceEpoch++;
+                places.close();
+                if(voicePanel!=null)voicePanel.close();
+                if("navigation_app".equals(key))refreshFavorites();
+                break;
             case "voice_app":
             case "phone_app":
                 refreshFavorites();
