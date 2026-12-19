@@ -10,18 +10,19 @@ import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.core.BoardGeometry;
 import com.drivebridge.launcher.core.HostObservation;
+import com.drivebridge.launcher.core.BoardViewport;
 import java.util.function.IntConsumer;
 
 /** The rail and status stay fixed while the content pages change. */
 final class DriveBoard extends FrameLayout {
-    private final LinearLayout rail, body, cards, right, settings, status;
+    private final LinearLayout rail, body, cards, right, settings, status, shortcuts, words;
     private final FrameLayout map, voice, fallback;
     private final ScrollView favorites, options;
     private final TextView time, heading, sample, mapLabel;
     private final ImageButton[] railKeys=new ImageButton[5];
     private int keyCount;
     private final ImageView connection,battery;
-    private final ImageButton refresh;
+    private final ImageButton refresh,mapKey;
     private final TextView splitKey;
     void allowSplit(boolean supported){ Ui.visible(splitKey,supported); }
     private final LinearLayout dots;
@@ -30,8 +31,10 @@ final class DriveBoard extends FrameLayout {
     private int page, suggestion;
     private final BoardPager pages;
     private AppWidgetHostView embedded;
-    private BoardGeometry geometry;
-    private int lastH,lastW;
+    private BoardViewport.Size viewport;
+    private float lastScale;
+    private boolean railVisible=true;
+    private int railMargin,bodyMargin;
     private int px(int dp) { return Ui.dp(getContext(),dp); }
 
     DriveBoard(Context c,Runnable speak,Runnable externalVoice,Runnable navigate,Runnable call,Runnable apps,
@@ -48,13 +51,13 @@ final class DriveBoard extends FrameLayout {
         time.setFontFeatureSettings("tnum");
         time.setAutoSizeTextTypeUniformWithConfiguration(10,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         rail.addView(time,new LinearLayout.LayoutParams(-1,px(31)));
-        key(R.drawable.ic_rail_assistant,R.string.drive_voice,speak).setOnLongClickListener(v->{externalVoice.run();return true;});
-        key(R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
-        ImageButton music=key(R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
+        key(R.id.db_rail_voice,R.drawable.ic_rail_assistant,R.string.drive_voice,speak).setOnLongClickListener(v->{externalVoice.run();return true;});
+        key(R.id.db_rail_navigation,R.drawable.ic_rail_navigation,R.string.drive_map,navigate);
+        ImageButton music=key(R.id.db_rail_music,R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
         music.setOnLongClickListener(v->{changePlayer.run();return true;});
         music.setTooltipText(c.getString(R.string.drive_change_music));
-        key(R.drawable.ic_rail_phone,R.string.drive_phone,call);
-        ImageButton grid=key(R.drawable.ic_rail_apps,R.string.dock_apps,apps);
+        key(R.id.db_rail_phone,R.drawable.ic_rail_phone,R.string.drive_phone,call);
+        ImageButton grid=key(R.id.db_rail_apps,R.drawable.ic_rail_apps,R.string.dock_apps,apps);
         grid.setOnLongClickListener(v->{select(2);return true;});
         addView(rail);
         body=column();
@@ -71,7 +74,22 @@ final class DriveBoard extends FrameLayout {
         pages.addView(cards);
         voice=panel(c);
         voice.addView(new DriveArt(c,true));
-        LinearLayout words=column();
+        words=new LinearLayout(c) {
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                // Prioritize the runnable example. Never put text behind the refresh button.
+                int width=Math.max(0,MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight());
+                sample.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
+                int room=MeasureSpec.getSize(heightSpec)-getPaddingTop()-sample.getMeasuredHeight();
+                int gap=px(16);
+                int lines=BoardGeometry.headingLines(room,gap,heading.getLineHeight());
+                Ui.visible(heading,lines>0);
+                if(lines>0 && heading.getMaxLines()!=lines)heading.setMaxLines(lines);
+                ((LinearLayout.LayoutParams)sample.getLayoutParams()).topMargin=lines>0?gap:0;
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        words.setOrientation(LinearLayout.VERTICAL);
         heading=Ui.text(c,"",22,true,R.color.text);
         heading.setMaxLines(3);
         heading.setTextColor(0xffffffff);
@@ -84,12 +102,14 @@ final class DriveBoard extends FrameLayout {
         float chipRadius=px(20);
         bubble.setCornerRadii(new float[]{chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,0,0});
         sample.setBackground(bubble);
-        sample.setMaxLines(2);
+        sample.setMaxLines(4);
         sample.setPadding(px(16),px(8),px(16),px(8));
         LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
         chip.topMargin=px(16);
         words.addView(sample,chip);
-        voice.addView(words,new LayoutParams(-1,-2));
+        LayoutParams textArea=new LayoutParams(-1,-1);
+        textArea.bottomMargin=px(60);
+        voice.addView(words,textArea);
         voice.setOnClickListener(v->speak.run());
         voice.setOnLongClickListener(v->{externalVoice.run();return true;});
         voice.setFocusable(true);
@@ -125,10 +145,10 @@ final class DriveBoard extends FrameLayout {
         fallback.setFocusable(true);
         Ui.asButton(fallback,c.getString(R.string.drive_map));
         map.addView(fallback);
-        LinearLayout shortcuts=new LinearLayout(c);
+        shortcuts=new LinearLayout(c);
         shortcuts.setGravity(Gravity.CENTER);
         shortcuts.setPadding(px(18),0,px(18),0);
-        shortcut(shortcuts,R.drawable.ic_map,R.string.drive_map,0xff397ce6,navigate);
+        mapKey=shortcut(shortcuts,R.drawable.ic_map,R.string.drive_map,0xff397ce6,navigate);
         shortcut(shortcuts,R.drawable.ic_board_work,R.string.dock_workspaces,0xff1bb699,workspaces);
         shortcut(shortcuts,R.drawable.ic_favorite_filter,R.string.home_favorites,0xffffaf26,()->select(1));
         fallback.addView(shortcuts,new LayoutParams(-1,px(60),Gravity.BOTTOM));
@@ -152,7 +172,10 @@ final class DriveBoard extends FrameLayout {
         dots.setOnClickListener(v->select((page+1)%3));
         dots.setFocusable(true);
         dots.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)-> {
-            if(b-t>=px(48)) return;
+            if(b-t>=px(48)) {
+                body.setTouchDelegate(null);
+                return;
+            }
             android.graphics.Rect hit=new android.graphics.Rect(l,Math.max(0,b-px(48)),r,b);
             body.setTouchDelegate(new TouchDelegate(hit,dots));
         });
@@ -180,8 +203,9 @@ final class DriveBoard extends FrameLayout {
         return panel;
     }
 
-    private ImageButton key(int icon,int text,Runnable action) {
+    private ImageButton key(int id,int icon,int text,Runnable action) {
         ImageButton button=new RailButton(getContext(),icon,text);
+        button.setId(id);
         // Preserve the assistant gradient and the two facets of the navigation arrow.
         button.setImageTintList(null);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -202,7 +226,7 @@ final class DriveBoard extends FrameLayout {
         return icon;
     }
 
-    private void shortcut(LinearLayout row,int icon,int label,int color,Runnable action) {
+    private ImageButton shortcut(LinearLayout row,int icon,int label,int color,Runnable action) {
         ImageButton button=Ui.iconButton(getContext(),icon,label);
         button.setImageTintList(ColorStateList.valueOf(color));
         button.setBackground(new android.graphics.drawable.InsetDrawable(
@@ -214,6 +238,7 @@ final class DriveBoard extends FrameLayout {
         row.addView(space,new LinearLayout.LayoutParams(0,1,1));
         row.addView(button,new LinearLayout.LayoutParams(px(48),px(48)));
         row.addView(new Space(getContext()),new LinearLayout.LayoutParams(0,1,1));
+        return button;
     }
 
     private TextView option(int id,Runnable action) {
@@ -290,12 +315,29 @@ final class DriveBoard extends FrameLayout {
         dots.setContentDescription(getContext().getString(R.string.board_pages,index+1));
     }
 
-    void resize(int w,int h) {
-        BoardGeometry g=BoardGeometry.at(w,h);
-        if(g.equals(geometry) && lastH==h && lastW==w)return;
-        lastH=h; lastW=w;
-        geometry=g;
-        rail.setLayoutParams(new LayoutParams(px(g.rail()),-1));
+    void showRail(boolean show) {
+        if(railVisible==show)return;
+        railVisible=show;
+        Ui.visible(rail,show);
+        Ui.visible(time,show);
+        if(viewport!=null) {
+            LayoutParams params=(LayoutParams)body.getLayoutParams();
+            params.leftMargin=show?railMargin:bodyMargin;
+            body.setLayoutParams(params);
+        }
+    }
+
+    void pinRail(int scrollY) {
+        if(viewport!=null)rail.setTranslationY(viewport.railOffset(scrollY));
+    }
+
+    void resize(BoardViewport.Size sizePx,float fontScale) {
+        if(sizePx.equals(viewport) && lastScale==fontScale)return;
+        viewport=sizePx;
+        lastScale=fontScale;
+        int w=viewport.widthDp(),h=viewport.heightDp();
+        BoardGeometry g=BoardGeometry.at(w,h,fontScale);
+        rail.setLayoutParams(new LayoutParams(px(g.rail()),viewport.railPx()));
         // Move one clock between parents. The five action cells keep their order and full hit area.
         if(g.headerClock()!=(time.getParent()==status)) {
             ((ViewGroup)time.getParent()).removeView(time);
@@ -309,10 +351,11 @@ final class DriveBoard extends FrameLayout {
             time.setLayoutParams(new LinearLayout.LayoutParams(-1,px(g.clockHeight())));
             time.setPadding(px(4),px(10),0,0);
         }
-        int size=px(g.glyph());
+        int cell=(viewport.railPx()-px(g.clockHeight()))/5;
+        int size=Math.min(px(g.glyph()),Math.max(0,cell-px(8)));
         int free=Math.max(0,px(g.rail())-size);
         int inset=free/2-(g.headerClock()?0:px(2));
-        int y=Math.max(0,((px(h)-px(g.clockHeight()))/5-size)/2);
+        int y=Math.max(0,(cell-size)/2);
         for(ImageButton key:railKeys)key.setPadding(free-inset,y,inset,y);
         if(g.headerClock())setBackgroundColor(0xff0c0d17);
         else setBackground(DriveArt.backdrop(getContext()));
@@ -320,9 +363,16 @@ final class DriveBoard extends FrameLayout {
         voice.setBackground(Ui.rounded(0xff182638,px(g.corner())));
         map.setBackground(Ui.rounded(0xff182638,px(g.corner())));
         int rightWidth=w-g.rail()-g.left()-g.right()-(g.portrait()?0:g.gap()+g.voiceWidth());
+        // The map card itself still opens navigation when only two shortcut cells fit.
+        boolean showMapKey=rightWidth>=148;
+        Ui.visible(mapKey,showMapKey);
+        int side=px(Math.max(0,Math.min(18,(rightWidth-(showMapKey?148:100))/2)));
+        shortcuts.setPadding(side,0,side,0);
         player.fit(rightWidth,g.musicHeight(),g.corner());
         LayoutParams bp=new LayoutParams(-1,-1);
-        bp.leftMargin=px(g.rail()+g.left());
+        railMargin=px(g.rail()+g.left());
+        bodyMargin=px(g.left());
+        bp.leftMargin=railVisible?railMargin:bodyMargin;
         bp.rightMargin=px(g.right());
         body.setLayoutParams(bp);
         status.setLayoutParams(new LinearLayout.LayoutParams(-1,px(g.top())));
@@ -344,7 +394,9 @@ final class DriveBoard extends FrameLayout {
         int pad=px(Math.min(44,Math.max(14,width/(g.headerClock()?13:15))));
         int availableHeight=g.portrait()?Math.round(.4f*(h-g.top()-g.bottom()-g.gap())):h-g.top()-g.bottom();
         int topInset=Math.min(50,Math.min(h/10,availableHeight/8));
-        voice.getChildAt(1).setPadding(pad,px(topInset),Math.max(px(12),pad/2),0);
+        int chipPad=px(width<206?6:16);
+        sample.setPadding(chipPad,px(8),chipPad,px(8));
+        words.setPadding(pad,px(topInset),Math.max(px(12),pad/2),0);
         heading.setTextSize(Math.max(16,Math.min(Math.min(30,width/(g.headerClock()?13f:15f)),availableHeight/11.8f)));
         sample.setTextSize(Math.max(12,Math.min(18,width/22f)));
         map.post(this::updateMapSize);

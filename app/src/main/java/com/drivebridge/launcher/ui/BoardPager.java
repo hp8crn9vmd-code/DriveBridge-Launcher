@@ -34,11 +34,17 @@ final class BoardPager extends FrameLayout {
 
     void setProvider(View widget) { provider=widget; }
 
-    private boolean insideProvider(MotionEvent event) {
-        if(provider==null || page!=0 || !provider.isShown())return false;
-        provider.getDrawingRect(bounds);
-        offsetDescendantRectToMyCoords(provider,bounds);
-        return bounds.contains((int)event.getX(),(int)event.getY());
+    private void beginGesture(MotionEvent event) {
+        bounds.setEmpty();
+        if(provider!=null && page==0 && provider.isShown()) {
+            provider.getDrawingRect(bounds);
+            offsetDescendantRectToMyCoords(provider,bounds);
+        }
+        if(!motion.beginOnCard(event.getX(),event.getY(),slop,
+                bounds.left,bounds.top,bounds.right,bounds.bottom)) {
+            // Neither this pager nor the outer HomePage scroll view may steal a map pan or pinch.
+            requestDisallowInterceptTouchEvent(true);
+        }
     }
 
     void select(int index) {
@@ -105,8 +111,11 @@ final class BoardPager extends FrameLayout {
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN) {
+            boolean wasMoving=animation!=null;
             settleImmediately();
-            if(!insideProvider(event))motion.begin(event.getX(),event.getY(),slop);
+            // A settling page can have a different control under the same finger after snapping.
+            if(wasMoving)return true;
+            beginGesture(event);
         } else if(event.getPointerCount()!=1 || event.getActionMasked()==MotionEvent.ACTION_CANCEL) {
             motion.cancel();
         } else if(event.getActionMasked()==MotionEvent.ACTION_MOVE) {

@@ -6,6 +6,16 @@ public final class BoardMotion {
     private float startX,startY,slop;
     private boolean tracking,dragging;
 
+    /** The provider owns the entire gesture when DOWN is inside its local, half-open bounds. */
+    public boolean beginOnCard(float x,float y,float slopPx,int left,int top,int right,int bottom) {
+        if(x>=left && x<right && y>=top && y<bottom) {
+            cancel();
+            return false;
+        }
+        begin(x,y,slopPx);
+        return true;
+    }
+
     public void begin(float x,float y,float slopPx) {
         startX=x;
         startY=y;

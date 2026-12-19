@@ -42,6 +42,7 @@ import com.drivebridge.launcher.core.CatalogConfirmation;
 import com.drivebridge.launcher.core.CatalogDrag;
 import android.view.MotionEvent;
 import com.drivebridge.launcher.core.DashboardGeometry;
+import com.drivebridge.launcher.core.DockMode;
 import com.drivebridge.launcher.core.Favorites;
 import com.drivebridge.launcher.core.SplitResumePolicy;
 import com.drivebridge.launcher.host.HostLink;
@@ -423,6 +424,8 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         Ui.visible(status, false);
 
         dock = new DockBar(this, icons, this);
+        dock.home.setId(R.id.db_dock_home);
+        dock.apps.setId(R.id.db_dock_apps);
         dock.home.setOnLongClickListener(v->{
             if(started && resumed && !splitPending && !resetInterruptedSplit) {
                 home();
@@ -968,10 +971,11 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
 
     private void updateHomeChrome() {
         if(dock==null || home==null)return;
-        boolean dashboard=home.dashboardVisible() && page==Page.HOME && !target
-                && !splitRequested && !splitPending && catalogApplied==null;
-        Ui.visible(dock,!dashboard);
-        if(side!=null)Ui.visible(side,!dashboard);
+        DockMode mode=DockMode.choose(home.dashboardVisible(),page==Page.HOME,target,
+                splitRequested,splitPending,catalogApplied!=null);
+        home.showDashboardRail(mode==DockMode.RECEIVER);
+        Ui.visible(dock,mode==DockMode.REGULAR);
+        if(side!=null)Ui.visible(side,mode==DockMode.REGULAR);
         home.allowSplit(host.canSplit());
     }
 

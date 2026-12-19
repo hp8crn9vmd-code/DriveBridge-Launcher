@@ -69,4 +69,29 @@ public class VoiceCommandTest {
         assertEquals(PAUSE,VoiceCommand.parse("وقف الأغاني").action());
         assertEquals(FAVORITES,VoiceCommand.parse("اعرض المفضلة").action());
     }
+
+    @Test public void regionalDirectionsPreserveTheOriginalPayload() {
+        String address="شارع الملكة رانيا، عمّان 42";
+        for(String prefix:List.of("بدي أروح على ","لو سمحت ودّيني ع ","خدني على ","وصلني إلى ",
+                "Give me directions to ","Directions to ")) {
+            var trip=VoiceCommand.parse(prefix+address);
+            assertEquals(NAVIGATE,trip.action());
+            assertEquals(address,trip.payload());
+        }
+        for(String s:List.of("ما بدي أروح على عمان","لا توديني ع عمان","بدي أروح","Directions to "))
+            assertNotEquals(NAVIGATE,VoiceCommand.parse(s).action());
+    }
+
+    @Test public void distinguishAppLookupFromPlacesInLocalSpeech() {
+        assertTrue(VoiceCommand.parse("افتحلي واتساب").exact("WhatsApp"));
+        var query=VoiceCommand.parse("دورلي على يوتيوب عن Android 17");
+        assertEquals(IN_APP,query.action());
+        assertEquals("يوتيوب",query.appName());
+        assertEquals("Android 17",query.payload());
+        var places=VoiceCommand.parse("دور لي على أقرب محطة شحن");
+        assertEquals(IN_APP,places.action());
+        assertEquals("maps",places.appName());
+        assertEquals("أقرب محطة شحن",places.payload());
+        assertEquals(UNKNOWN,VoiceCommand.parse("لا تفتحلي واتساب").action());
+    }
 }

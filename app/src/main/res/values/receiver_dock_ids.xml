@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="db_rail_voice" type="id"/>
+    <item name="db_rail_navigation" type="id"/>
+    <item name="db_rail_music" type="id"/>
+    <item name="db_rail_phone" type="id"/>
+    <item name="db_rail_apps" type="id"/>
+    <item name="db_dock_home" type="id"/>
+    <item name="db_dock_apps" type="id"/>
+</resources>

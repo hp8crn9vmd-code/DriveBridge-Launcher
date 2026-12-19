@@ -26,6 +26,13 @@ final class VoiceTurn {
         return current(token) && command!=null && pending==command;
     }
 
+    boolean awaitingReview() { return pending!=null; }
+
+    /** Keep the visible review on a failed second listen. Retire the old recognizer token. */
+    void stopListening(long token) {
+        if(current(token))revision++;
+    }
+
     VoiceCommand take(long token) {
         if(!current(token) || pending==null)return null;
         VoiceCommand accepted=pending;

@@ -12,6 +12,14 @@ public record BoardGeometry(int rail, int left, int right, int top, int bottom, 
     }
 
     public static BoardGeometry at(int w,int h) {
+        return at(w,h,1f);
+    }
+
+    static int extraTextSpace(float scale) {
+        return Math.round(48*Math.max(0,Math.min(1,scale-1)));
+    }
+
+    public static BoardGeometry at(int w,int h,float fontScale) {
         boolean portrait=stacked(w,h);
         float aspect=w/(float)Math.max(1,h);
         // The taller landscape reference has a top-right clock and a wider voice panel.
@@ -26,13 +34,19 @@ public record BoardGeometry(int rail, int left, int right, int top, int bottom, 
         int width=Math.max(1,w-rail-left-right-gap);
         int voice=Math.min(Math.round(width*mix(323f/590,325f/571,t)),Math.max(1,width-206));
         int music=clamp(Math.round((h-top-bottom-gap)*(portrait?.18f:mix(84f/249,95f/312,t))),
-                84,Math.max(84,h-top-bottom-gap-104));
+                84+extraTextSpace(fontScale),Math.max(84,h-top-bottom-gap-104));
         int clock=headerClock?0:clamp(Math.round(31*rail/77f),28,48);
         int cell=Math.max(1,(h-clock)/5);
         int glyph=clamp(Math.round(rail*mix(32f/77,37f/84,t)),30,Math.min(62,cell-8));
         int corner=Math.round(mix(17,3,t));
         return new BoardGeometry(rail,left,right,top,bottom,gap,voice,music,portrait,
                 headerClock,glyph,corner,clock);
+    }
+
+    /** Drop the optional introduction before crowding the command example. */
+    public static int headingLines(int remainingPx,int marginPx,int linePx) {
+        int lines=(remainingPx-marginPx)/Math.max(1,linePx);
+        return lines<2?0:Math.min(3,lines);
     }
 
     private static float mix(float a,float b,float t) { return a+(b-a)*t; }

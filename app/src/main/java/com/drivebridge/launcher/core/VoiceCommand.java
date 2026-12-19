@@ -16,12 +16,17 @@ public record VoiceCommand(Action action, String query) {
     }
 
     private static final java.util.regex.Pattern ROUTE=java.util.regex.Pattern.compile(
-        "^(?:please |لو سمحت )?(?:navigate to|drive to|take me to|start (?:a )?trip to|"
+        "^(?:please |لو سمحت )?(?:navigate to|drive to|take me to|(?:give me )?directions to|start (?:a )?trip to|"
         +"(?:ابدا|ابداء|ابدء|ابدأ|إبدأ|إبداء|أبدأ|ابدألي) (?:رحلة|رحله|الملاحة|التنقل) (?:الى|الي|إلى|إلي|ل)|"
-        +"خذني (?:الى|الي|إلى|إلي)|وديني (?:الى|الي|إلى|على)|وصلني (?:الى|الي|إلى|على)) +(.+)$",
+        +"(?:خ[ذد]ني|ودّ?يني|وصّ?لني|بدي [أا]روح) (?:[اإ]ل[ىي]|على|ع)) +(.+)$",
         java.util.regex.Pattern.CASE_INSENSITIVE);
     private static final java.util.regex.Pattern IN_APP=java.util.regex.Pattern.compile(
-        "^(?:please |لو سمحت )?(?:search (?:in|inside) (.+?) for |[اإ]بحث (?:في|داخل) (?:تطبيق )?(.+?) عن )(.+)$",
+        "^(?:please |لو سمحت )?(?:search (?:in|inside) (.+?) for |(?:[اإ]بحث|دور(?:لي| لي)?) (?:في|داخل|على) (?:تطبيق )?(.+?) عن )(.+)$",
+        java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static final java.util.regex.Pattern NEARBY=java.util.regex.Pattern.compile(
+        "^(?:where is |find |show me |وين |اين |أين |ابحث عن |دور(?:لي| لي)? على )"
+        +"((?:the nearest |nearest |nearby |أقرب |اقرب ).+)$",
         java.util.regex.Pattern.CASE_INSENSITIVE);
 
     public String appName() { return action==Action.IN_APP?query.substring(0,query.indexOf('\n')):""; }
@@ -39,14 +44,12 @@ public record VoiceCommand(Action action, String query) {
             if(name.isEmpty() || normalize(inside.group(3)).isEmpty())return unknown();
             return new VoiceCommand(Action.IN_APP,name+"\n"+inside.group(3));
         }
-        var nearby=java.util.regex.Pattern.compile(
-                "^(?:where is |find |show me |وين |اين |أين |ابحث عن |دور على )((?:the nearest |nearest |nearby |أقرب |اقرب ).+)$",
-                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(phrase);
+        var nearby=NEARBY.matcher(phrase);
         if(nearby.matches())return new VoiceCommand(Action.IN_APP,"maps\n"+nearby.group(1));
         String s=normalize(raw).replaceFirst("^(please |لو سمحت )","")
                 .replaceFirst("( please| من فضلك)$","");
         if(s.isEmpty() || s.length()>160) return unknown();
-        String q=s.replaceFirst("^(open |launch |افتح |شغل تطبيق )(تطبيق )?","");
+        String q=s.replaceFirst("^(open |launch |افتح(?:لي| لي)? |شغل تطبيق )(تطبيق )?","");
         Action a=switch(q) {
             case "go home","home","الرئيسية","الشاشة الرئيسية","ارجع للرئيسية" -> Action.HOME;
             case "apps","all apps","show apps","التطبيقات","قائمة التطبيقات","اعرض التطبيقات" -> Action.APPS;

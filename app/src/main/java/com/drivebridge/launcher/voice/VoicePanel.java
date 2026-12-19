@@ -6,6 +6,10 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.WindowManager;
+import com.drivebridge.launcher.ui.Ui;
 import android.speech.*;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -22,7 +26,8 @@ public final class VoicePanel {
     private final VoiceWorker worker=new VoiceWorker();
     private AlertDialog dialog;
     private SpeechRecognizer recognizer;
-    private TextView state;
+    private TextView state,review;
+    private final Handler timer=new Handler(Looper.getMainLooper());
     private EditText input;
     private Button run;
     private final VoiceTurn turn=new VoiceTurn();
@@ -51,12 +56,21 @@ public final class VoicePanel {
 
     private void invalidate() {
         turn.cancel();
+        if(review!=null) {
+            review.setVisibility(View.GONE);
+            review.setText("");
+        }
+        stopWork();
+    }
+
+    private void stopWork() {
+        timer.removeCallbacksAndMessages(null);
         feedback.cancel();
         worker.cancel();
         if(recognizer!=null){
             SpeechRecognizer old=recognizer;
             recognizer=null;
-            old.destroy();
+            try { old.destroy(); } catch(RuntimeException ignored) { }
         }
     }
 
@@ -70,19 +84,19 @@ public final class VoicePanel {
         b.setText(text);
         b.setTextColor(0xffffffff);
         b.setTextSize(15);
-        b.setMinHeight(0);
-        b.setMinimumHeight(Math.round(48*owner.getResources().getDisplayMetrics().density));
+        b.setMinWidth(0);
+        b.setMinimumWidth(Ui.dp(owner,48));
+        b.setMinHeight(Ui.dp(owner,48));
+        b.setMinimumHeight(Ui.dp(owner,48));
         var bg=new android.graphics.drawable.StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_pressed},shape(0xff157ea9,14));
         bg.addState(new int[]{android.R.attr.state_focused},shape(0xff24547a,14));
         bg.addState(new int[]{},shape("Run".equals(text)?0xff006b9a:0xff233551,14));
         b.setBackground(bg);
         b.setAllCaps(false);
+        b.setPadding(Ui.dp(owner,10),Ui.dp(owner,6),Ui.dp(owner,10),Ui.dp(owner,6));
         b.setOnClickListener(v->task.run());
-        var lp=new LinearLayout.LayoutParams(0,-2,1);
-        int margin=Math.round(3*owner.getResources().getDisplayMetrics().density);
-        lp.setMargins(margin,margin,margin,margin);
-        row.addView(b,lp);
+        row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
         return b;
     }
 
@@ -100,25 +114,44 @@ public final class VoicePanel {
         state.setPadding(pad/2,0,pad/2,pad/3);
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(state);
+        review=new TextView(context);
+        review.setTextSize(19);
+        review.setTextColor(0xffffffff);
+        review.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        review.setGravity(android.view.Gravity.START);
+        review.setPadding(pad/2,0,pad/2,pad/3);
+        review.setVisibility(View.GONE);
+        review.setSaveEnabled(false);
+        review.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        body.addView(review);
         input=new EditText(context);
         input.setHint("Navigate to a street or open an app");
         input.setTextColor(0xffffffff);
         input.setHintTextColor(0xffb4c8df);
         input.setTextSize(18);
         input.setSingleLine();
+        input.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        input.setMinHeight(Ui.dp(owner,48));
         input.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setSaveEnabled(false);
         body.addView(input);
-        LinearLayout row=new LinearLayout(context);
-        body.addView(row);
-        button(row,"Arabic",()->listen("ar-JO"));
-        button(row,"English",()->listen("en-US"));
-        run=button(row,"Run",this::submit);
+        var actions=new VoiceActions(context);
+        body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        run=button(actions.review,"Run",this::submit);
+        button(actions.review,"Cancel",this::close);
+        button(actions.tools,"Arabic",()->listen("ar-JO"));
+        button(actions.tools,"English",()->listen("en-US"));
+        button(actions.tools,"Examples",()->{
+            invalidate();
+            run.setText("Run");
+            state.setText("Navigate to Main Street • Search in Maps for coffee • Open apps");
+        });
         input.setOnEditorActionListener((v,id,e)->{
-            if(id==EditorInfo.IME_ACTION_GO){submit();return true;}
+            // Repeated Go/Enter must not confirm a proposal shown by an earlier key event.
+            if(id==EditorInfo.IME_ACTION_GO){submitFromEditor();return true;}
             if(e!=null && e.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER){
-                if(e.getAction()==android.view.KeyEvent.ACTION_UP)submit();
+                if(e.getAction()==android.view.KeyEvent.ACTION_UP)submitFromEditor();
                 return true;
             }
             return false;});
@@ -128,16 +161,9 @@ public final class VoicePanel {
             public void afterTextChanged(android.text.Editable s){
                 invalidate();
                 run.setText("Run");
-
                 state.setText("Local commands • Run to submit");
             }
         });
-        LinearLayout tools=new LinearLayout(context);
-        body.addView(tools);
-        button(tools,"Examples",()->{invalidate();run.setText("Run");state.setText("Navigate to Main Street • Search in Maps for coffee • Open apps");});
-
-
-        button(tools,"Cancel",this::close);
         TextView nanoStatus=new TextView(context);
         nanoStatus.setTextSize(12);
         nanoStatus.setTextColor(0xffb4c8df);
@@ -147,37 +173,63 @@ public final class VoicePanel {
         scroll.addView(body);
         dialog=builder.setView(scroll).create();
         dialog.setOnDismissListener(d->{if(d==dialog){invalidate();dialog=null;}});
-        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.getWindow().setBackgroundDrawable(shape(0xff101e34,20));
         dialog.show();
+        var metrics=owner.getWindowManager().getCurrentWindowMetrics();
+        var bars=metrics.getWindowInsets().getInsets(android.view.WindowInsets.Type.systemBars()
+                |android.view.WindowInsets.Type.displayCutout());
+        int available=metrics.getBounds().width()-bars.left-bars.right-Ui.dp(owner,24);
+        if(available>0)dialog.getWindow().setLayout(Math.min(Ui.dp(owner,640),available),-2);
         NanoSetup.attach(nanoStatus);
         input.requestFocus();
-        state.setText("Choose a language for on-device speech, or type a command.");
+        state.setText(start?"Choose a language or type a command."
+                :"Microphone access denied. Type a command or tap a language to retry.");
         if(start && owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
             listen(language);
     }
 
     private void listen(String tag) { listen(tag,null); }
 
-    private void listen(String tag,VoiceCommand route) {
-        invalidate();
-        run.setText("Run");
-
-        language=tag;
-        owner.getSharedPreferences("dashboard",0).edit().putString("voice_language",tag).apply();
-        if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(owner)){
-            state.setText("On-device speech unavailable. Type a command or install speech support.");
+    private void speechFailed(long token,int code) {
+        if(!live(token))return;
+        turn.stopListening(token);
+        stopWork();
+        if(turn.awaitingReview()) {
+            state.setText("Voice confirmation unavailable. Tap Start or Cancel.");
             return;
         }
+        state.setText(code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+                || code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+                ?"Install the offline language or type a command."
+                :"Speech unavailable or unclear. Retry or type a command.");
+    }
+
+    private void listen(String tag,VoiceCommand route) {
+        if(route==null) {
+            invalidate();
+            run.setText("Run");
+            language=tag;
+            owner.getSharedPreferences("dashboard",0).edit().putString("voice_language",tag).apply();
+        } else {
+            if(!turn.reviewing(turn.token(),route))return;
+            turn.stopListening(turn.token());
+            stopWork();
+        }
         if(owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
+            if(route!=null){speechFailed(turn.token(),0);return;}
             close();
             owner.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);
             return;
         }
         if(route==null)input.setText("");
-        else {turn.offer(turn.token(),route);run.setText("Start");}
         long token=turn.token();
         try {
+            if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(owner)){
+                speechFailed(token,0);
+                return;
+            }
             recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(owner);
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle b){if(live(token))state.setText(route==null?"Listening • "+tag:"Say Start or Cancel • "+tag);}
@@ -185,17 +237,14 @@ public final class VoicePanel {
                 public void onRmsChanged(float f){}
                 public void onBufferReceived(byte[] b){}
                 public void onEndOfSpeech(){if(live(token))state.setText("Recognizing…");}
-                public void onError(int code){
-                    if(!live(token))return;
-                    invalidate();
-                    run.setText("Run");
-                    state.setText(code==12 || code==13?"Install the offline speech language or type a command."
-                            :"Speech unavailable or unclear. Tap a language to retry, or type.");
-                }
+                public void onError(int code){speechFailed(token,code);}
                 public void onResults(Bundle data){
                     if(!live(token))return;
                     List<String> lines=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if(lines==null || lines.isEmpty()){onError(7);return;}
+                    if(lines==null || lines.isEmpty() || lines.get(0)==null || lines.get(0).isBlank()){
+                        onError(SpeechRecognizer.ERROR_NO_MATCH);
+                        return;
+                    }
                     if(route!=null){
                         if(!turn.reviewing(token,route))return;
                         if(VoiceCommand.confirmed(lines.get(0)))dispatch(turn.take(token));
@@ -209,18 +258,37 @@ public final class VoicePanel {
                 public void onEvent(int i,Bundle b){}
             });
             state.setText("Starting on-device speech • "+tag);
+            timer.postDelayed(()->speechFailed(token,SpeechRecognizer.ERROR_SPEECH_TIMEOUT),
+                    route==null?15000:8000);
             recognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,tag)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
         } catch(RuntimeException failure) {
-            invalidate();
-            run.setText("Run");
-            state.setText("Speech service unavailable. Type a command.");
+            speechFailed(token,0);
         }
     }
 
+    private void submitFromEditor() {
+        if(!turn.awaitingReview())submit();
+    }
+
     private void submit(){submit(false);}
+
+    private void showReview(VoiceCommand command,boolean model,boolean spoken) {
+        if(!turn.offer(turn.token(),command))return;
+        boolean route=command.action()==VoiceCommand.Action.NAVIGATE;
+        String action=route?"Start directions in Google Maps?"
+                :command.action()==VoiceCommand.Action.IN_APP?"Search Google Maps?"
+                :command.action().name().replace('_',' ')+"?";
+        state.setText((model?"Nano • ":"")+action);
+        review.setText(command.payload());
+        review.setVisibility(command.payload().isEmpty()?View.GONE:View.VISIBLE);
+        var controller=input.getWindowInsetsController();
+        if(controller!=null)controller.hide(android.view.WindowInsets.Type.ime());
+        run.setText(route?"Start":"Confirm");
+        if(spoken && route)readRoute(command);
+    }
 
     private void submit(boolean spoken) {
         if(!live(turn.token()))return;
@@ -231,11 +299,7 @@ public final class VoicePanel {
         VoiceCommand command=VoiceCommand.parse(text);
         if(command.action()==VoiceCommand.Action.NAVIGATE){
             invalidate();
-            if(!turn.offer(turn.token(),command))return;
-            state.setText("Start driving directions in Google Maps?");
-            input.setSelection(input.length());
-            run.setText("Start");
-            if(spoken)readRoute(command);
+            showReview(command,false,spoken);
         } else if(command.action()!=VoiceCommand.Action.UNKNOWN)dispatch(command);
         else infer(text,spoken);
     }
@@ -250,16 +314,22 @@ public final class VoicePanel {
         String prompt=language.startsWith("ar")
                 ?"الوجهة "+command.payload()+". قل ابدأ أو إلغاء."
                 :"Navigate to "+command.payload()+"? Say start or cancel.";
-        feedback.say(owner,language,prompt,()->input.postDelayed(()->{
-            if(live(pending) && turn.reviewing(pending,command))listen(language,command);
-        },400));
+        feedback.say(owner,language,prompt,complete->{
+            if(!live(pending) || !turn.reviewing(pending,command))return;
+            if(!complete) {
+                state.setText("Readback unavailable. Tap Start or Cancel.");
+                return;
+            }
+            timer.postDelayed(()->{
+                if(live(pending) && turn.reviewing(pending,command))listen(language,command);
+            },400);
+        });
     }
 
     private void infer(String text,boolean spoken) {
         invalidate();
         long token=turn.token();
         run.setText("Run");
-
         state.setText("Understanding command…");
         worker.submit(()->{
             LocalNano.Result result=LocalNano.run(text);
@@ -272,17 +342,7 @@ public final class VoicePanel {
                         if(result.command()==null)state.setText("Gemini Nano ready on this device.");
                         else if(result.command().action()==VoiceCommand.Action.UNKNOWN)
                             state.setText("Command unclear. Try Open apps or Open maps.");
-                        else {
-                            VoiceCommand proposal=result.command();
-                            if(!turn.offer(token,proposal))return;
-                            boolean trip=proposal.action()==VoiceCommand.Action.NAVIGATE;
-                            String action=proposal.action()==VoiceCommand.Action.IN_APP?"SEARCH MAPS":
-                                    proposal.action().name().replace('_',' ');
-                            String arg=proposal.payload();
-                            state.setText("Nano • "+action+(arg.isEmpty()?"":" • "+arg));
-                            run.setText(trip?"Start":"Confirm");
-                            if(spoken && trip)readRoute(proposal);
-                        }
+                        else showReview(result.command(),true,spoken);
                     }
                 }
             });

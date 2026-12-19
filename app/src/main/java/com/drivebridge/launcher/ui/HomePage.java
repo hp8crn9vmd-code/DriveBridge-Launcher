@@ -11,6 +11,7 @@ import android.widget.TextView;
 import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.apps.AppEntry;
 import com.drivebridge.launcher.apps.IconCache;
+import com.drivebridge.launcher.core.BoardViewport;
 import com.drivebridge.launcher.core.FavoriteGridPlan;
 import com.drivebridge.launcher.core.WidgetLayout;
 import android.view.View;
@@ -34,10 +35,13 @@ public final class HomePage extends ScrollView {
     private final DriveBoard board;
     private final TextView switchMode;
     private boolean driveMode;
+    private BoardViewport windowInsets=BoardViewport.NONE;
+    private final int[] origin=new int[2];
     private final android.widget.HorizontalScrollView footer;
     private Runnable chromeChanged = () -> {};
     private String navigationPackage;
 
+    public void showDashboardRail(boolean show) { board.showRail(show); }
     public boolean dashboardVisible() { return driveMode; }
     public void onChromeChanged(Runnable callback) { chromeChanged=callback; }
     public void voicePage(int page) { board.select(page); scrollTo(0,0); }
@@ -64,6 +68,16 @@ public final class HomePage extends ScrollView {
         prefs=new com.drivebridge.launcher.settings.Prefs(context);
         layout=prefs.widgetLayout();
         setFillViewport(true);
+        setOnApplyWindowInsetsListener((v,insets)->{
+            var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            windowInsets=new BoardViewport(bars.left,bars.top,bars.right,bars.bottom);
+            if(driveMode)resizeBoard();
+            return insets;
+        });
+        addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(driveMode)resizeBoard();
+        });
         setBackground(Ui.workspaceBackdrop(context));
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -250,12 +264,32 @@ public final class HomePage extends ScrollView {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != oldw || h != oldh) post(this::renderWidgets);
+        if (!driveMode && (w != oldw || h != oldh)) post(this::renderWidgets);
         if (w != oldw) post(this::renderNativeWidgets);
         int inner = Math.max(0, w - content.getPaddingLeft() - content.getPaddingRight());
         int dp = (int) (inner / getResources().getDisplayMetrics().density);
         // Lets the phone editor preview the car-screen grid; a width only, no identity.
         if (dp > 0 && dp != prefs.homeWidthDp()) prefs.setHomeWidthDp(dp);
+    }
+
+    @Override protected void onScrollChanged(int x,int y,int oldX,int oldY) {
+        super.onScrollChanged(x,y,oldX,oldY);
+        if(driveMode)board.pinRail(y);
+    }
+
+    private void resizeBoard() {
+        if(getWidth()==0 || getHeight()==0)return;
+        getLocationInWindow(origin);
+        View root=getRootView();
+        // Apply only the part still covering this pane. Do not shift the Host's app bounds.
+        var safe=windowInsets.local(root.getWidth(),root.getHeight(),origin[0],origin[1],getWidth(),getHeight());
+        setPadding(safe.left(),safe.top(),safe.right(),safe.bottom());
+        float scale=getResources().getConfiguration().fontScale;
+        var size=safe.fit(getWidth(),getHeight(),getResources().getDisplayMetrics().density,scale);
+        if(board.getLayoutParams().height!=size.contentPx())
+            board.setLayoutParams(new LinearLayout.LayoutParams(-1,size.contentPx()));
+        board.resize(size,scale);
+        board.pinRail(getScrollY());
     }
 
     private LinearLayout card(Context context){
@@ -361,38 +395,34 @@ public final class HomePage extends ScrollView {
     }
     public void setWeather(String value){weather.setText(value==null||value.isEmpty()?getContext().getString(R.string.widget_weather_unavailable):value);}
     private void renderWidgets(){
-        int inner=Math.max(0,getWidth()-content.getPaddingLeft()-content.getPaddingRight());
-        int dp=(int)(inner/getResources().getDisplayMetrics().density);
         boolean useBoard=getContext().getSharedPreferences("dashboard",Context.MODE_PRIVATE)
                 .getBoolean("enabled",layout.encode().equals(WidgetLayout.defaults().encode()));
         int inset=useBoard?0:Ui.dp(getContext(),12);
         content.setPadding(inset,inset,inset,inset);
-        dp=(int)(Math.max(0,getWidth()-2*inset)/getResources().getDisplayMetrics().density);
+        int dp=(int)(Math.max(0,getWidth()-2*inset)/getResources().getDisplayMetrics().density);
         Ui.visible(footer,!useBoard);
         Ui.visible(nativeWidgets,!useBoard);
         Ui.visible(board,useBoard);
         Ui.visible(widgets,!useBoard);
         switchMode.setText(useBoard ? R.string.widget_view : R.string.drive_view);
-        if(useBoard != driveMode) post(() -> {
-            rebuildGrid(favoritesCard.getWidth());
-            renderNativeWidgets();
+        boolean changed=useBoard!=driveMode;
+        if(changed) {
+            driveMode=useBoard;
             chromeChanged.run();
-        });
+            post(() -> {
+                rebuildGrid(favoritesCard.getWidth());
+                renderNativeWidgets();
+            });
+        }
         if(useBoard) {
-            if(!driveMode) {
+            if(changed) {
                 board.attach(favoritesCard);
                 renderedWidgets=null;
             }
-            driveMode=true;
-            int visibleHeight=Math.round(getHeight()/getResources().getDisplayMetrics().density);
-            int min=com.drivebridge.launcher.core.BoardGeometry.minHeight(dp,visibleHeight);
-            int height=Math.max(getHeight(),Ui.dp(getContext(),min));
-            if(board.getLayoutParams().height!=height)
-                board.setLayoutParams(new LinearLayout.LayoutParams(-1,height));
-            board.resize(dp,Math.round(height/getResources().getDisplayMetrics().density));
+            resizeBoard();
             return;
         }
-        driveMode=false;
+        setPadding(0,0,0,0);
         WidgetLayout.RenderPlan plan=layout.renderPlan(dp);
         if(plan.equals(renderedWidgets))return;
         for(View view:new View[]{clockCard,navigation,favoritesCard,weatherCard,music,voiceCard,connectionCard,phoneCard}){

@@ -1,39 +1,71 @@
 package com.drivebridge.launcher.voice;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import java.util.Locale;
+import java.util.function.Consumer;
 
-/** Use an installed offline voice. Stop playback before listening for approval. */
+/** Speak only with an installed offline voice. A failed readback cannot open a confirmation mic. */
 final class VoiceReadback {
     private final Handler main=new Handler(Looper.getMainLooper());
     private TextToSpeech speech;
+    private AudioManager audio;
+    private AudioFocusRequest focus;
     private int epoch;
 
     void cancel(){
         epoch++;
         main.removeCallbacksAndMessages(null);
-        if(speech!=null){
-            speech.stop();
-            speech.shutdown();
-            speech=null;
+        TextToSpeech old=speech;
+        speech=null;
+        if(old!=null) {
+            try { old.stop(); } catch(RuntimeException ignored) { }
+            try { old.shutdown(); } catch(RuntimeException ignored) { }
         }
+        if(audio!=null && focus!=null) {
+            try { audio.abandonAudioFocusRequest(focus); } catch(RuntimeException ignored) { }
+        }
+        focus=null;
+        audio=null;
     }
 
-    void say(Context context,String tag,String text,Runnable done){
+    private boolean acquire(Context context,Runnable interrupted) {
+        audio=context.getSystemService(AudioManager.class);
+        if(audio==null)return false;
+        var attributes=new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        if(speech.setAudioAttributes(attributes)!=TextToSpeech.SUCCESS)return false;
+        focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attributes)
+                .setOnAudioFocusChangeListener(change->{
+                    if(change<0)interrupted.run();
+                },main).build();
+        return audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    void say(Context context,String tag,String text,Consumer<Boolean> done){
         cancel();
         int token=epoch;
-        Runnable finish=()->{if(token==epoch){cancel();done.run();}};
-        main.postDelayed(finish,12000);
+        Consumer<Boolean> finish=complete->{
+            if(token!=epoch)return;
+            cancel();
+            done.accept(complete);
+        };
+        Runnable failed=()->finish.accept(false);
+        main.postDelayed(failed,12000);
         try {
             speech=new TextToSpeech(context.getApplicationContext(),status->main.post(()->{
                 if(token!=epoch)return;
                 try {
-                    if(status!=TextToSpeech.SUCCESS){finish.run();return;}
+                    if(status!=TextToSpeech.SUCCESS){failed.run();return;}
                     Locale locale=Locale.forLanguageTag(tag);
                     Voice chosen=null;
                     var voices=speech.getVoices();
@@ -43,15 +75,19 @@ final class VoiceReadback {
                         chosen=v;
                         if(v.getLocale().equals(locale))break;
                     }
-                    if(chosen==null || speech.setVoice(chosen)!=TextToSpeech.SUCCESS){finish.run();return;}
-                    speech.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+                    if(chosen==null || speech.setVoice(chosen)!=TextToSpeech.SUCCESS){failed.run();return;}
+                    var listener=new UtteranceProgressListener(){
                         public void onStart(String id){}
-                        public void onDone(String id){main.post(finish);}
-                        public void onError(String id){main.post(finish);}
-                    });
-                    if(speech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"review")!=TextToSpeech.SUCCESS)finish.run();
-                }catch(RuntimeException unavailable){finish.run();}
+                        public void onDone(String id){main.post(()->finish.accept(true));}
+                        public void onError(String id){main.post(failed);}
+                        @Override public void onStop(String id,boolean interrupted){main.post(failed);}
+                    };
+                    if(speech.setOnUtteranceProgressListener(listener)!=TextToSpeech.SUCCESS
+                            || !acquire(context,failed)
+                            || speech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"review")!=TextToSpeech.SUCCESS)
+                        failed.run();
+                }catch(RuntimeException unavailable){failed.run();}
             }));
-        }catch(RuntimeException unavailable){finish.run();}
+        }catch(RuntimeException unavailable){failed.run();}
     }
 }
