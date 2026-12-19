@@ -384,10 +384,12 @@ public final class HomePage extends ScrollView {
                 renderedWidgets=null;
             }
             driveMode=true;
-            int height=Math.max(getHeight(),Ui.dp(getContext(),dp<530 || getHeight()>getWidth()?640:300));
+            int visibleHeight=Math.round(getHeight()/getResources().getDisplayMetrics().density);
+            int min=com.drivebridge.launcher.core.BoardGeometry.minHeight(dp,visibleHeight);
+            int height=Math.max(getHeight(),Ui.dp(getContext(),min));
             if(board.getLayoutParams().height!=height)
                 board.setLayoutParams(new LinearLayout.LayoutParams(-1,height));
-            board.resize(dp,(int)(height/getResources().getDisplayMetrics().density));
+            board.resize(dp,Math.round(height/getResources().getDisplayMetrics().density));
             return;
         }
         driveMode=false;

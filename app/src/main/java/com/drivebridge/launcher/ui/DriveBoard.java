@@ -18,6 +18,8 @@ final class DriveBoard extends FrameLayout {
     private final FrameLayout map, voice, fallback;
     private final ScrollView favorites, options;
     private final TextView time, heading, sample, mapLabel;
+    private final ImageButton[] railKeys=new ImageButton[5];
+    private int keyCount;
     private final ImageView connection,battery;
     private final ImageButton refresh;
     private final TextView splitKey;
@@ -26,8 +28,7 @@ final class DriveBoard extends FrameLayout {
     private final View[] marks=new View[3];
     final BoardPlayer player;
     private int page, suggestion;
-    private float downX,downY;
-    private boolean swiping;
+    private final BoardPager pages;
     private AppWidgetHostView embedded;
     private BoardGeometry geometry;
     private int lastH,lastW;
@@ -64,7 +65,7 @@ final class DriveBoard extends FrameLayout {
         battery=indicator();
         battery.setImageResource(R.drawable.ic_board_battery);
         body.addView(status);
-        FrameLayout pages=new FrameLayout(c);
+        pages=new BoardPager(c,this::markPage);
         body.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
         cards=new LinearLayout(c);
         pages.addView(cards);
@@ -74,11 +75,12 @@ final class DriveBoard extends FrameLayout {
         heading=Ui.text(c,"",22,true,R.color.text);
         heading.setMaxLines(3);
         heading.setTextColor(0xffffffff);
+        heading.setShadowLayer(px(2),0,px(1),0x70001634);
         heading.setLineSpacing(px(5),1);
         words.addView(heading);
         sample=Ui.text(c,"",15,false,R.color.text);
         sample.setTextColor(0xffffffff);
-        var bubble=Ui.rounded(0x20ffffff,px(20));
+        var bubble=Ui.rounded(com.drivebridge.launcher.core.BoardColors.PROMPT_TINT,px(20));
         float chipRadius=px(20);
         bubble.setCornerRadii(new float[]{chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,chipRadius,0,0});
         sample.setBackground(bubble);
@@ -91,6 +93,7 @@ final class DriveBoard extends FrameLayout {
         voice.setOnClickListener(v->speak.run());
         voice.setOnLongClickListener(v->{externalVoice.run();return true;});
         voice.setFocusable(true);
+        Ui.asButton(voice,c.getString(R.string.drive_voice));
         refresh=Ui.iconButton(c,R.drawable.ic_board_refresh,R.string.board_refresh);
         LayoutParams action=new LayoutParams(px(48),px(48),Gravity.END|Gravity.BOTTOM);
         action.setMargins(0,0,px(12),px(12));
@@ -120,6 +123,7 @@ final class DriveBoard extends FrameLayout {
         fallback.addView(mapLabel,caption);
         fallback.setOnClickListener(v->navigate.run());
         fallback.setFocusable(true);
+        Ui.asButton(fallback,c.getString(R.string.drive_map));
         map.addView(fallback);
         LinearLayout shortcuts=new LinearLayout(c);
         shortcuts.setGravity(Gravity.CENTER);
@@ -177,13 +181,14 @@ final class DriveBoard extends FrameLayout {
     }
 
     private ImageButton key(int icon,int text,Runnable action) {
-        ImageButton button=Ui.iconButton(getContext(),icon,text);
+        ImageButton button=new RailButton(getContext(),icon,text);
         // Preserve the assistant gradient and the two facets of the navigation arrow.
         button.setImageTintList(null);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if (Ui.palette()==com.drivebridge.launcher.core.Palette.NIGHT) button.setImageAlpha(205);
         button.setBackground(Ui.dockControl(getContext()));
         button.setOnClickListener(v->action.run());
+        railKeys[keyCount++]=button;
         rail.addView(button,new LinearLayout.LayoutParams(-1,0,1));
         return button;
     }
@@ -230,6 +235,7 @@ final class DriveBoard extends FrameLayout {
         if(embedded==widget && (widget==null || widget.getParent()==map))return;
         if(embedded!=null)map.removeView(embedded);
         embedded=widget;
+        pages.setProvider(widget);
         Ui.visible(fallback,widget==null);
         if(widget==null)return;
         if(widget.getParent() instanceof ViewGroup parent)parent.removeView(widget);
@@ -273,32 +279,15 @@ final class DriveBoard extends FrameLayout {
     private void prompt() {
         heading.setText(new int[]{R.string.board_explore,R.string.board_route,R.string.board_songs}[suggestion]);
         sample.setText(new int[]{R.string.board_nearby,R.string.board_route_sample,R.string.board_song_sample}[suggestion]);
+        voice.setContentDescription(getContext().getString(R.string.drive_voice)+" · "+heading.getText()+" "+sample.getText());
     }
 
-    void select(int index){
+    void select(int index){ pages.select(index); }
+
+    private void markPage(int index) {
         page=index;
-        Ui.visible(cards,page==0);
-        Ui.visible(favorites,page==1);
-        Ui.visible(options,page==2);
         for(int i=0;i<3;i++)marks[i].setBackgroundColor(i==page?0xffffffff:0xff28292c);
         dots.setContentDescription(getContext().getString(R.string.board_pages,index+1));
-    }
-
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
-            downX=event.getX();downY=event.getY();swiping=false;
-        } else if(event.getActionMasked()==MotionEvent.ACTION_MOVE && event.getPointerCount()==1) {
-            float dx=Math.abs(event.getX()-downX),dy=Math.abs(event.getY()-downY);
-            if(dx>px(20) && dx>dy*1.5f)swiping=true;
-        }
-        if(event.getPointerCount()>1)swiping=false;
-        return swiping;
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if(event.getActionMasked()==MotionEvent.ACTION_UP && swiping)
-            select(BoardGeometry.swipe(page,event.getX()-downX,event.getY()-downY,px(48)));
-        return true;
     }
 
     void resize(int w,int h) {
@@ -307,14 +296,31 @@ final class DriveBoard extends FrameLayout {
         lastH=h; lastW=w;
         geometry=g;
         rail.setLayoutParams(new LayoutParams(px(g.rail()),-1));
-        // All five assets share a 32-unit optical box. Keep hit cells full width.
-        int size=px(Math.max(32,Math.min(42,Math.round(g.rail()*32f/77))));
-        int x=Math.max(0,(px(g.rail())-size)/2);
-        int y=Math.max(0,((px(h)-px(31))/5-size)/2);
-        int offset=px(2);
-        time.setPadding(offset*2,px(10),0,0);
-        for(int i=1;i<=5;i++)
-            rail.getChildAt(i).setPadding(px(g.rail())-size-x+offset,y,Math.max(0,x-offset),y);
+        // Move one clock between parents. The five action cells keep their order and full hit area.
+        if(g.headerClock()!=(time.getParent()==status)) {
+            ((ViewGroup)time.getParent()).removeView(time);
+            if(g.headerClock())status.addView(time,1);
+            else rail.addView(time,0);
+        }
+        if(g.headerClock()) {
+            time.setLayoutParams(new LinearLayout.LayoutParams(px(Math.max(72,g.rail()-8)),-1));
+            time.setPadding(px(6),0,0,0);
+        } else {
+            time.setLayoutParams(new LinearLayout.LayoutParams(-1,px(g.clockHeight())));
+            time.setPadding(px(4),px(10),0,0);
+        }
+        int size=px(g.glyph());
+        int free=Math.max(0,px(g.rail())-size);
+        int inset=free/2-(g.headerClock()?0:px(2));
+        int y=Math.max(0,((px(h)-px(g.clockHeight()))/5-size)/2);
+        for(ImageButton key:railKeys)key.setPadding(free-inset,y,inset,y);
+        if(g.headerClock())setBackgroundColor(0xff0c0d17);
+        else setBackground(DriveArt.backdrop(getContext()));
+        status.setPadding(0,0,px(g.headerClock()?10:6),0);
+        voice.setBackground(Ui.rounded(0xff182638,px(g.corner())));
+        map.setBackground(Ui.rounded(0xff182638,px(g.corner())));
+        int rightWidth=w-g.rail()-g.left()-g.right()-(g.portrait()?0:g.gap()+g.voiceWidth());
+        player.fit(rightWidth,g.musicHeight(),g.corner());
         LayoutParams bp=new LayoutParams(-1,-1);
         bp.leftMargin=px(g.rail()+g.left());
         bp.rightMargin=px(g.right());
@@ -335,9 +341,11 @@ final class DriveBoard extends FrameLayout {
         mp.topMargin=px(g.gap());
         player.setLayoutParams(mp);
         int width=g.portrait()?w-g.rail()-g.left()-g.right():g.voiceWidth();
-        int pad=px(Math.min(36,Math.max(14,width/15)));
-        voice.getChildAt(1).setPadding(pad,Math.min(px(42),px(h/10)),Math.max(px(12),pad/2),0);
-        heading.setTextSize(Math.max(16,Math.min(Math.min(30,width/15f),h/14f)));
+        int pad=px(Math.min(44,Math.max(14,width/(g.headerClock()?13:15))));
+        int availableHeight=g.portrait()?Math.round(.4f*(h-g.top()-g.bottom()-g.gap())):h-g.top()-g.bottom();
+        int topInset=Math.min(50,Math.min(h/10,availableHeight/8));
+        voice.getChildAt(1).setPadding(pad,px(topInset),Math.max(px(12),pad/2),0);
+        heading.setTextSize(Math.max(16,Math.min(Math.min(30,width/(g.headerClock()?13f:15f)),availableHeight/11.8f)));
         sample.setTextSize(Math.max(12,Math.min(18,width/22f)));
         map.post(this::updateMapSize);
     }

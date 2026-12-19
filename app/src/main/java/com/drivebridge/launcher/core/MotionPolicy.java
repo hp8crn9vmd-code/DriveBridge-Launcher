@@ -1,7 +1,7 @@
 package com.drivebridge.launcher.core;
 
 /**
- * DB-P11 reduced motion. The launcher's own motion is limited to finite press feedback.
+ * DB-P11 reduced motion. Only direct interaction feedback and finite page transitions are used.
  * It is removed when the user keeps "Reduce motion" on (the default), when Android's
  * "Remove animations" is on, or when a verified source reports the vehicle moving.
  * Unknown driving state is not treated as parked: it follows the user's setting,

@@ -10,6 +10,8 @@ import java.util.function.IntConsumer;
 
 final class BoardPlayer extends LinearLayout {
     private final TextView track;
+    private final LinearLayout info;
+    private final android.graphics.drawable.GradientDrawable base;
     private final ImageButton play,next;
     private final ImageView cover;
     private final Runnable choose;
@@ -19,14 +21,14 @@ final class BoardPlayer extends LinearLayout {
         super(c);
         this.choose=choose;
         setGravity(Gravity.CENTER_VERTICAL);
-        var base=new android.graphics.drawable.GradientDrawable(
+        base=new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xff232b3d,0xff202c42,0xff232d42});
         base.setCornerRadius(Ui.dp(c,17));
         setBackground(base);
         int pad=Ui.dp(c,12);
         setPadding(pad,0,Ui.dp(c,11),0);
-        LinearLayout info=new LinearLayout(c);
+        info=new LinearLayout(c);
         info.setOrientation(VERTICAL);
         track=Ui.text(c,"",14,true,R.color.text);
         track.setSingleLine();
@@ -35,17 +37,18 @@ final class BoardPlayer extends LinearLayout {
         info.addView(track);
         LinearLayout row=new LinearLayout(c);
         play=Ui.iconButton(c,R.drawable.ic_play,R.string.music_play_pause);
-        next=Ui.iconButton(c,R.drawable.ic_next,R.string.music_next);
-        row.setPadding(0,Ui.dp(c,4),0,0);
+        next=Ui.iconButton(c,R.drawable.ic_board_next,R.string.music_next);
+        row.setPadding(0,Ui.dp(c,6),0,0);
         row.addView(play,new LayoutParams(Ui.dp(c,48),Ui.dp(c,48)));
         LayoutParams np=new LayoutParams(Ui.dp(c,48),Ui.dp(c,48));
-        np.leftMargin=Ui.dp(c,16);
+        np.leftMargin=Ui.dp(c,18);
         row.addView(next,np);
         info.addView(row);
         addView(info,new LayoutParams(0,-2,1));
         cover=new ImageView(c);
         cover.setContentDescription(c.getString(R.string.widget_music));
         cover.setOnClickListener(v->choose.run());
+        cover.setClipToOutline(true);
         cover.setFocusable(true);
         cover.setBackground(Ui.rounded(0xff324560,Ui.dp(c,4)));
         addView(cover,new LayoutParams(Ui.dp(c,55),Ui.dp(c,55)));
@@ -58,6 +61,23 @@ final class BoardPlayer extends LinearLayout {
         play.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_PLAY_PAUSE);else choose.run();});
         next.setOnClickListener(v->{if(ready)command.accept(ProfileContract.MEDIA_NEXT);});
         update(null);
+    }
+
+    /** Keep media actions reachable independently of cover aspect ratio or long titles. */
+    void fit(int width,int height,int radius) {
+        Context c=getContext();
+        int inset=Math.max(6,Math.min(14,Math.round(height*.075f)));
+        int outer=Math.max(10,Math.min(20,Math.round(height*.13f)));
+        int art=Math.min(Math.min(height-(radius<8?21:29),width-inset-outer-120),108);
+        int size=Ui.dp(c,Math.max(48,art));
+        base.setCornerRadius(Ui.dp(c,radius));
+        setPadding(Ui.dp(c,inset),0,Ui.dp(c,outer),0);
+        info.setPadding(0,Ui.dp(c,10),0,0);
+        track.setPadding(Ui.dp(c,9),0,0,0);
+        track.setHorizontallyScrolling(false);
+        track.setAutoSizeTextTypeUniformWithConfiguration(12,Math.min(22,height/6),1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+        cover.setLayoutParams(new LayoutParams(size,size));
     }
 
     void update(ProfileNowPlaying value) {

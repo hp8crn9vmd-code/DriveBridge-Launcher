@@ -105,7 +105,13 @@ public final class Ui {
     }
 
 
+    static boolean motionAllowed() {
+        return !motionReduced && android.animation.ValueAnimator.areAnimatorsEnabled();
+    }
+
     private static void applyMotion(View view) {
+        if (motionReduced && view instanceof RailButton key) key.resetMotion();
+        if (motionReduced && view instanceof BoardPager pager) pager.settleImmediately();
         if (Boolean.TRUE.equals(view.getTag(R.id.motion_feedback))) installFeedback(view);
         if (view instanceof android.view.ViewGroup group)
             for (int i = 0; i < group.getChildCount(); i++) applyMotion(group.getChildAt(i));
