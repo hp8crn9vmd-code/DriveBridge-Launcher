@@ -2,6 +2,8 @@
 
 Active joint program DB-P01–DB-P14. The [canonical master plan](https://github.com/hp8crn9vmd-code/DriveBridge/blob/main/docs/engineering/MASTER_PLAN.md) and phase issues govern all development. [Host master tracker](https://github.com/hp8crn9vmd-code/DriveBridge/issues/2) · [Launcher master tracker](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/2).
 
+**Launcher update · 2026-12-19** · [Two-release plan and current task](TWO_RELEASE_PLAN.md#resume-here) · [S05.2 and S06.1 evidence](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/blob/8262f1e734de4e6564ae57d1499c23a0fa4419c5/docs/engineering/BOARD_REFERENCE.md#s052-and-s061-verification) · 8262f1e. DB-P05, P07, P08 and P11 have additional local checks for the viewport, dock, widget gestures and voice panel. Android and paired device checks remain open. The historical phase snapshot follows.
+
 | ID | Phase | Tracking issue | Status snapshot (2026-12-11) |
 |---|---|---|---|
 | DB-P01 | Verified Baseline | [DriveBridge #3](https://github.com/hp8crn9vmd-code/DriveBridge/issues/3) | DONE (2026-12-11): emulator-verified joint baseline on main, host 12663f0 and Launcher 5207f3f (EV-168, EV-169). Distribution source and notice obligations moved to DB-P14 by owner decision |
