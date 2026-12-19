@@ -22,7 +22,7 @@ final class DriveBoard extends FrameLayout {
     private final ImageButton[] railKeys=new ImageButton[5];
     private int keyCount;
     private final ImageView connection,battery;
-    private final ImageButton refresh,homeKey;
+    private final ImageButton refresh,homeKey,phoneKey;
     private final TextView splitKey;
     void allowSplit(boolean supported){ Ui.visible(splitKey,supported); }
     private final LinearLayout dots;
@@ -61,7 +61,7 @@ final class DriveBoard extends FrameLayout {
         ImageButton music=key(R.id.db_rail_music,R.drawable.ic_rail_music,R.string.widget_music,openPlayer);
         music.setOnLongClickListener(v->{changePlayer.run();return true;});
         music.setTooltipText(c.getString(R.string.drive_change_music));
-        key(R.id.db_rail_phone,R.drawable.ic_rail_phone,R.string.drive_phone,call);
+        phoneKey=key(R.id.db_rail_phone,R.drawable.ic_rail_phone,R.string.drive_phone,call);
         ImageButton grid=key(R.id.db_rail_apps,R.drawable.ic_rail_apps,R.string.dock_apps,apps);
         grid.setOnLongClickListener(v->{select(2);return true;});
         addView(rail);
@@ -311,6 +311,16 @@ final class DriveBoard extends FrameLayout {
         heading.setText(new int[]{R.string.board_explore,R.string.board_route,R.string.board_songs}[suggestion]);
         sample.setText(new int[]{R.string.board_nearby,R.string.board_route_sample,R.string.board_song_sample}[suggestion]);
         voice.setContentDescription(getContext().getString(R.string.drive_voice)+" · "+heading.getText()+" "+sample.getText());
+    }
+
+    void onChangePhone(Runnable change) {
+        phoneKey.setOnLongClickListener(v -> { change.run(); return true; });
+        phoneKey.setTooltipText(getContext().getString(R.string.phone_change));
+    }
+
+    void bindPhone(AppEntry app) {
+        phoneKey.setContentDescription(app == null ? getContext().getString(R.string.settings_pick_phone)
+                : getContext().getString(R.string.phone_open, app.label));
     }
 
     void select(int index){ pages.select(index); }

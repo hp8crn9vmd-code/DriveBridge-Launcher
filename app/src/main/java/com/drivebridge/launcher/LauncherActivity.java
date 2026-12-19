@@ -37,6 +37,7 @@ import com.drivebridge.launcher.core.SavedWorkspaces;
 import com.drivebridge.launcher.core.WorkspaceRestore;
 import com.drivebridge.launcher.core.SessionRead;
 import com.drivebridge.launcher.core.MediaPlayback;
+import com.drivebridge.launcher.core.NotificationAccess;
 import com.drivebridge.launcher.host.PlaybackLink;
 import com.drivebridge.launcher.core.RestoreTimer;
 import com.drivebridge.launcher.core.LaunchRequestGate;
@@ -85,7 +86,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private enum Page { HOME, APPS, SETTINGS }
 
     private static final int DOCK_DP = AdaptiveWorkspace.DEFAULT_DOCK_DP;
-    private static final long LAYOUT_RETRY_MS = 650, NOTIFICATION_POLL_MS = 1000,
+    private static final long LAYOUT_RETRY_MS = 650,
             WEATHER_REFRESH_MS = 30 * 60 * 1000L;
     private static final int LAYOUT_ATTEMPTS = 8;
 
@@ -144,7 +145,9 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     private boolean viewportMusic;
     private final MediaPlayback<Bitmap> playback = PlaybackLink.create(host, this::renderPlayback, this::mediaNotice);
     private final SessionRead updateReads = new SessionRead();
-    private final com.drivebridge.launcher.core.PollGate notificationGate = new com.drivebridge.launcher.core.PollGate();
+    private final NotificationAccess notificationGate = new NotificationAccess();
+    private boolean notificationEntryReported;
+    private AlertDialog notificationReview;
     private com.drivebridge.launcher.core.HostObservation hostObservation = com.drivebridge.launcher.core.HostObservation.INACTIVE;
     private int viewportWidth, viewportHeight;
     private int desiredEdge = -1, appliedEdge = -1, appliedEdgePx;
@@ -324,7 +327,6 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         resumed = false;
         invalidateMedia();
         invalidateNotifications();
-        host.hideNotificationEntry();
         drawer.dismissSearchInput();
         super.onPause();
     }
@@ -369,7 +371,6 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         }
         splitPending = false;
         splitConfirmed = false;
-        host.hideNotificationEntry();
         session = host.invalidate();
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(clockTick); } catch (IllegalArgumentException notRegistered) { }
@@ -436,6 +437,7 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             if (started && page == Page.HOME && !target) layoutChanged();
         });
         home.onPlayerVisibilityChanged(this::readMedia);
+        home.onChangePhone(() -> phoneShortcut(true));
         home.onEmptyFavorites(this::apps);
         home.setConnectionStatus(hostObservation);
         drawer = new AppDrawer(this, icons, this::open, this::toggleFavorite);
@@ -1313,10 +1315,10 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case OPTIONS -> home.voicePage(2);
             case SETTINGS -> settings();
             case MAP -> map();
-            case PHONE -> openPhoneApp();
+            case PHONE, PHONE_REVIEW -> openPhoneApp();
             case MUSIC -> musicShortcut(false);
             case SPLIT -> configureSplit();
-            case NOTIFICATIONS -> notifications();
+            case NOTIFICATIONS -> reviewNotifications();
             case PREVIOUS -> requestPlayback(MediaPlayback.Request.PREVIOUS);
             case NEXT -> requestPlayback(MediaPlayback.Request.NEXT);
             case PLAY -> requestPlayback(MediaPlayback.Request.PLAY);
@@ -1349,7 +1351,28 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
             case UNKNOWN -> toast("Command unclear");
         }
     }
-    private void openPhoneApp() { openConfiguredShortcut(prefs.phoneApp()); }
+    private void openPhoneApp() { phoneShortcut(false); }
+
+    private void phoneShortcut(boolean change) {
+        if (!voiceVisible() || launchRequests.pending()) return;
+        if (!appsLoaded) { showStatus(R.string.status_connecting); return; }
+        ComponentName selected = prefs.phoneApp();
+        if (!change && available(selected)) {
+            open(catalog.find(selected.flattenToString()));
+            return;
+        }
+        if (catalog.entries().isEmpty()) { showStatus(R.string.apps_unavailable); return; }
+        final int run = session;
+        long owner = ++choiceEpoch;
+        com.drivebridge.launcher.ui.PairPicker.show(this, getString(R.string.settings_pick_phone),
+                catalog.entries(), null, app -> {
+                    if (!voiceVisible() || run != session || owner != choiceEpoch || launchRequests.pending()
+                            || !available(app.component) || !java.util.Objects.equals(selected, prefs.phoneApp())) return;
+                    prefs.setPhoneApp(app.component);
+                    if (!change && ready && host.canLaunch()) open(app);
+                    else toast(getString(R.string.phone_saved, app.label));
+                });
+    }
 
     private void openConfiguredShortcut(ComponentName selected) {
         AppEntry entry = selected == null ? null : catalog.find(selected.flattenToString());
@@ -1383,8 +1406,34 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
         if (page == Page.SETTINGS && settings!=null) settings.rebuild();
     }
 
+    /** The dock submenu already requires an explicit "Show" selection. Voice gets a separate review. */
     @Override public void notifications() {
-        host.openNotifications(ok -> { if (!ok) showStatus(R.string.status_rejected); });
+        openNotifications(notificationGate.review(session, android.os.SystemClock.elapsedRealtime()));
+    }
+
+    private void reviewNotifications() {
+        var grant = notificationGate.review(session, android.os.SystemClock.elapsedRealtime());
+        if (!notificationsWanted() || grant == null) {
+            toast(getString(R.string.notifications_unavailable));
+            return;
+        }
+        if (notificationReview != null) notificationReview.dismiss();
+        notificationReview = new AlertDialog.Builder(this).setTitle(R.string.dock_notifications)
+                .setMessage(R.string.notifications_review)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.notifications_confirm, (d, which) -> openNotifications(grant))
+                .show();
+    }
+
+    private void openNotifications(NotificationAccess.Grant reviewed) {
+        if (!notificationsWanted()) return;
+        var open = notificationGate.confirm(reviewed, session, android.os.SystemClock.elapsedRealtime());
+        if (open == null) { toast(getString(R.string.notifications_unavailable)); return; }
+        host.openNotifications(() -> notificationGate.current(open, android.os.SystemClock.elapsedRealtime()), ok -> {
+            if (!notificationGate.finish(open, android.os.SystemClock.elapsedRealtime())) return;
+            updateNotificationDock();
+            if (!ok && notificationsWanted()) toast(getString(R.string.notifications_unavailable));
+        });
     }
 
     @Override public void open(AppEntry app) {
@@ -2495,29 +2544,47 @@ public final class LauncherActivity extends Activity implements DockBar.Actions,
     }
 
     private boolean notificationsWanted() {
-        return started && resumed && ready && !splitPending && !resetInterruptedSplit && host.canNotifications();
+        return NotificationAccess.eligible(started && resumed && ready && !isFinishing() && !isDestroyed(),
+                host.canNotifications(), dock != null && dock.getVisibility() == View.VISIBLE,
+                splitPending || resetInterruptedSplit);
+    }
+
+    private void updateNotificationDock() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean available = notificationGate.available(session, now);
+        if (dock != null) dock.setNotifications(available, notificationGate.count(session, now));
+        if (!available && notificationReview != null) {
+            notificationReview.dismiss();
+            notificationReview = null;
+        }
     }
 
     private void invalidateNotifications() {
-        notificationGate.invalidate();
+        notificationGate.hide();
         main.removeCallbacks(notificationPoll);
-        if (dock != null) dock.setNotifications(false, 0);
+        if (notificationEntryReported) {
+            notificationEntryReported = false;
+            host.hideNotificationEntry();
+        }
+        updateNotificationDock();
     }
 
     private void readNotifications() {
         main.removeCallbacks(notificationPoll);
         if (!notificationsWanted()) { invalidateNotifications(); return; }
-        var ticket = notificationGate.begin(session, android.os.SystemClock.elapsedRealtime(), NOTIFICATION_POLL_MS);
-        if (ticket == null) {
-            long delay = notificationGate.remainingDelay(android.os.SystemClock.elapsedRealtime(), NOTIFICATION_POLL_MS);
-            if (delay > 0) main.postDelayed(notificationPoll, delay);
-            return;
-        }
-        host.notificationStatus(true, bundle -> {
-            if (!notificationGate.complete(ticket, session) || !notificationsWanted()) return;
-            boolean enabled = bundle != null && bundle.getBoolean("enabled");
-            dock.setNotifications(enabled, bundle == null ? 0 : bundle.getInt("count"));
-            main.postDelayed(notificationPoll, NOTIFICATION_POLL_MS);
+        var read = notificationGate.begin(session, android.os.SystemClock.elapsedRealtime());
+        updateNotificationDock();
+        // Continue ticking even if the worker never replies. Expired observations must disappear.
+        main.postDelayed(notificationPoll, NotificationAccess.INTERVAL);
+        if (read == null) return;
+        notificationEntryReported = true;
+        host.notificationStatus(() -> notificationGate.current(read, android.os.SystemClock.elapsedRealtime()), bundle -> {
+            if (!notificationsWanted()) { invalidateNotifications(); return; }
+            boolean enabled = bundle != null && bundle.getBoolean("enabled", false);
+            boolean connected = bundle != null && bundle.getBoolean("connected", false);
+            int count = bundle == null ? 0 : bundle.getInt("count", 0);
+            if (notificationGate.observe(read, session, android.os.SystemClock.elapsedRealtime(),
+                    enabled, connected, count)) updateNotificationDock();
         });
     }
 

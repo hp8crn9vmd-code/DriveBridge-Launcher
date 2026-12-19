@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.WindowManager;
+import com.drivebridge.launcher.R;
 import com.drivebridge.launcher.ui.Ui;
 import android.speech.*;
 import android.view.View;
@@ -260,6 +261,11 @@ public final class VoicePanel {
                         else close();
                         return;
                     }
+                    VoiceCommand heard = VoiceCommand.parse(lines.get(0));
+                    if (heard.action() == VoiceCommand.Action.PHONE_REVIEW) {
+                        reviewPhone(heard);
+                        return;
+                    }
                     input.setText(lines.get(0));
                     submit(true);
                 }
@@ -298,15 +304,22 @@ public final class VoicePanel {
         if(!turn.offer(turn.token(),command))return;
         mapReview=plan;
         boolean route=command.action()==VoiceCommand.Action.NAVIGATE;
-        String action=plan!=null?plan.prompt():command.action().name().replace('_',' ')+"?";
+        boolean phone=command.action()==VoiceCommand.Action.PHONE_REVIEW;
+        String action=phone?owner.getString(R.string.phone_review)
+                :plan!=null?plan.prompt():command.action().name().replace('_',' ')+"?";
         String payload=plan!=null?plan.query():command.payload();
         state.setText((model?"Nano • ":"")+action);
         review.setText(payload);
         review.setVisibility(payload.isEmpty()?View.GONE:View.VISIBLE);
         var controller=input.getWindowInsetsController();
         if(controller!=null)controller.hide(android.view.WindowInsets.Type.ime());
-        run.setText(plan==null?"Confirm":plan.button());
+        run.setText(phone?owner.getString(R.string.phone_review_button):plan==null?"Confirm":plan.button());
         if(spoken && route)readRoute(command);
+    }
+
+    private void reviewPhone(VoiceCommand command) {
+        input.setText(""); // The text watcher invalidates every previous proposal and stops listening.
+        showReview(command, false, false);
     }
 
     private void submit(boolean spoken) {
@@ -316,7 +329,9 @@ public final class VoicePanel {
         String text=input.getText().toString().trim();
         if(text.isEmpty() || text.length()>160){state.setText("Enter a short command.");return;}
         VoiceCommand command=VoiceCommand.parse(text);
-        if(command.action()==VoiceCommand.Action.NAVIGATE){
+        if(command.action()==VoiceCommand.Action.PHONE_REVIEW) {
+            reviewPhone(command);
+        } else if(command.action()==VoiceCommand.Action.NAVIGATE){
             invalidate();
             showReview(command,false,spoken);
         } else if(command.action()!=VoiceCommand.Action.UNKNOWN)dispatch(command);

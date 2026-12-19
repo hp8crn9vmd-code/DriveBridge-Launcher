@@ -107,10 +107,12 @@ public final class HostLink {
     void nowPlaying(BooleanSupplier current, Consumer<ProfileNowPlaying> done) {
         call(s -> current.getAsBoolean() ? s.getNowPlaying() : null, null, done);
     }
-    public void notificationStatus(boolean visible, Consumer<Bundle> done) {
-        call(s -> s.getNotificationStatus(visible), null, done);
+    public void notificationStatus(BooleanSupplier current, Consumer<Bundle> done) {
+        call(s -> current.getAsBoolean() ? s.getNotificationStatus(true) : null, null, done);
     }
-    public void openNotifications(Consumer<Boolean> done) { call(ProfileSession::openNotifications, false, done); }
+    public void openNotifications(BooleanSupplier current, Consumer<Boolean> done) {
+        call(s -> current.getAsBoolean() && s.openNotifications(), false, done);
+    }
 
     private interface Call<T> { T run(ProfileSession session); }
 

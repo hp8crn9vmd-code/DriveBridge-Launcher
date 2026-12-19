@@ -49,6 +49,7 @@ public final class DockBar extends LinearLayout {
     private final Actions actions;
     private boolean notificationsAvailable, musicActive, clockRequested = true;
     private int notificationCount;
+    private long notificationEpoch;
     private List<AppEntry> shown = List.of();
 
     public DockBar(Context context, IconCache icons, Actions actions) {
@@ -99,9 +100,10 @@ public final class DockBar extends LinearLayout {
         if (!edgeMode) menu.add(0, 3, 2, R.string.dock_music).setCheckable(true).setChecked(musicActive);
         if (edgeAvailable) menu.add(0, 6, 5, R.string.dock_placement);
         if (catalogAvailable) menu.add(0, 7, 6, R.string.catalog_workspace).setCheckable(true).setChecked(catalogActive);
+        long epoch = notificationEpoch;
         if (notificationsAvailable) {
             String label = getContext().getString(R.string.dock_notifications);
-            menu.add(0, 4, 3, notificationCount > 0 ? label + " (" + Math.min(notificationCount, 999) + ")" : label);
+            menu.addSubMenu(0, 10, 3, label).add(0, 4, 0, R.string.notifications_confirm);
         }
         menu.add(0, 8, 7, R.string.dock_workspaces);
         menu.add(0, 9, 8, R.string.dock_workspace_save);
@@ -111,7 +113,9 @@ public final class DockBar extends LinearLayout {
                 case 1: actions.back(); return true;
                 case 2: actions.map(); return true;
                 case 3: actions.toggleMusic(); return true;
-                case 4: actions.notifications(); return true;
+                case 4:
+                    if (notificationsAvailable && epoch == notificationEpoch) actions.notifications();
+                    return true;
                 case 5: actions.settings(); return true;
                 case 6: actions.chooseDockEdge(); return true;
                 case 7: actions.toggleCatalog(); return true;
@@ -229,6 +233,7 @@ public final class DockBar extends LinearLayout {
 
     public void setNotifications(boolean available, int count) {
         int normalized = available ? Math.max(0, Math.min(999,count)) : 0;
+        if (available != notificationsAvailable) notificationEpoch++;
         if (notificationsAvailable == available && notificationCount == normalized) return;
         notificationsAvailable = available;
         notificationCount = normalized;

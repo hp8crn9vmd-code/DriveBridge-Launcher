@@ -232,7 +232,15 @@
     <string name="connection_unconfirmed">Host layout response not confirmed</string>
     <string name="connection_scope">Launcher session only. USB, Wi-Fi and vehicle link are not measured here.</string>
     <string name="widget_phone">Phone app</string>
-    <string name="widget_phone_unset">Choose a phone app in Settings</string>
+    <string name="widget_phone_unset">Choose a phone app</string>
+    <string name="phone_open">Open %1$s</string>
+    <string name="phone_change">Hold to change the phone app</string>
+    <string name="phone_saved">Phone shortcut set to %1$s</string>
+    <string name="phone_review">Open the phone app? Choose the contact and confirm any call there.</string>
+    <string name="phone_review_button">Open phone app</string>
+    <string name="notifications_confirm">Show notifications on this display</string>
+    <string name="notifications_unavailable">Notifications are unavailable here.</string>
+    <string name="notifications_review">Other people may see the notifications on this screen.</string>
     <string name="settings_phone_app">Phone app shortcut</string>
     <string name="settings_pick_phone">Choose phone app</string>
     <string name="settings_phone_app_hint">Opens your chosen installed phone app through DriveBridge. Calls and call audio depend on the app and host.</string>

@@ -262,7 +262,15 @@ public final class HomePage extends ScrollView {
     }
 
     public void setVoiceApp(AppEntry app) { voiceCard.bind(app); board.bindVoice(app); }
-    public void setPhoneApp(AppEntry app) { phoneCard.bind(app); }
+    public void setPhoneApp(AppEntry app) {
+        phoneCard.bind(app);
+        board.bindPhone(app);
+    }
+    public void onChangePhone(Runnable change) {
+        board.onChangePhone(change);
+        phoneCard.setOnLongClickListener(v -> { change.run(); return true; });
+        phoneCard.setTooltipText(getContext().getString(R.string.phone_change));
+    }
 
     public void setFavorites(List<AppEntry> apps) {
         shown = List.copyOf(apps);

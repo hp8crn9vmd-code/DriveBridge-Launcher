@@ -6,7 +6,7 @@ import java.util.ArrayList;
 
 /** Explicit commands run locally. Model answers can only nominate a visible action for review. */
 public record VoiceCommand(Action action, String query) {
-    public enum Action { HOME, APPS, FAVORITES, OPTIONS, SETTINGS, MAP, PHONE, MUSIC,
+    public enum Action { HOME, APPS, FAVORITES, OPTIONS, SETTINGS, MAP, PHONE, PHONE_REVIEW, MUSIC,
         PREVIOUS, NEXT, PLAY, PAUSE, TOGGLE_PLAYBACK, SPLIT, NOTIFICATIONS, OPEN, SEARCH, NAVIGATE, IN_APP, UNKNOWN }
 
     public static String normalize(String text) {
@@ -36,6 +36,14 @@ public record VoiceCommand(Action action, String query) {
         if(raw==null || raw.length()>160 || raw.chars().anyMatch(Character::isISOControl))return unknown();
         String phrase=raw.trim().replaceAll(" +"," ");
         String local=normalize(phrase).replaceFirst("^(please |لو سمحت )","");
+        // Keep contact and dial requests out of model inference, app search and saved commands.
+        // This action only reviews opening the chosen app. Never retain the spoken name or digits.
+        String s=local.replaceFirst("( please| من فضلك)$","");
+        if (s.matches("(?:call|dial|اتصل|اتصلي|اتصللي|رن علي|رن ع|دق علي)(?: .+)?")
+                || s.startsWith("phone ")
+                || s.matches("(?:(?:open|show|افتح|اعرض) )?(?:contacts|جهات الاتصال|الاسماء)")) {
+            return new VoiceCommand(Action.PHONE_REVIEW, "");
+        }
         switch(local) {
             case "وديني عالبيت","خذني عالبيت","خدني عالبيت","روح عالبيت","بدي اروح عالبيت",
                     "take me home","navigate home","drive home" -> {return NavigationPlan.Place.HOME.command();}
@@ -56,7 +64,6 @@ public record VoiceCommand(Action action, String query) {
         }
         var nearby=NEARBY.matcher(phrase);
         if(nearby.matches())return new VoiceCommand(Action.IN_APP,"maps\n"+nearby.group(1));
-        String s=local.replaceFirst("( please| من فضلك)$","");
         if(s.isEmpty() || s.length()>160) return unknown();
         String q=s.replaceFirst("^(open |launch |افتح(?:لي| لي)? |شغل تطبيق )(تطبيق )?","");
         Action a=switch(q) {
@@ -110,7 +117,7 @@ public record VoiceCommand(Action action, String query) {
     public static VoiceCommand proposal(String result) {
         try {
             Action a=Action.valueOf(result.trim().toUpperCase(Locale.ROOT));
-            return a==Action.TOGGLE_PLAYBACK || a==Action.OPEN || a==Action.SEARCH || a==Action.IN_APP || a==Action.NAVIGATE ? unknown():new VoiceCommand(a,"");
+            return a==Action.PHONE_REVIEW || a==Action.TOGGLE_PLAYBACK || a==Action.OPEN || a==Action.SEARCH || a==Action.IN_APP || a==Action.NAVIGATE ? unknown():new VoiceCommand(a,"");
         } catch(IllegalArgumentException ignored) { return unknown(); }
     }
 
