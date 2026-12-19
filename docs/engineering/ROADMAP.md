@@ -2,7 +2,7 @@
 
 Active joint program DB-P01–DB-P14. The [canonical master plan](https://github.com/hp8crn9vmd-code/DriveBridge/blob/main/docs/engineering/MASTER_PLAN.md) and phase issues govern all development. [Host master tracker](https://github.com/hp8crn9vmd-code/DriveBridge/issues/2) · [Launcher master tracker](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/issues/2).
 
-**Launcher update · 2026-12-19** · [Two-release plan and current task](TWO_RELEASE_PLAN.md#resume-here) · [S05.2 and S06.1 evidence](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/blob/8262f1e734de4e6564ae57d1499c23a0fa4419c5/docs/engineering/BOARD_REFERENCE.md#s052-and-s061-verification) · 8262f1e. DB-P05, P07, P08 and P11 have additional local checks for the viewport, dock, widget gestures and voice panel. Android and paired device checks remain open. The historical phase snapshot follows.
+**Launcher update · 2026-12-19** · [Two-release plan and current task](TWO_RELEASE_PLAN.md#resume-here) · [S07.1 navigation and saved places](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/blob/71ea0ccc1e67064a610493d7d046d7a19f02ca9f/docs/engineering/NAVIGATION.md) · 71ea0cc. DB-P05, P10 and P11 have local provider selection, widget identity and address review tests. [S05.2 and S06.1 checks](https://github.com/hp8crn9vmd-code/DriveBridge-Launcher/blob/8262f1e734de4e6564ae57d1499c23a0fa4419c5/docs/engineering/BOARD_REFERENCE.md#s052-and-s061-verification) cover the viewport, dock, widget gestures and voice panel. Android and paired device checks remain open. The historical phase snapshot follows.
 
 | ID | Phase | Tracking issue | Status snapshot (2026-12-11) |
 |---|---|---|---|
